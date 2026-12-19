@@ -1,0 +1,88 @@
+Day8 rails bundle validation, 2026-12-19 14:00
+
+== d8rails_rolling.unity3d (18119 KiB) ==
+Cart_Mine
+  triangles LOD0 7308, LOD1 2963, LOD2 1299
+  materials: D8Cart, Game:metalBlackTiling
+  animator: 1 layers, 3 clips, parameters: 
+Loco_Shunter
+  triangles LOD0 26480, LOD1 10340, LOD2 3376
+  materials: D8LocoA, D8LocoB, Game:metalBlackTiling, Game:StoreGlass, Game:WoodDusty, Lamp
+  animator: 5 layers, 16 clips, parameters: Throttle, Brake, Horn
+Prop_Kit_Engine
+  triangles LOD0 2912, LOD1 1952, LOD2 1040
+  materials: D8Cart, Game:woodPlanksOld
+Prop_Kit_RunningGear
+  triangles LOD0 3192, LOD1 2220, LOD2 1174
+  materials: D8Cart, Game:metalBlackTiling, Game:woodPlanksOld
+
+== d8rails_track.unity3d (3105 KiB) ==
+Crossing_Barrier
+  triangles LOD0 1330, LOD1 740, LOD2 340
+  materials: D8Barrier, Game:concreteChippedTiling, Lamp
+  animator: 1 layers, 4 clips, parameters: 
+Switch45_3Way
+  triangles LOD0 4780, LOD1 482, LOD2 240
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+  animator: 1 layers, 6 clips, parameters: 
+Switch45_L
+  triangles LOD0 3212, LOD1 340, LOD2 157
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+  animator: 1 layers, 3 clips, parameters: 
+Switch45_R
+  triangles LOD0 3212, LOD1 340, LOD2 157
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+  animator: 1 layers, 3 clips, parameters: 
+Switch90_L
+  triangles LOD0 4870, LOD1 518, LOD2 219
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+  animator: 1 layers, 3 clips, parameters: 
+Switch90_R
+  triangles LOD0 4870, LOD1 518, LOD2 219
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+  animator: 1 layers, 3 clips, parameters: 
+Track_BufferStop
+  triangles LOD0 1014, LOD1 146, LOD2 42
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Crossing
+  triangles LOD0 1388, LOD1 224, LOD2 116
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Curve45_R6_L
+  triangles LOD0 1662, LOD1 190, LOD2 62
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Curve45_R6_R
+  triangles LOD0 1662, LOD1 190, LOD2 62
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Curve90_R6
+  triangles LOD0 3278, LOD1 378, LOD2 126
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Diagonal_Long
+  triangles LOD0 1144, LOD1 114, LOD2 38
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Diagonal_Short
+  triangles LOD0 496, LOD1 64, LOD2 28
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Ramp_1Block
+  triangles LOD0 2318, LOD1 420, LOD2 124
+  materials: Game:concreteChippedTiling, Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Straight_1m
+  triangles LOD0 370, LOD1 54, LOD2 26
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+Track_Straight_2m
+  triangles LOD0 622, LOD1 74, LOD2 30
+  materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
+
+== d8rails_wrecks.unity3d (14032 KiB) ==
+Wreck_Loco_Derailed
+  triangles LOD0 26412, LOD1 10274, LOD2 3376
+  materials: D8LocoA_Rust, D8LocoB_Rust, Game:glassCracked, Game:metalBlackTiling, Game:WoodDusty, Lamp
+Wreck_Loco_NoAxle
+  triangles LOD0 26592, LOD1 10276, LOD2 3376
+  materials: D8LocoA_Rust, D8LocoB_Rust, Game:glassCracked, Game:metalBlackTiling, Game:WoodDusty, Game:woodPlanksOld, Lamp
+Wreck_Loco_Rusted
+  triangles LOD0 26416, LOD1 10276, LOD2 3376
+  materials: D8LocoA_Rust, D8LocoB_Rust, Game:glassCracked, Game:metalBlackTiling, Game:WoodDusty, Lamp
+
+note: Wagon_Flat not built (optional)
+
+RESULT: PASS (0 errors, 0 warnings, 23 prefabs)

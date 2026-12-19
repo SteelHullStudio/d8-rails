@@ -1,0 +1,8 @@
+oval: 14 pieces, closing gap 0.00 mm, heading error 0.000 deg
+joints: 27 good, 0 bad
+Loco_Shunter on the oval (61.7 m): bogie and wheel vertices touching the body: 0 (worst single position 0); largest bogie swing 21.0 deg; body centre 399 mm inside the curve at mid length
+Loco_Shunter on the branch (35.8 m): bogie and wheel vertices touching the body: 0 (worst single position 0); largest bogie swing 21.0 deg; body centre 399 mm inside the curve at mid length
+Cart_Mine on the oval (61.7 m): bogie and wheel vertices touching the body: 0 (worst single position 0); largest bogie swing 8.1 deg; body centre 60 mm inside the curve at mid length
+Cart_Mine on the branch (35.8 m): bogie and wheel vertices touching the body: 0 (worst single position 0); largest bogie swing 8.1 deg; body centre 60 mm inside the curve at mid length
+
+RESULT: PASS (bad joints 0, clipping vertices 0, oval closed True)

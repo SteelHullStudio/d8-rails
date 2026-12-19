@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+*.unity3d binary
+*.png binary
+*.woff2 binary
