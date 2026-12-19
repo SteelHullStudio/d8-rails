@@ -1,0 +1,34 @@
+-- d8-rails: standalone buildable railway resource for 7 Days to Die 3.5 on Day8Core (0.7.152+)
+name 'd8-rails'
+version '0.1.0'
+author 'Steel Hull Studio'
+description 'Buildable railway with a diesel shunting locomotive, mine cart storage, switches, crossing barriers and repairable wrecks'
+game_version '3.5'
+
+config 'config.lua'
+ui_page 'html/index.html'
+
+files {
+    'data/*.unity3d',
+    'data/pieces.json',
+    'icons/*.png',
+    'html/index.html',
+    'html/style.css',
+    'html/app.js',
+}
+
+content_scripts { 'content/*.lua' }
+shared_scripts { 'shared/*.lua' }
+server_scripts {
+    'server/main.lua',
+    'server/economy.lua',
+    'server/building.lua',
+    'server/barriers.lua',
+    'server/trains.lua',
+    'server/storage.lua',
+    'server/wrecks.lua',
+}
+client_scripts {
+    'client/hud.lua',
+    'client/main.lua',
+}

@@ -1,0 +1,151 @@
+-- d8-rails: default configuration.
+-- Server owners: edit config.lua (generated from this file on first start and never overwritten by updates).
+-- Roleplay frameworks (such as orp-railways) can disable vanilla recipes, loot, traders or wrecks here while
+-- reusing the track/car registrations, bundles and exports of d8-rails.
+
+Config = {
+    -- =========================================================================
+    -- Feature toggles (disable individual vanilla gameplay layers if a framework replaces them)
+    -- =========================================================================
+    -- Register crafting recipes for tracks, switches, barriers, mine cart and repair kits via the direct layer.
+    EnableRecipes = true,
+    -- Add locomotive repair kits to vanilla loot groups via the direct layer.
+    EnableLoot = true,
+    -- Add locomotive repair kits to vanilla trader stock groups via the direct layer.
+    EnableTraders = true,
+    -- Spawn configurable locomotive wrecks in the world that players can repair into usable locomotives.
+    EnableWrecks = true,
+    -- Allow players to place and remove track pieces / barriers / mine carts using items.
+    EnableBuilding = true,
+    -- Persist placed tracks, switches, barriers, trains, fuel and cart storage across restarts (KVP).
+    EnablePersistence = true,
+
+    -- =========================================================================
+    -- Track building & ground check
+    -- =========================================================================
+    -- Require solid, level ground underneath placed track pieces and clear space above them.
+    RequireLevelGround = true,
+    -- Maximum distance (metres) from the player at which a track piece or barrier may be placed or removed.
+    BuildRange = 14.0,
+    -- Snap radius (metres) when attaching a new track piece to an existing free track end.
+    SnapRadius = 2.5,
+    -- Refund the track/barrier item to the player when they remove a placed piece.
+    RefundOnRemove = true,
+
+    -- =========================================================================
+    -- Railway physics (passed to SetRailSettings)
+    -- =========================================================================
+    Physics = {
+        -- Whether trains derail when taking curves faster than DerailAccel allows.
+        Derail = true,
+        -- Maximum lateral acceleration (m/s^2) before a train derails in a curve.
+        DerailAccel = 6.0,
+        -- Maximum distance (metres) between couplers when coupling two trains.
+        CoupleGap = 1.5,
+        -- Speed (km/h) above which hitting a buffer stop, closed barrier or train counts as a crash.
+        CrashSpeedKmh = 10.8,
+        -- Base rolling resistance coefficient.
+        RollingResistance = 0.002,
+        -- Seconds a crossing barrier takes to open or close.
+        BarrierSeconds = 3.0,
+    },
+
+    -- =========================================================================
+    -- Locomotive & mine cart tuning
+    -- =========================================================================
+    Locomotive = {
+        -- Top speed of the diesel shunter in km/h.
+        MaxSpeedKmh = 40,
+        -- Vehicle mass (kg), tractive effort (N), engine power (W) and braking force (N).
+        Mass = 32000,
+        Traction = 90000,
+        Power = 250000,
+        Brake = 120000,
+        -- Default cruise control target speed (km/h) when toggled in the cab.
+        DefaultCruiseKmh = 15,
+        -- Maximum distance (metres) from the cab to enter the locomotive.
+        EnterRange = 6.0,
+        -- Fuel tank capacity (in units of ammoGasCan; 1000 = 1000 gas cans).
+        MaxFuel = 1000,
+        -- Starting fuel for newly spawned or repaired locomotives.
+        StartFuel = 250,
+        -- Fuel consumed per second while idling with a driver in the cab.
+        FuelIdlePerSec = 0.05,
+        -- Additional fuel consumed per second at full throttle (scaled by throttle 0..1).
+        FuelThrottlePerSec = 0.85,
+        -- Vanilla item used to refuel the locomotive.
+        FuelItem = 'ammoGasCan',
+        -- Amount of fuel added per refuel action (consumes up to this many FuelItem from inventory).
+        RefuelBatch = 100,
+    },
+
+    MineCart = {
+        -- Empty mass (kg), braking force (N) and top speed (km/h).
+        Mass = 3000,
+        Brake = 15000,
+        MaxSpeedKmh = 40,
+        -- Maximum number of distinct item stacks stored in one mine cart.
+        MaxSlots = 16,
+        -- Estimated weight (kg) added to SetTrainCargo per stored item unit.
+        KgPerItem = 2.0,
+        -- Maximum distance (metres) from a mine cart to open its storage.
+        InteractRange = 4.0,
+    },
+
+    -- =========================================================================
+    -- Crossing barriers
+    -- =========================================================================
+    -- Maximum distance (metres) from the locomotive front to toggle a crossing barrier from inside the cab.
+    BarrierRange = 25.0,
+    -- Default detection radius (metres) for automatic road-crossing barriers.
+    RoadCrossingRadius = 30.0,
+
+    -- =========================================================================
+    -- Loot & trader groups (direct layer, skipped safely if a group does not exist)
+    -- =========================================================================
+    RepairKitLootGroups = {
+        { group = 'groupWorkingStiffs01', prob = 0.06 },
+        { group = 'groupAutomotive', prob = 0.08 },
+        { group = 'groupGarageStorage', prob = 0.05 },
+    },
+    RepairKitTraderGroups = {
+        { group = 'groupVehicles', prob = 0.35 },
+        { group = 'generalResources', prob = 0.12 },
+    },
+
+    -- =========================================================================
+    -- Locomotive wrecks
+    -- =========================================================================
+    -- Maximum distance (metres) to look for existing track when repairing a wreck into a locomotive.
+    WreckTrackSearchRadius = 18.0,
+    -- If no track exists near a repaired wreck, automatically lay a short starter siding under the wreck.
+    WreckAutoPlaceStarterTrack = true,
+    -- Number of 2 m straight pieces laid when WreckAutoPlaceStarterTrack is true (minimum 5 for an 8.2 m loco).
+    WreckStarterTrackPieces = 6,
+    -- Respawn a repaired wreck after this many minutes (0 = never respawn once repaired).
+    WreckRespawnMinutes = 0,
+    -- World wreck spawns: { id = unique string, model = 'Wreck_Loco_Rusted'|'Wreck_Loco_NoAxle'|'Wreck_Loco_Derailed', pos = { x, y, z }, yaw = degrees }.
+    -- Coordinates depend on your world/map; add entries for your map or spawn via /railwreck.
+    Wrecks = {
+        -- Example (uncomment and adjust to match your map terrain):
+        -- { id = 'wreck_yard_1', model = 'Wreck_Loco_Rusted', pos = { x = 0, y = 62, z = 0 }, yaw = 0 },
+    },
+
+    -- =========================================================================
+    -- Keybindings (players can rebind in Day8 key settings)
+    -- =========================================================================
+    Keys = {
+        EnterCab = 'F',
+        Throttle = 'W',
+        Brake = 'S',
+        Reverse = 'R',
+        Handbrake = 'Space',
+        Cruise = 'C',
+        Horn = 'H',
+        Lights = 'L',
+        Barrier = 'G',
+        Camera = 'V',
+        BuildMode = 'B',
+        Couple = 'K',
+    },
+}
