@@ -1,0 +1,511 @@
+-- d8-rails building, ground validation, switch throwing and rail infrastructure blocks.
+
+local NON_SOLID_PATTERNS = {
+    '^air$',
+    'water',
+    'tallgrass',
+    'grass',
+    'plant',
+    'flower',
+    'mushroom',
+    'cactus',
+    'bush',
+    'shrub',
+    'vine',
+    'trash',
+    'debris',
+    'paper',
+    'leaves',
+    'snowberry',
+    'goldenrod',
+    'cotton',
+    'chrysanthemum',
+    'yucca',
+    'aloe',
+}
+
+local function isNonSolidBlockName(name)
+    if not name or name == '' then return true end
+    local lower = string.lower(name)
+    for _, pat in ipairs(NON_SOLID_PATTERNS) do
+        if string.find(lower, pat) then return true end
+    end
+    return false
+end
+
+local function isClearAbove(block)
+    if not block then return false end
+    return isNonSolidBlockName(block.name)
+end
+
+local function isSolidGround(block)
+    if not block then return false end
+    return not isNonSolidBlockName(block.name)
+end
+
+-- Validates that every sampled point under a track piece rests on level solid ground
+-- and has clear space at track height.
+function RailsCheckLevelGround(prefab, pos, yaw)
+    if not Config.RequireLevelGround then return true end
+    local meta = D8Rails.TrackByPrefab[prefab]
+    if not meta then return false, 'unknown track piece' end
+
+    local px = pos.x or pos[1] or 0
+    local py = pos.y or pos[2] or 0
+    local pz = pos.z or pos[3] or 0
+    local by = math.floor(py)
+
+    local checked = {}
+    local samples = meta.footprint or { { 0, 0 } }
+    for _, pt in ipairs(samples) do
+        local lx, lz = pt[1], pt[2]
+        -- Check centre line and +/- 0.45 m across the ballast width.
+        for _, side in ipairs({ 0, -0.45, 0.45 }) do
+            local wx, wz = D8Rails.RotateXZ(px, pz, lx + side, lz, yaw)
+            local bx, bz = math.floor(wx), math.floor(wz)
+            local key = bx .. ':' .. bz
+            if not checked[key] then
+                checked[key] = true
+                local below = GetBlock(bx, by - 1, bz)
+                if not below then
+                    return false, 'terrain chunk is not loaded here'
+                end
+                if not isSolidGround(below) then
+                    return false, 'track requires solid level ground underneath'
+                end
+                local at = GetBlock(bx, by, bz)
+                if at and not isClearAbove(at) then
+                    return false, 'ground is not level (obstructed by ' .. tostring(at.name) .. ')'
+                end
+            end
+        end
+    end
+
+    return true
+end
+
+local function switchBranchLabel(prefab, branch)
+    local meta = D8Rails.TrackByPrefab[prefab]
+    if not meta or (meta.branches or 1) < 2 then return 'Straight' end
+    if branch == 1 then return 'Straight' end
+    if meta.branches == 3 then
+        return branch == 2 and 'Diverge Left' or 'Diverge Right'
+    end
+    return 'Diverge'
+end
+
+function RailsRegisterTrackInteraction(pieceId)
+    local rec = RailsState.tracks[pieceId]
+    if not rec then return end
+    local meta = D8Rails.TrackByPrefab[rec.prefab]
+    if not meta or (meta.branches or 1) < 2 then return end
+
+    local live = GetTrackPiece(pieceId)
+    local pos = (live and live.position) or rec.pos
+    local branch = GetSwitch(pieceId) or rec.branch or 1
+    local label = switchBranchLabel(rec.prefab, branch)
+    AddInteraction('d8rails:sw:' .. tostring(pieceId), {
+        pos = { x = pos.x, y = pos.y + 0.5, z = pos.z },
+        radius = 3.0,
+        text = ('Press {key} to throw switch (%s)'):format(label),
+        cooldownMs = 600,
+    })
+end
+
+function RailsSetSwitchInternal(pieceId, branch)
+    local rec = RailsState.tracks[pieceId]
+    local meta = rec and D8Rails.TrackByPrefab[rec.prefab]
+    local live = GetTrackPiece(pieceId)
+    if not live then return false, 'unknown switch' end
+
+    local branches = (meta and meta.branches) or live.branches or 2
+    if branches < 2 then return false, 'piece is not a switch' end
+
+    local target = tonumber(branch)
+    if not target then
+        local cur = GetSwitch(pieceId) or 1
+        target = (cur % branches) + 1
+    end
+    if target < 1 or target > branches then
+        return false, 'branch out of range'
+    end
+
+    local ok = SetSwitch(pieceId, target)
+    if not ok then return false, 'failed to throw switch' end
+
+    if rec then
+        rec.branch = target
+        SetInteractionText('d8rails:sw:' .. tostring(pieceId),
+            ('Press {key} to throw switch (%s)'):format(switchBranchLabel(rec.prefab, target)))
+    end
+    RailsMarkDirty('tracks')
+    return true, target
+end
+
+function RailsPlaceTrackInternal(prefab, pos, yaw, options)
+    options = options or {}
+    local meta = D8Rails.TrackByPrefab[prefab]
+    if not meta then return nil, 'unknown track piece' end
+
+    local vpos = vector3(pos.x or pos[1] or 0, pos.y or pos[2] or 0, pos.z or pos[3] or 0)
+    local checkPos = vpos
+    local checkYaw = yaw or 0
+
+    -- If attaching to an existing free end, inspect the nearest free end first so ground validation
+    -- checks the exact snapped coordinates.
+    local useAttach = options.attach == true
+    if useAttach then
+        local ends = GetFreeTrackEnds(vpos, options.snapRadius or Config.SnapRadius or 2.5)
+        if type(ends) == 'table' and #ends > 0 then
+            local best, bestD = nil, nil
+            for _, e in ipairs(ends) do
+                local d = RailsDist3(e.position, vpos)
+                if not bestD or d < bestD then best, bestD = e, d end
+            end
+            if best then
+                checkPos = vector3(best.position.x, best.position.y - 0.2, best.position.z)
+                checkYaw = best.yaw or checkYaw
+            end
+        else
+            useAttach = false
+        end
+    end
+
+    if options.checkGround ~= false then
+        local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
+        if not okGround then return nil, groundErr end
+    end
+
+    local pieceId, err
+    if useAttach then
+        pieceId, err = AttachTrack(prefab, vpos, { radius = options.snapRadius or Config.SnapRadius or 2.5 })
+    else
+        pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = options.snap ~= false })
+    end
+    if not pieceId then
+        return nil, err or 'cannot place track here'
+    end
+
+    local live = GetTrackPiece(pieceId)
+    RailsState.tracks[pieceId] = {
+        id = pieceId,
+        prefab = prefab,
+        pos = RailsVecTable(live and live.position or vpos),
+        yaw = (live and live.yaw) or checkYaw,
+        branch = 1,
+        owner = options.owner,
+    }
+    RailsRegisterTrackInteraction(pieceId)
+    RailsMarkDirty('tracks')
+    return pieceId
+end
+
+function RailsRemoveTrackInternal(pieceId)
+    local rec = RailsState.tracks[pieceId]
+    local ok, err = RemoveTrack(pieceId)
+    if not ok then
+        return false, err or 'cannot remove track piece'
+    end
+    RemoveInteraction('d8rails:sw:' .. tostring(pieceId))
+    local prefab = rec and rec.prefab or nil
+    RailsState.tracks[pieceId] = nil
+    RailsMarkDirty('tracks')
+    return true, prefab
+end
+
+-- =============================================================================
+-- On-foot switch interaction & rail infrastructure blocks
+-- =============================================================================
+AddEventHandler('interactionPressed', function(player, id)
+    if type(id) ~= 'string' then return end
+    local swId = string.match(id, '^d8rails:sw:(%d+)$')
+    if not swId then return end
+    local pieceId = tonumber(swId)
+    local ok, branchOrErr = RailsSetSwitchInternal(pieceId, nil)
+    if ok then
+        local rec = RailsState.tracks[pieceId]
+        Notify(player.source, 'Switch set to ' .. switchBranchLabel(rec and rec.prefab, branchOrErr))
+    else
+        Notify(player.source, tostring(branchOrErr))
+    end
+end)
+
+AddEventHandler('blockActivated', function(player, block)
+    if not block or not block.name then return end
+    local source = player.source
+
+    if block.name == 'd8railSwitchControlBox' then
+        local bpos = vector3(block.x, block.y, block.z)
+        local bestId, bestD = nil, 20.0
+        for id, rec in pairs(RailsState.tracks) do
+            local meta = D8Rails.TrackByPrefab[rec.prefab]
+            if meta and (meta.branches or 1) >= 2 then
+                local d = RailsDist3(rec.pos, bpos)
+                if d < bestD then bestId, bestD = id, d end
+            end
+        end
+        if not bestId then
+            Notify(source, 'No railway switch within 20 m.')
+            return true
+        end
+        local ok, branchOrErr = RailsSetSwitchInternal(bestId, nil)
+        if ok then
+            local rec = RailsState.tracks[bestId]
+            Notify(source, 'Switch #' .. bestId .. ' set to ' .. switchBranchLabel(rec and rec.prefab, branchOrErr))
+        else
+            Notify(source, tostring(branchOrErr))
+        end
+        return true
+    end
+
+    if block.name == 'd8railStationPost' then
+        local key = ('%d,%d,%d'):format(block.x, block.y, block.z)
+        local existing = RailsState.stationBlocks[key]
+        if existing and existing.markerId then
+            RemoveTrackMarker(existing.markerId)
+            RailsState.stationBlocks[key] = nil
+            Notify(source, 'Removed station marker "' .. existing.name .. '".')
+            return true
+        end
+        local tp = FindTrack(vector3(block.x, block.y, block.z), 8.0)
+        if not tp then
+            Notify(source, 'No railway track within 8 m of this station post.')
+            return true
+        end
+        local name = ('Station (%d, %d)'):format(block.x, block.z)
+        local mid, err = AddTrackMarker('station', tp, { name = name, radius = 6.0 })
+        if not mid then
+            Notify(source, 'Station marker failed: ' .. tostring(err))
+            return true
+        end
+        RailsState.stationBlocks[key] = { markerId = mid, name = name }
+        Notify(source, 'Registered railway station "' .. name .. '".')
+        return true
+    end
+end)
+
+-- =============================================================================
+-- Net events for player track building, removal and switch throwing
+-- =============================================================================
+RegisterNetEvent('d8-rails:placeTrack', {
+    rate = 4,
+    burst = 8,
+    maxBytes = 512,
+    args = { 'string', 'number', 'number', 'number', 'number', 'boolean?' },
+}, function(prefab, x, y, z, yaw, attach)
+    local source = source
+    if not Config.EnableBuilding then
+        Notify(source, 'Track building is disabled on this server.')
+        return
+    end
+    local meta = D8Rails.TrackByPrefab[prefab]
+    if not meta then
+        Notify(source, 'Unknown track piece.')
+        return
+    end
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local targetPos = vector3(x, y, z)
+    if RailsDist3(p.position, targetPos) > (Config.BuildRange or 14.0) then
+        Notify(source, 'Too far away to place track.')
+        return
+    end
+
+    -- Pre-validate ground before taking the item so failed builds do not touch inventory.
+    local snappedYaw = D8Rails.SnapYaw45(yaw)
+    local checkPos = targetPos
+    local checkYaw = snappedYaw
+    if attach then
+        local ends = GetFreeTrackEnds(targetPos, Config.SnapRadius or 2.5)
+        if type(ends) == 'table' and #ends > 0 then
+            local best, bestD = nil, nil
+            for _, e in ipairs(ends) do
+                local d = RailsDist3(e.position, targetPos)
+                if not bestD or d < bestD then best, bestD = e, d end
+            end
+            if best then
+                checkPos = vector3(best.position.x, best.position.y - 0.2, best.position.z)
+                checkYaw = best.yaw or checkYaw
+            end
+        end
+    end
+    local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
+    if not okGround then
+        Notify(source, 'Cannot place track: ' .. tostring(groundErr))
+        return
+    end
+
+    TakeItem(source, meta.item, 1, function(taken, reason)
+        if not taken then
+            Notify(source, 'Missing item: ' .. meta.label .. (reason and (' (' .. tostring(reason) .. ')') or ''))
+            return
+        end
+        local pieceId, err = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
+            attach = attach == true,
+            checkGround = true,
+            owner = GetPlayerSteamId(source),
+        })
+        if not pieceId then
+            GiveItem(source, meta.item, 1)
+            Notify(source, 'Cannot place track: ' .. tostring(err))
+            return
+        end
+        local rec = RailsState.tracks[pieceId]
+        TriggerEvent('d8-rails:trackPlaced', source, pieceId, prefab, rec.pos, rec.yaw)
+        Notify(source, 'Placed ' .. meta.label .. ' (#' .. pieceId .. ').')
+    end)
+end)
+
+RegisterNetEvent('d8-rails:removeTrack', {
+    rate = 4,
+    burst = 8,
+    maxBytes = 128,
+    args = { 'integer' },
+}, function(pieceId)
+    local source = source
+    if not Config.EnableBuilding then
+        Notify(source, 'Track removal is disabled on this server.')
+        return
+    end
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local live = GetTrackPiece(pieceId)
+    if not live then
+        Notify(source, 'Track piece not found.')
+        return
+    end
+    if RailsDist3(p.position, live.position) > (Config.BuildRange or 14.0) then
+        Notify(source, 'Move closer to remove this track piece.')
+        return
+    end
+    local ok, prefabOrErr = RailsRemoveTrackInternal(pieceId)
+    if not ok then
+        Notify(source, 'Cannot remove track: ' .. tostring(prefabOrErr))
+        return
+    end
+    local meta = prefabOrErr and D8Rails.TrackByPrefab[prefabOrErr]
+    if Config.RefundOnRemove and meta then
+        GiveItem(source, meta.item, 1)
+    end
+    TriggerEvent('d8-rails:trackRemoved', source, pieceId, prefabOrErr)
+    Notify(source, 'Removed ' .. (meta and meta.label or 'track piece') .. '.')
+end)
+
+RegisterNetEvent('d8-rails:removeNearestTrack', {
+    rate = 4,
+    burst = 6,
+    maxBytes = 128,
+    args = { 'number', 'number', 'number' },
+}, function(x, y, z)
+    local source = source
+    if not Config.EnableBuilding then return end
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local probe = vector3(x, y, z)
+    if RailsDist3(p.position, probe) > (Config.BuildRange or 14.0) then
+        probe = p.position
+    end
+    local tp = FindTrack(probe, 5.0)
+    if not tp or not tp.piece then
+        Notify(source, 'No track piece found nearby.')
+        return
+    end
+    local ok, prefabOrErr = RailsRemoveTrackInternal(tp.piece)
+    if not ok then
+        Notify(source, 'Cannot remove track: ' .. tostring(prefabOrErr))
+        return
+    end
+    local meta = prefabOrErr and D8Rails.TrackByPrefab[prefabOrErr]
+    if Config.RefundOnRemove and meta then
+        GiveItem(source, meta.item, 1)
+    end
+    TriggerEvent('d8-rails:trackRemoved', source, tp.piece, prefabOrErr)
+    Notify(source, 'Removed ' .. (meta and meta.label or 'track piece') .. '.')
+end)
+
+RegisterNetEvent('d8-rails:toggleSwitch', {
+    rate = 5,
+    burst = 8,
+    maxBytes = 128,
+    args = { 'integer?' },
+}, function(pieceId)
+    local source = source
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+
+    local targetId = pieceId
+    if not targetId then
+        -- Find nearest switch to player or to player's locomotive front.
+        local refPos = p.position
+        local maxRange = 8.0
+        local trainId = RailsState.driverToTrain[source]
+        if trainId then
+            local t = GetTrain(trainId)
+            if t and t.front then
+                refPos = t.front
+                maxRange = Config.BarrierRange or 25.0
+            end
+        end
+        local bestD = maxRange
+        for id, rec in pairs(RailsState.tracks) do
+            local meta = D8Rails.TrackByPrefab[rec.prefab]
+            if meta and (meta.branches or 1) >= 2 then
+                local d = RailsDist3(rec.pos, refPos)
+                if d < bestD then targetId, bestD = id, d end
+            end
+        end
+    end
+
+    if not targetId then
+        Notify(source, 'No switch in range.')
+        return
+    end
+
+    local ok, branchOrErr = RailsSetSwitchInternal(targetId, nil)
+    if ok then
+        local rec = RailsState.tracks[targetId]
+        Notify(source, 'Switch set to ' .. switchBranchLabel(rec and rec.prefab, branchOrErr))
+    else
+        Notify(source, tostring(branchOrErr))
+    end
+end)
+
+RegisterNetEvent('d8-rails:querySnapEnds', {
+    rate = 10,
+    burst = 15,
+    maxBytes = 128,
+    args = { 'number', 'number', 'number' },
+}, function(x, y, z)
+    local source = source
+    local ends = GetFreeTrackEnds(vector3(x, y, z), (Config.SnapRadius or 2.5) + 1.5)
+    local out = {}
+    if type(ends) == 'table' then
+        for i = 1, math.min(#ends, 8) do
+            local e = ends[i]
+            out[i] = {
+                x = e.position.x,
+                y = e.position.y - 0.2,
+                z = e.position.z,
+                yaw = e.yaw or 0,
+            }
+        end
+    end
+    TriggerClientEvent('d8-rails:snapEnds', source, out)
+end)
+
+-- Admin command to throw any switch by id.
+RegisterCommand('railswitch', function(source, args)
+    local id = tonumber(args[1])
+    local branch = tonumber(args[2])
+    if not id then
+        SendChatMessage(source, 'Usage: /railswitch <pieceId> [branch]')
+        return
+    end
+    local ok, res = RailsSetSwitchInternal(id, branch)
+    if ok then
+        local rec = RailsState.tracks[id]
+        SendChatMessage(source, ('Switch %d set to %s (branch %d).'):format(id, switchBranchLabel(rec and rec.prefab, res), res))
+    else
+        SendChatMessage(source, 'railswitch: ' .. tostring(res))
+    end
+end, true)
