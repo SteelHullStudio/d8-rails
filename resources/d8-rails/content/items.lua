@@ -217,7 +217,7 @@ Item('d8railKitRunningGear', {
 -- Placeable rail infrastructure blocks (activatable via blockActivated)
 -- =============================================================================
 Block('d8railStationPost', {
-    extends = 'woodSignInfo',
+    extends = 'playerSignWood1x3',
     name = 'Railway Station Post',
     description = 'Place beside a track and activate it to register or rename a railway station stop.',
     icon = 'icons/Track_Straight_2m.png',
@@ -231,7 +231,7 @@ Block('d8railStationPost', {
 })
 
 Block('d8railSwitchControlBox', {
-    extends = 'electricSwitch',
+    extends = 'switch',
     name = 'Railway Switch Control Box',
     description = 'Place near a railway switch and activate it to remotely throw the nearest switch.',
     icon = 'icons/Switch45_R.png',
