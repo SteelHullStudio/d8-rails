@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>d8-rails</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Locomotive cab HUD (bottom-center, visible while seated) -->
+    <div id="cab-hud" class="panel cab-hud hidden">
+        <div class="cab-row">
+            <div class="metric speed-block">
+                <span id="cab-speed" class="value-lg">0</span>
+                <span class="unit">KM/H</span>
+            </div>
+            <div class="divider"></div>
+            <div class="bars">
+                <div class="bar-line">
+                    <span class="label">THR</span>
+                    <div class="bar-track"><div id="bar-throttle" class="bar-fill accent"></div></div>
+                    <span id="val-throttle" class="val-sm">0%</span>
+                </div>
+                <div class="bar-line">
+                    <span class="label">BRK</span>
+                    <div class="bar-track"><div id="bar-brake" class="bar-fill muted"></div></div>
+                    <span id="val-brake" class="val-sm">0%</span>
+                </div>
+                <div class="bar-line">
+                    <span class="label">FUEL</span>
+                    <div class="bar-track"><div id="bar-fuel" class="bar-fill ok"></div></div>
+                    <span id="val-fuel" class="val-sm">0%</span>
+                </div>
+            </div>
+            <div class="divider"></div>
+            <div class="badges">
+                <span id="badge-dir" class="badge">FWD</span>
+                <span id="badge-hb" class="badge">HB</span>
+                <span id="badge-cruise" class="badge">CRU</span>
+                <span id="badge-lights" class="badge">LGT</span>
+                <span id="badge-derail" class="badge warn hidden">DERAILED</span>
+            </div>
+        </div>
+        <div class="cab-hints">
+            <span><b>W/S</b> Throttle/Brake</span>
+            <span><b>R</b> Reverse</span>
+            <span><b>Space</b> Handbrake</span>
+            <span><b>C</b> Cruise</span>
+            <span><b>L</b> Lights</span>
+            <span><b>H</b> Horn</span>
+            <span><b>G</b> Barrier</span>
+            <span><b>V</b> Cam</span>
+            <span><b>F</b> Exit</span>
+        </div>
+    </div>
+
+    <!-- Track build mode bar (bottom-center, visible in build mode) -->
+    <div id="build-hud" class="panel build-hud hidden">
+        <div class="build-top">
+            <span class="build-tag">BUILD MODE</span>
+            <span id="build-label" class="build-name">Straight Track (2m)</span>
+            <span id="build-meta" class="build-meta">1/16 · 0° · SNAP</span>
+        </div>
+        <div class="cab-hints">
+            <span><b>/railplace</b> Place</span>
+            <span><b>R</b> Rotate 45°</span>
+            <span><b>/railnext</b> Next</span>
+            <span><b>/railsnap</b> Snap</span>
+            <span><b>/railremove</b> Remove</span>
+            <span><b>B</b> Exit</span>
+        </div>
+    </div>
+
+    <!-- Mine cart storage modal (centered, visible when opened) -->
+    <div id="storage-overlay" class="overlay hidden">
+        <div class="panel storage-modal">
+            <div class="modal-header">
+                <div>
+                    <div class="modal-title">MINE CART STORAGE</div>
+                    <div id="storage-subtitle" class="modal-sub">Train #1 · Car #2 · 0 / 16 slots</div>
+                </div>
+                <div class="modal-actions">
+                    <button id="btn-tip" class="btn secondary">Tip Tub</button>
+                    <button id="btn-close" class="btn">Close</button>
+                </div>
+            </div>
+            <div class="storage-grid">
+                <div class="storage-col">
+                    <div class="col-head">CART CARGO</div>
+                    <div id="cart-list" class="item-list"></div>
+                </div>
+                <div class="storage-col">
+                    <div class="col-head">YOUR INVENTORY</div>
+                    <div id="player-list" class="item-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

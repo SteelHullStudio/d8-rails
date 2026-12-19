@@ -1,0 +1,163 @@
+(() => {
+    const cabHud = document.getElementById('cab-hud');
+    const cabSpeed = document.getElementById('cab-speed');
+    const barThrottle = document.getElementById('bar-throttle');
+    const barBrake = document.getElementById('bar-brake');
+    const barFuel = document.getElementById('bar-fuel');
+    const valThrottle = document.getElementById('val-throttle');
+    const valBrake = document.getElementById('val-brake');
+    const valFuel = document.getElementById('val-fuel');
+    const badgeDir = document.getElementById('badge-dir');
+    const badgeHb = document.getElementById('badge-hb');
+    const badgeCruise = document.getElementById('badge-cruise');
+    const badgeLights = document.getElementById('badge-lights');
+    const badgeDerail = document.getElementById('badge-derail');
+
+    const buildHud = document.getElementById('build-hud');
+    const buildLabel = document.getElementById('build-label');
+    const buildMeta = document.getElementById('build-meta');
+
+    const storageOverlay = document.getElementById('storage-overlay');
+    const storageSubtitle = document.getElementById('storage-subtitle');
+    const cartList = document.getElementById('cart-list');
+    const playerList = document.getElementById('player-list');
+    const btnClose = document.getElementById('btn-close');
+    const btnTip = document.getElementById('btn-tip');
+
+    let isTipped = false;
+
+    function postNui(name, payload) {
+        fetch(`https://d8-rails/${name}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload || {}),
+        }).catch(() => {});
+    }
+
+    function pct(v) {
+        return Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100)));
+    }
+
+    function renderCab(visible, data) {
+        if (!visible || !data) {
+            cabHud.classList.add('hidden');
+            return;
+        }
+        cabHud.classList.remove('hidden');
+        cabSpeed.textContent = String(Math.round(Number(data.speedKmh) || 0));
+
+        const t = pct(data.throttle);
+        const b = pct(data.brake);
+        const f = data.maxFuel > 0 ? pct((data.fuel || 0) / data.maxFuel) : 0;
+
+        barThrottle.style.width = `${t}%`;
+        barBrake.style.width = `${b}%`;
+        barFuel.style.width = `${f}%`;
+        valThrottle.textContent = `${t}%`;
+        valBrake.textContent = `${b}%`;
+        valFuel.textContent = `${f}%`;
+
+        badgeDir.textContent = data.reverse ? 'REV' : 'FWD';
+        badgeDir.classList.toggle('on', Boolean(data.reverse));
+        badgeHb.classList.toggle('on', Boolean(data.handbrake));
+        badgeCruise.textContent = data.cruiseKmh ? `CRU ${Math.round(data.cruiseKmh)}` : 'CRU';
+        badgeCruise.classList.toggle('ok', Boolean(data.cruiseKmh));
+        badgeLights.classList.toggle('on', Boolean(data.lights));
+        badgeDerail.classList.toggle('hidden', !data.derailed);
+    }
+
+    function renderBuild(visible, data) {
+        if (!visible || !data) {
+            buildHud.classList.add('hidden');
+            return;
+        }
+        buildHud.classList.remove('hidden');
+        buildLabel.textContent = data.label || data.prefab || '';
+        buildMeta.textContent = `${data.index}/${data.total} · ${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
+    }
+
+    function makeItemRow(name, count, buttons) {
+        const row = document.createElement('div');
+        row.className = 'item-row';
+
+        const left = document.createElement('div');
+        left.className = 'item-name';
+        left.textContent = name;
+        const cnt = document.createElement('span');
+        cnt.className = 'item-count';
+        cnt.textContent = `x${count}`;
+        left.appendChild(cnt);
+
+        const right = document.createElement('div');
+        right.className = 'item-btns';
+        buttons.forEach(({ label, onClick }) => {
+            const btn = document.createElement('button');
+            btn.className = 'mini-btn';
+            btn.textContent = label;
+            btn.addEventListener('click', onClick);
+            right.appendChild(btn);
+        });
+
+        row.appendChild(left);
+        row.appendChild(right);
+        return row;
+    }
+
+    function renderStorage(visible, data) {
+        if (!visible || !data) {
+            storageOverlay.classList.add('hidden');
+            return;
+        }
+        storageOverlay.classList.remove('hidden');
+        const cartItems = Array.isArray(data.cartItems) ? data.cartItems : [];
+        const playerItems = Array.isArray(data.playerItems) ? data.playerItems : [];
+        storageSubtitle.textContent = `Train #${data.trainId} · Car #${data.carIndex} · ${cartItems.length} / ${data.maxSlots || 16} slots`;
+
+        cartList.innerHTML = '';
+        if (cartItems.length === 0) {
+            cartList.innerHTML = '<div class="empty-note">Cart is empty.</div>';
+        } else {
+            cartItems.forEach((it, idx) => {
+                const slot = idx + 1;
+                cartList.appendChild(makeItemRow(it.name, it.count, [
+                    { label: '-1', onClick: () => postNui('withdraw', { slot, count: 1 }) },
+                    { label: '-5', onClick: () => postNui('withdraw', { slot, count: Math.min(5, it.count) }) },
+                    { label: 'All', onClick: () => postNui('withdraw', { slot, count: it.count }) },
+                ]));
+            });
+        }
+
+        playerList.innerHTML = '';
+        if (playerItems.length === 0) {
+            playerList.innerHTML = '<div class="empty-note">No items in inventory.</div>';
+        } else {
+            playerItems.forEach((it) => {
+                playerList.appendChild(makeItemRow(it.name, it.count, [
+                    { label: '+1', onClick: () => postNui('deposit', { item: it.name, count: 1 }) },
+                    { label: '+5', onClick: () => postNui('deposit', { item: it.name, count: Math.min(5, it.count) }) },
+                    { label: 'All', onClick: () => postNui('deposit', { item: it.name, count: it.count }) },
+                ]));
+            });
+        }
+    }
+
+    btnClose.addEventListener('click', () => postNui('closeStorage'));
+    btnTip.addEventListener('click', () => {
+        isTipped = !isTipped;
+        btnTip.textContent = isTipped ? 'Untip Tub' : 'Tip Tub';
+        postNui('tipCart', { tipped: isTipped });
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !storageOverlay.classList.contains('hidden')) {
+            postNui('closeStorage');
+        }
+    });
+
+    window.addEventListener('message', (event) => {
+        const msg = event.data || {};
+        if (msg.type === 'cabHud') renderCab(msg.visible, msg.data);
+        else if (msg.type === 'buildHud') renderBuild(msg.visible, msg.data);
+        else if (msg.type === 'storage') renderStorage(msg.visible, msg.data);
+    });
+})();

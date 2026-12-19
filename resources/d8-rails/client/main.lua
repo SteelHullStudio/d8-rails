@@ -1,0 +1,546 @@
+-- d8-rails client controller: locomotive cab seating & camera, keyboard + controller bindings,
+-- light/horn/engine/tip animations, mine cart storage prompt and track build mode with ghost preview.
+
+local seatedTrain = nil
+local seatedCarIdx = 1
+local thirdPerson = true
+local ctl = { throttle = 0, brake = 0, reverse = false, handbrake = false, cruiseKmh = false }
+local held = { throttle = false, brake = false }
+
+local trainLights = {} -- trainId -> boolean
+local appliedLights = {} -- objHandle -> boolean
+
+-- Build mode state
+local buildActive = false
+local buildList = {}
+local buildIndex = 1
+local buildYaw = 0
+local buildSnap = true
+local ghostHandle = nil
+local ghostModel = nil
+local lastSnapEnds = {}
+local lastSnapQuery = 0
+
+-- Nearest mine cart interaction state
+local nearbyCart = nil -- { trainId, carIndex }
+
+-- Populate buildable list (all 15 track pieces + crossing barrier).
+for _, piece in ipairs(D8Rails.TrackPieces) do
+    buildList[#buildList + 1] = {
+        kind = 'track',
+        prefab = piece.prefab,
+        label = piece.label,
+        item = piece.item,
+        model = D8Rails.Bundles.Track .. '?' .. piece.prefab,
+    }
+end
+buildList[#buildList + 1] = {
+    kind = 'barrier',
+    prefab = D8Rails.BarrierPrefab,
+    label = 'Rail Crossing Barrier',
+    item = D8Rails.Items.Barrier,
+    model = D8Rails.Bundles.Track .. '?' .. D8Rails.BarrierPrefab,
+}
+
+-- =============================================================================
+-- Helpers: finding nearby locomotives & applying lights
+-- =============================================================================
+local function sendControl()
+    if not seatedTrain then return end
+    TriggerServerEvent('d8-rails:control', ctl)
+end
+
+local function applyLocoLights(obj, on)
+    if not obj then return end
+    for _, child in ipairs(D8Rails.Cars.shunter.lights) do
+        SetObjectChildVisible(obj, child, on == true)
+    end
+    SetObjectEmission(obj, D8Rails.Cars.shunter.lampMaterial, on and 1.0 or 0.0)
+    appliedLights[obj] = (on == true)
+end
+
+local function findNearestLoco()
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return nil end
+    local maxRange = (Config.Locomotive and Config.Locomotive.EnterRange) or 6.0
+    local bestTrain, bestDist = nil, maxRange
+    for t = 1, 512 do
+        local obj = GetTrainCarObject(t, 1)
+        if obj then
+            local seatPos = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
+            if seatPos then
+                local d = #(seatPos - me)
+                if d < bestDist then
+                    bestTrain, bestDist = t, d
+                end
+            end
+        end
+    end
+    return bestTrain
+end
+
+local function findNearestMineCart()
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return nil end
+    local maxRange = (Config.MineCart and Config.MineCart.InteractRange) or 4.0
+    local bestT, bestC, bestPos, bestD = nil, nil, nil, maxRange
+    for t = 1, 512 do
+        local firstObj = GetTrainCarObject(t, 1)
+        if firstObj then
+            for c = 1, 16 do
+                local obj = GetTrainCarObject(t, c)
+                if not obj then break end
+                local storagePos = GetObjectChildPosition(obj, D8Rails.Cars.minecart.storageChild)
+                if storagePos then
+                    local d = #(storagePos - me)
+                    if d < bestD then
+                        bestT, bestC, bestPos, bestD = t, c, storagePos, d
+                    end
+                end
+            end
+        end
+    end
+    if bestT then
+        return { trainId = bestT, carIndex = bestC, pos = bestPos }
+    end
+    return nil
+end
+
+-- =============================================================================
+-- Build mode ghost preview
+-- =============================================================================
+local function clearGhost()
+    if ghostHandle then
+        DeleteObject(ghostHandle)
+        ghostHandle = nil
+        ghostModel = nil
+    end
+end
+
+local function currentBuildEntry()
+    return buildList[buildIndex] or buildList[1]
+end
+
+local function updateBuildHud()
+    if not buildActive then
+        RailsHudSetBuild(nil)
+        return
+    end
+    local entry = currentBuildEntry()
+    RailsHudSetBuild({
+        label = entry.label,
+        prefab = entry.prefab,
+        index = buildIndex,
+        total = #buildList,
+        yaw = buildYaw,
+        snap = buildSnap,
+        kind = entry.kind,
+    })
+end
+
+local function getBuildTargetPos()
+    local ped = PlayerPedId()
+    local me = GetEntityCoords(ped)
+    local hdg = GetEntityHeading(ped) or 0
+    if not me then return nil, 0 end
+
+    local rad = math.rad(hdg)
+    local ahead = 4.0
+    local tx = math.floor(me.x + math.sin(rad) * ahead + 0.5)
+    local ty = math.floor(me.y + 0.05)
+    local tz = math.floor(me.z + math.cos(rad) * ahead + 0.5)
+    local yaw = buildYaw
+
+    if buildSnap and currentBuildEntry().kind == 'track' and #lastSnapEnds > 0 then
+        local best, bestD = nil, (Config.SnapRadius or 2.5) + 0.5
+        for _, e in ipairs(lastSnapEnds) do
+            local dx, dy, dz = e.x - tx, e.y - ty, e.z - tz
+            local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+            if d < bestD then best, bestD = e, d end
+        end
+        if best then
+            tx, ty, tz, yaw = best.x, best.y, best.z, best.yaw or yaw
+        end
+    end
+
+    return vector3(tx, ty, tz), yaw
+end
+
+local function toggleBuildMode(forceOff)
+    if forceOff or buildActive then
+        buildActive = false
+        clearGhost()
+        updateBuildHud()
+        return
+    end
+    if seatedTrain then
+        Notify('Exit the cab before entering railway build mode.')
+        return
+    end
+    buildActive = true
+    buildYaw = D8Rails.SnapYaw45(GetEntityHeading(PlayerPedId()) or 0)
+    updateBuildHud()
+    Notify('Railway build mode ON: /railplace (or Enter) to place, R to rotate, Tab to cycle, B to exit.')
+end
+
+local function confirmBuildPlacement()
+    if not buildActive then return end
+    local entry = currentBuildEntry()
+    local pos, yaw = getBuildTargetPos()
+    if not pos then return end
+    if entry.kind == 'barrier' then
+        TriggerServerEvent('d8-rails:placeBarrier', pos.x, pos.y, pos.z, yaw, false)
+    else
+        TriggerServerEvent('d8-rails:placeTrack', entry.prefab, pos.x, pos.y, pos.z, yaw, buildSnap)
+    end
+end
+
+-- =============================================================================
+-- Commands & Key Mappings (keyboard + controller)
+-- =============================================================================
+local keys = Config.Keys or {}
+
+RegisterCommand('d8rail_cab', function()
+    if RailsHudIsStorageOpen() then return end
+    if seatedTrain then
+        local exitPos = nil
+        local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
+        if obj then
+            local p = GetObjectChildPosition(obj, 'Exit_L') or GetObjectChildPosition(obj, 'Exit_R')
+            if p then exitPos = { x = p.x, y = p.y, z = p.z } end
+        end
+        TriggerServerEvent('d8-rails:leaveCab', exitPos)
+        return
+    end
+    local t = findNearestLoco()
+    if t then
+        if buildActive then toggleBuildMode(true) end
+        TriggerServerEvent('d8-rails:enterCab', t)
+    end
+end)
+RegisterKeyMapping('d8rail_cab', 'Railway: enter or leave locomotive cab', 'keyboard', keys.EnterCab or 'F')
+RegisterKeyMapping('d8rail_cab', 'Railway: enter or leave locomotive cab', 'pad_digitalbutton', 'y')
+
+RegisterCommand('+d8rail_throttle', function() held.throttle = true end)
+RegisterCommand('-d8rail_throttle', function() held.throttle = false end)
+RegisterKeyMapping('+d8rail_throttle', 'Railway: throttle', 'keyboard', keys.Throttle or 'W')
+RegisterKeyMapping('+d8rail_throttle', 'Railway: throttle', 'pad_analogbutton', 'rt')
+
+RegisterCommand('+d8rail_brake', function() held.brake = true end)
+RegisterCommand('-d8rail_brake', function() held.brake = false end)
+RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'keyboard', keys.Brake or 'S')
+RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'pad_analogbutton', 'lt')
+
+RegisterCommand('d8rail_reverse', function()
+    if buildActive then
+        buildYaw = (buildYaw + 45) % 360
+        updateBuildHud()
+        return
+    end
+    if not seatedTrain then return end
+    ctl.reverse = not ctl.reverse
+    sendControl()
+    Notify(ctl.reverse and 'Reverser: REVERSE' or 'Reverser: FORWARD')
+end)
+RegisterKeyMapping('d8rail_reverse', 'Railway: reverse / rotate piece in build mode', 'keyboard', keys.Reverse or 'R')
+RegisterKeyMapping('d8rail_reverse', 'Railway: reverse', 'pad_digitalbutton', 'dpad_down')
+
+RegisterCommand('d8rail_handbrake', function()
+    if not seatedTrain then return end
+    ctl.handbrake = not ctl.handbrake
+    if ctl.handbrake then
+        ctl.throttle = 0
+        ctl.cruiseKmh = false
+    end
+    sendControl()
+    Notify(ctl.handbrake and 'Handbrake: ENGAGED' or 'Handbrake: RELEASED')
+end)
+RegisterKeyMapping('d8rail_handbrake', 'Railway: toggle handbrake', 'keyboard', keys.Handbrake or 'Space')
+RegisterKeyMapping('d8rail_handbrake', 'Railway: toggle handbrake', 'pad_digitalbutton', 'rb')
+
+RegisterCommand('d8rail_cruise', function()
+    if not seatedTrain then return end
+    local defaultCruise = (Config.Locomotive and Config.Locomotive.DefaultCruiseKmh) or 15
+    ctl.cruiseKmh = (not ctl.cruiseKmh) and defaultCruise or false
+    if ctl.cruiseKmh then ctl.handbrake = false end
+    sendControl()
+    Notify(ctl.cruiseKmh and ('Cruise control: %d km/h'):format(ctl.cruiseKmh) or 'Cruise control: OFF')
+end)
+RegisterKeyMapping('d8rail_cruise', 'Railway: toggle cruise control', 'keyboard', keys.Cruise or 'C')
+RegisterKeyMapping('d8rail_cruise', 'Railway: toggle cruise control', 'pad_digitalbutton', 'lb')
+
+RegisterCommand('d8rail_horn', function()
+    if not seatedTrain then return end
+    TriggerServerEvent('d8-rails:horn')
+end)
+RegisterKeyMapping('d8rail_horn', 'Railway: sound horn', 'keyboard', keys.Horn or 'H')
+RegisterKeyMapping('d8rail_horn', 'Railway: sound horn', 'pad_digitalbutton', 'ls')
+
+RegisterCommand('d8rail_lights', function()
+    if not seatedTrain then return end
+    TriggerServerEvent('d8-rails:toggleLights')
+end)
+RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'keyboard', keys.Lights or 'L')
+RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'pad_digitalbutton', 'dpad_up')
+
+RegisterCommand('d8rail_barrier', function()
+    if not seatedTrain then return end
+    TriggerServerEvent('d8-rails:toggleCabBarrier')
+end)
+RegisterKeyMapping('d8rail_barrier', 'Railway: toggle crossing barrier (within 25 m)', 'keyboard', keys.Barrier or 'G')
+RegisterKeyMapping('d8rail_barrier', 'Railway: toggle crossing barrier', 'pad_digitalbutton', 'dpad_right')
+
+RegisterCommand('d8rail_camera', function()
+    if not seatedTrain then return end
+    thirdPerson = not thirdPerson
+    local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
+    if obj then
+        AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson })
+    end
+    Notify(thirdPerson and 'Cab camera: Third-person' or 'Cab camera: First-person')
+end)
+RegisterKeyMapping('d8rail_camera', 'Railway: toggle cab camera view', 'keyboard', keys.Camera or 'V')
+RegisterKeyMapping('d8rail_camera', 'Railway: toggle cab camera view', 'pad_digitalbutton', 'rs')
+
+RegisterCommand('d8rail_couple', function()
+    if RailsHudIsStorageOpen() then return end
+    TriggerServerEvent('d8-rails:couple')
+end)
+RegisterKeyMapping('d8rail_couple', 'Railway: couple adjacent rail cars', 'keyboard', keys.Couple or 'K')
+RegisterKeyMapping('d8rail_couple', 'Railway: couple adjacent rail cars', 'pad_digitalbutton', 'dpad_left')
+
+RegisterCommand('d8rail_build', function()
+    if RailsHudIsStorageOpen() then return end
+    toggleBuildMode(false)
+end)
+RegisterKeyMapping('d8rail_build', 'Railway: toggle track build mode', 'keyboard', keys.BuildMode or 'B')
+
+-- Convenience slash commands for building & operations
+RegisterCommand('railbuild', function(args)
+    if args and args[1] then
+        local needle = string.lower(args[1])
+        for i, entry in ipairs(buildList) do
+            if string.find(string.lower(entry.prefab), needle, 1, true) then
+                buildIndex = i
+                break
+            end
+        end
+        if not buildActive then toggleBuildMode(false) else updateBuildHud() end
+    else
+        toggleBuildMode(false)
+    end
+end)
+
+RegisterCommand('railplace', function()
+    confirmBuildPlacement()
+end)
+
+RegisterCommand('railnext', function()
+    if not buildActive then return end
+    buildIndex = (buildIndex % #buildList) + 1
+    updateBuildHud()
+end)
+
+RegisterCommand('railprev', function()
+    if not buildActive then return end
+    buildIndex = ((buildIndex - 2) % #buildList) + 1
+    updateBuildHud()
+end)
+
+RegisterCommand('railrot', function()
+    if not buildActive then return end
+    buildYaw = (buildYaw + 45) % 360
+    updateBuildHud()
+end)
+
+RegisterCommand('railsnap', function()
+    buildSnap = not buildSnap
+    updateBuildHud()
+    Notify(buildSnap and 'Track snapping: ON' or 'Track snapping: OFF')
+end)
+
+RegisterCommand('railremove', function()
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return end
+    if buildActive and currentBuildEntry().kind == 'barrier' then
+        TriggerServerEvent('d8-rails:removeNearestBarrier', me.x, me.y, me.z)
+    else
+        TriggerServerEvent('d8-rails:removeNearestTrack', me.x, me.y, me.z)
+    end
+end)
+
+RegisterCommand('railstorage', function()
+    local cart = findNearestMineCart()
+    if not cart then
+        Notify('Stand next to a mine cart to open its storage.')
+        return
+    end
+    TriggerServerEvent('d8-rails:openCartStorage', cart.trainId, cart.carIndex)
+end)
+
+-- =============================================================================
+-- Server -> Client event handlers
+-- =============================================================================
+RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
+    if trainId then
+        seatedCarIdx = tonumber(carIdx) or 1
+        local obj = GetTrainCarObject(trainId, seatedCarIdx)
+        if obj and AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson }) then
+            seatedTrain = trainId
+            ctl.throttle = 0
+            ctl.brake = 0
+            ctl.reverse = initial and initial.reverse == true or false
+            ctl.handbrake = initial and initial.handbrake == true or false
+            ctl.cruiseKmh = initial and initial.cruiseKmh or false
+            if initial and initial.lights ~= nil then
+                trainLights[trainId] = initial.lights == true
+                applyLocoLights(obj, trainLights[trainId])
+            end
+            Notify('Entered locomotive cab. W/S: throttle/brake, R: reverse, Space: handbrake, C: cruise, L: lights, H: horn, G: barrier, V: camera, F: exit.')
+        else
+            TriggerServerEvent('d8-rails:leaveCab')
+        end
+    else
+        DetachPlayer()
+        seatedTrain = nil
+        ctl.throttle = 0
+        ctl.brake = 0
+        RailsHudShowCab(nil)
+    end
+end)
+
+RegisterNetEvent('d8-rails:horn', function(trainId, carIdx)
+    local obj = GetTrainCarObject(trainId, carIdx or 1)
+    if obj then
+        SetModelAnimParam(obj, 'Horn')
+    end
+end)
+
+RegisterNetEvent('d8-rails:lights', function(trainId, on)
+    trainLights[trainId] = (on == true)
+    local obj = GetTrainCarObject(trainId, 1)
+    if obj then
+        applyLocoLights(obj, trainLights[trainId])
+    end
+end)
+
+RegisterNetEvent('d8-rails:cabAnim', function(trainId, mode)
+    local obj = GetTrainCarObject(trainId, 1)
+    if not obj then return end
+    if mode == 'start' then
+        PlayModelAnimation(obj, 'EngineStart', { layer = 0 })
+        PlayModelAnimation(obj, 'DoorL_Close', { layer = 1 })
+    elseif mode == 'stop' then
+        PlayModelAnimation(obj, 'EngineStop', { layer = 0 })
+        PlayModelAnimation(obj, 'DoorL_Open', { layer = 1 })
+    end
+end)
+
+RegisterNetEvent('d8-rails:cartTip', function(trainId, carIdx, tipped)
+    local obj = GetTrainCarObject(trainId, carIdx)
+    if obj then
+        PlayModelAnimation(obj, tipped and 'Tip' or 'Untip', { layer = 0 })
+    end
+end)
+
+RegisterNetEvent('d8-rails:snapEnds', function(ends)
+    if type(ends) == 'table' then
+        lastSnapEnds = ends
+    end
+end)
+
+-- Client interaction for mine cart storage.
+AddEventHandler('interactionPressed', function(id)
+    if id == 'd8rails:client:cart' and nearbyCart then
+        TriggerServerEvent('d8-rails:openCartStorage', nearbyCart.trainId, nearbyCart.carIndex)
+    end
+end)
+
+-- =============================================================================
+-- Main loops: throttle/brake smoothing, light sync, mine cart prompt, build ghost
+-- =============================================================================
+CreateThread(function()
+    local lastSend = 0
+    while true do
+        Wait(100)
+        if seatedTrain then
+            local beforeT, beforeB = ctl.throttle, ctl.brake
+            if held.throttle then
+                ctl.throttle = math.min(1.0, ctl.throttle + 0.05)
+                ctl.brake = 0
+                if ctl.handbrake then ctl.handbrake = false end
+            end
+            if held.brake then
+                ctl.brake = math.min(1.0, ctl.brake + 0.1)
+                ctl.throttle = 0
+                ctl.cruiseKmh = false
+            elseif ctl.brake > 0 then
+                ctl.brake = math.max(0.0, ctl.brake - 0.1)
+            end
+
+            local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
+            if obj then
+                SetModelAnimParam(obj, 'Throttle', ctl.throttle)
+                SetModelAnimParam(obj, 'Brake', ctl.brake)
+            end
+
+            local now = GetGameTimer()
+            if beforeT ~= ctl.throttle or beforeB ~= ctl.brake or (now - lastSend) > 1000 then
+                lastSend = now
+                sendControl()
+            end
+        end
+
+        -- Build mode ghost update.
+        if buildActive then
+            local entry = currentBuildEntry()
+            local pos, yaw = getBuildTargetPos()
+            if pos then
+                local now = GetGameTimer()
+                if buildSnap and entry.kind == 'track' and (now - lastSnapQuery) >= 350 then
+                    lastSnapQuery = now
+                    TriggerServerEvent('d8-rails:querySnapEnds', pos.x, pos.y, pos.z)
+                end
+                if not ghostHandle or ghostModel ~= entry.model then
+                    clearGhost()
+                    ghostHandle = CreateObject(entry.model, pos, yaw, { collision = false })
+                    ghostModel = entry.model
+                else
+                    SetObjectPosition(ghostHandle, pos, yaw)
+                end
+            end
+        end
+    end
+end)
+
+-- Periodic check (2 Hz) for nearby mine cart storage prompt and streamed-in train lights.
+CreateThread(function()
+    while true do
+        Wait(500)
+        for trainId, on in pairs(trainLights) do
+            local obj = GetTrainCarObject(trainId, 1)
+            if obj and appliedLights[obj] ~= on then
+                applyLocoLights(obj, on)
+            end
+        end
+
+        if not seatedTrain and not buildActive and not RailsHudIsStorageOpen() then
+            local cart = findNearestMineCart()
+            if cart then
+                nearbyCart = cart
+                AddInteraction('d8rails:client:cart', {
+                    pos = { x = cart.pos.x, y = cart.pos.y, z = cart.pos.z },
+                    radius = (Config.MineCart and Config.MineCart.InteractRange) or 4.0,
+                    text = 'Press {key} to open mine cart storage',
+                    cooldownMs = 500,
+                })
+            elseif nearbyCart then
+                nearbyCart = nil
+                RemoveInteraction('d8rails:client:cart')
+            end
+        elseif nearbyCart then
+            nearbyCart = nil
+            RemoveInteraction('d8rails:client:cart')
+        end
+    end
+end)
