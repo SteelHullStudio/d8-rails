@@ -1,0 +1,92 @@
+# d8-rails
+
+Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.152+)**.
+
+Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, a drivable diesel shunting locomotive, a side-tipping mine cart with persistent cargo storage, and repairable locomotive wrecks.
+
+## Installation
+
+1. Copy `resources/d8-rails` into your server's `resources/` folder.
+2. Add `ensure d8-rails` to your `day8.cfg`.
+3. Start the server. On first start, Day8 generates `resources/d8-rails/config.lua` from `config.default.lua` (updates never overwrite your `config.lua`).
+4. Clients using the Day8 Launcher download the asset bundles (`data/*.unity3d`), icons, and NUI files automatically.
+
+## Configuration (`config.lua`)
+
+All gameplay layers can be tuned or individually disabled so roleplay frameworks (such as `orp-railways`) can depend on `d8-rails` for bundles, track/car registrations, and train mechanics while replacing vanilla recipes, loot, traders, or wrecks:
+
+- `EnableRecipes` (`true`): registers workbench recipes for tracks, switches, barriers, mine cart, and repair kits via the direct layer.
+- `EnableLoot` (`true`): adds `d8railKitEngine` and `d8railKitRunningGear` to `RepairKitLootGroups`.
+- `EnableTraders` (`true`): adds the repair kits to `RepairKitTraderGroups`.
+- `EnableWrecks` (`true`): spawns configured locomotive wrecks from `Config.Wrecks`.
+- `EnableBuilding` (`true`): allows players to place/remove tracks, barriers, and mine carts using items.
+- `EnablePersistence` (`true`): saves placed tracks, switches, barriers, trains, fuel, cart storage, and repaired wrecks to Day8 KVP storage.
+- `RequireLevelGround` (`true`): enforces solid, level ground underneath placed track pieces.
+- `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
+- `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
+
+## Controls
+
+All bindings can be rebound in the Day8 key settings (keyboard + controller supported):
+
+| Action | Keyboard | Controller |
+|---|---|---|
+| Enter / exit locomotive cab | `F` | `Y` |
+| Throttle | `W` | `RT` |
+| Brake | `S` | `LT` |
+| Reverse (or rotate 45° in build mode) | `R` | `D-Pad Down` |
+| Handbrake | `Space` | `RB` |
+| Cruise control (15 km/h default) | `C` | `LB` |
+| Horn | `H` | `LS` |
+| Headlights & cab lamp | `L` | `D-Pad Up` |
+| Toggle crossing barrier (within 25 m) | `G` | `D-Pad Right` |
+| Toggle cab camera (3rd / 1st person) | `V` | `RS` |
+| Couple adjacent rail cars | `K` | `D-Pad Left` |
+| Toggle track build mode | `B` | — |
+
+### Commands
+
+- **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/rerail`
+- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`
+
+## Crafting & Locomotive Wrecks
+
+- **Track pieces, switches, crossing barrier, buffer stop, station post, switch box, mine cart, and repair kits** are crafted at the **Workbench** in progression order (forged iron + wood -> mechanical/electrical parts -> forged steel).
+- **Locomotive wrecks** (`Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed`) can be placed via `Config.Wrecks` or `/railwreck`. Hold Use (`E`) at a wreck while carrying both a **Locomotive Engine Repair Kit** (`d8railKitEngine`) and a **Locomotive Running-Gear Repair Kit** (`d8railKitRunningGear`) to restore it into a drivable diesel shunter.
+- **Refueling**: Use `/railrefuel` in the cab or beside a locomotive with `ammoGasCan` in your inventory.
+- **Mine cart storage**: Walk up to a mine cart and press Use (`E`) or run `/railstorage` to deposit/withdraw items. Stored cargo weight is applied to the train physics via `SetTrainCargo`.
+
+## Exports for Frameworks (e.g. `orp-railways`)
+
+Other resources can call `exports['d8-rails']:<Name>(...)`:
+
+| Export | Description |
+|---|---|
+| `GetTrackDefinitions()` | Returns registered track piece definitions (`prefab`, `item`, `label`, `kind`, `model`, `branches`, `length`). |
+| `GetCarDefinitions()` | Returns registered rail car definitions (`shunter`, `minecart`). |
+| `GetPiecesData()` | Returns decoded `data/pieces.json` table. |
+| `SpawnManagedTrain(consist, trackPos, options)` | Spawns a train, initializes fuel & mine cart storage, and persists it (unless `options.persist == false`). Returns `trainId, err`. |
+| `DeleteManagedTrain(trainId)` | Unseats any driver, cleans up state, and removes the train. |
+| `GetTrainState(trainId)` | Returns `GetTrain(trainId)` enriched with `fuel`, `maxFuel`, `lights`, `driver`, and `meta`. |
+| `SetTrainFuel(trainId, amount)` / `GetTrainFuel(trainId)` | Sets or reads locomotive fuel (`fuel, maxFuel`). |
+| `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
+| `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
+| `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). |
+| `SetManagedSwitch(pieceId, branch)` | Throws a switch and updates persistence & interaction prompts. |
+| `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. |
+| `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
+| `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |
+
+### Server Events Emitted
+
+- `d8-rails:trainSpawned(trainId, consist, options)`
+- `d8-rails:trainDeleted(trainId)`
+- `d8-rails:driverEntered(source, trainId)`
+- `d8-rails:driverExited(source, trainId)`
+- `d8-rails:wreckRepaired(source, wreckId, trainId)`
+- `d8-rails:trackPlaced(source, pieceId, prefab, pos, yaw)`
+- `d8-rails:trackRemoved(source, pieceId, prefab)`
+
+## Assets & Licence
+
+See [resources/d8-rails/ASSETS.md](resources/d8-rails/ASSETS.md), [resources/d8-rails/CREDITS.md](resources/d8-rails/CREDITS.md), and [LICENSE](LICENSE).
