@@ -1,0 +1,757 @@
+-- d8-rails trains: locomotive driving, fuel consumption, lights, horn, doors,
+-- coupling/uncoupling, mine cart spawning and driver HUD telemetry.
+
+local function hasLocoInConsist(consist)
+    if type(consist) ~= 'table' then return false end
+    for _, carType in ipairs(consist) do
+        local def = RailsState.registeredCars[carType]
+        if def and def.loco then return true end
+    end
+    return false
+end
+
+local function findLocoIndex(liveTrain)
+    if not liveTrain or type(liveTrain.cars) ~= 'table' then return nil end
+    for i, c in ipairs(liveTrain.cars) do
+        if c.loco then return i end
+    end
+    return nil
+end
+
+function RailsSpawnTrainInternal(consist, trackPos, options)
+    options = options or {}
+    if type(consist) ~= 'table' or #consist == 0 then
+        return nil, 'consist must be a non-empty list of car types'
+    end
+
+    local trainId, err = SpawnTrain(consist, trackPos, { owner = options.owner })
+    if not trainId then
+        return nil, err or 'cannot spawn train here'
+    end
+
+    local locoCfg = Config.Locomotive or {}
+    local maxFuel = tonumber(options.maxFuel) or locoCfg.MaxFuel or 1000
+    local startFuel = tonumber(options.fuel)
+    if startFuel == nil then
+        startFuel = hasLocoInConsist(consist) and (locoCfg.StartFuel or 250) or 0
+    end
+    startFuel = math.max(0, math.min(maxFuel, startFuel))
+
+    local state = {
+        id = trainId,
+        consist = consist,
+        fuel = startFuel,
+        maxFuel = maxFuel,
+        lights = options.lights == true,
+        driver = nil,
+        persist = options.persist ~= false,
+        owner = options.owner,
+        meta = options.meta,
+        outOfFuelNotified = false,
+    }
+    RailsState.trains[trainId] = state
+    RailsState.carStorageMap[trainId] = {}
+
+    -- Bind mine cart storage for any minecart cars in the consist.
+    local live = GetTrain(trainId)
+    if live and type(live.cars) == 'table' then
+        for i, car in ipairs(live.cars) do
+            if car.type == 'minecart' and RailsBindCartStorage then
+                local existingId = type(options.storageIds) == 'table' and options.storageIds[i] or nil
+                RailsBindCartStorage(trainId, i, existingId)
+            end
+        end
+    end
+
+    if options.handbrake then
+        SetTrainControl(trainId, { throttle = 0, brake = 1, handbrake = true })
+    end
+
+    if state.lights then
+        TriggerClientEvent('d8-rails:lights', -1, trainId, true)
+    end
+
+    if not options.skipSave and state.persist then
+        RailsMarkDirty('trains')
+    end
+
+    TriggerEvent('d8-rails:trainSpawned', trainId, consist, options)
+    return trainId
+end
+
+function RailsDeleteTrainInternal(trainId)
+    local st = RailsState.trains[trainId]
+    if st and st.driver then
+        local drv = st.driver
+        RailsState.driverToTrain[drv] = nil
+        st.driver = nil
+        TriggerClientEvent('d8-rails:seat', drv, false)
+        TriggerEvent('d8-rails:driverExited', drv, trainId)
+    end
+
+    local ok = DeleteTrain(trainId)
+    RailsState.trains[trainId] = nil
+    RailsState.carStorageMap[trainId] = nil
+    if ok then
+        RailsMarkDirty('trains')
+        TriggerEvent('d8-rails:trainDeleted', trainId)
+    end
+    return ok
+end
+
+local function unseatDriver(source, exitPos)
+    local trainId = RailsState.driverToTrain[source]
+    if not trainId then return end
+    RailsState.driverToTrain[source] = nil
+    local st = RailsState.trains[trainId]
+    local live = GetTrain(trainId)
+    if st then
+        st.driver = nil
+    end
+    if live then
+        SetTrainControl(trainId, {
+            throttle = 0,
+            brake = 1,
+            handbrake = live.handbrake == true,
+            cruiseKmh = false,
+        })
+        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop')
+    end
+    TriggerClientEvent('d8-rails:seat', source, false)
+
+    -- Move player cleanly to Exit_L / Exit_R if the client supplied a valid nearby exit position.
+    if type(exitPos) == 'table' and exitPos.x and exitPos.y and exitPos.z and live and live.front then
+        local locoIdx = findLocoIndex(live) or 1
+        local carPos = GetTrainCarPosition(trainId, locoIdx)
+        local ref = carPos or live.front
+        if RailsDist3(ref, exitPos) <= 7.0 then
+            SetPlayerPosition(source, { x = exitPos.x, y = exitPos.y + 0.1, z = exitPos.z })
+        end
+    end
+
+    TriggerEvent('d8-rails:driverExited', source, trainId)
+    RailsMarkDirty('trains')
+end
+
+-- =============================================================================
+-- Cab seating, driving controls, horn, lights & refuel
+-- =============================================================================
+RegisterNetEvent('d8-rails:enterCab', {
+    rate = 3,
+    burst = 5,
+    maxBytes = 128,
+    args = { 'integer' },
+}, function(trainId)
+    local source = source
+    local live = GetTrain(trainId)
+    if not live then return end
+    local locoIdx = findLocoIndex(live)
+    if not locoIdx then
+        Notify(source, 'This train has no locomotive.')
+        return
+    end
+
+    local st = RailsState.trains[trainId]
+    if not st then
+        -- Support trains spawned directly via core SpawnTrain (e.g. by another resource).
+        local locoCfg = Config.Locomotive or {}
+        st = {
+            id = trainId,
+            fuel = locoCfg.StartFuel or 250,
+            maxFuel = locoCfg.MaxFuel or 1000,
+            lights = false,
+            driver = nil,
+            persist = false,
+        }
+        RailsState.trains[trainId] = st
+    end
+
+    if st.driver and st.driver ~= source then
+        Notify(source, 'Another driver is already in the cab.')
+        return
+    end
+
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local carPos = GetTrainCarPosition(trainId, locoIdx)
+    local maxRange = (Config.Locomotive and Config.Locomotive.EnterRange) or 6.0
+    if carPos and RailsDist3(p.position, carPos) > (maxRange + 2.5) then
+        Notify(source, 'Move closer to the locomotive cab.')
+        return
+    end
+
+    if RailsState.driverToTrain[source] then
+        unseatDriver(source, nil)
+    end
+
+    st.driver = source
+    st.outOfFuelNotified = false
+    RailsState.driverToTrain[source] = trainId
+    TriggerClientEvent('d8-rails:seat', source, trainId, locoIdx, {
+        reverse = live.reverse == true,
+        handbrake = live.handbrake == true,
+        cruiseKmh = live.cruiseKmh or false,
+        lights = st.lights == true,
+    })
+    TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start')
+    TriggerEvent('d8-rails:driverEntered', source, trainId)
+end)
+
+RegisterNetEvent('d8-rails:leaveCab', {
+    rate = 3,
+    burst = 5,
+    maxBytes = 256,
+    args = { 'table?' },
+}, function(exitPos)
+    local source = source
+    unseatDriver(source, exitPos)
+end)
+
+RegisterNetEvent('d8-rails:control', {
+    rate = 15,
+    burst = 25,
+    maxBytes = 256,
+    args = { 'table' },
+}, function(c)
+    local source = source
+    local trainId = RailsState.driverToTrain[source]
+    if not trainId then return end
+    local st = RailsState.trains[trainId]
+    local live = GetTrain(trainId)
+    if not live then
+        RailsState.driverToTrain[source] = nil
+        return
+    end
+
+    local throttle = math.max(0, math.min(1, tonumber(c.throttle) or 0))
+    local brake = math.max(0, math.min(1, tonumber(c.brake) or 0))
+    local reverse = c.reverse == true
+    local handbrake = c.handbrake == true
+    local cruiseKmh = (type(c.cruiseKmh) == 'number' and c.cruiseKmh > 0) and c.cruiseKmh or false
+
+    if st and (st.fuel or 0) <= 0 then
+        if (throttle > 0 or cruiseKmh) and not st.outOfFuelNotified then
+            st.outOfFuelNotified = true
+            Notify(source, 'Out of fuel. Use /railrefuel with gasoline cans.')
+        end
+        throttle = 0
+        cruiseKmh = false
+    end
+
+    SetTrainControl(trainId, {
+        throttle = throttle,
+        brake = brake,
+        reverse = reverse,
+        handbrake = handbrake,
+        cruiseKmh = cruiseKmh,
+    })
+end)
+
+RegisterNetEvent('d8-rails:horn', {
+    rate = 3,
+    burst = 5,
+    maxBytes = 64,
+}, function()
+    local source = source
+    local trainId = RailsState.driverToTrain[source]
+    if not trainId then return end
+    local live = GetTrain(trainId)
+    if not live then return end
+    local locoIdx = findLocoIndex(live) or 1
+    TriggerClientEvent('d8-rails:horn', -1, trainId, locoIdx)
+end)
+
+RegisterNetEvent('d8-rails:toggleLights', {
+    rate = 4,
+    burst = 6,
+    maxBytes = 64,
+}, function()
+    local source = source
+    local trainId = RailsState.driverToTrain[source]
+    if not trainId then return end
+    local st = RailsState.trains[trainId]
+    if not st then return end
+    st.lights = not st.lights
+    TriggerClientEvent('d8-rails:lights', -1, trainId, st.lights)
+    RailsMarkDirty('trains')
+end)
+
+local function doRefuel(source)
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+
+    local targetId = RailsState.driverToTrain[source]
+    if not targetId then
+        local bestD = 7.0
+        for _, tid in ipairs(GetTrains() or {}) do
+            local live = GetTrain(tid)
+            local locoIdx = findLocoIndex(live)
+            if locoIdx then
+                local pos = GetTrainCarPosition(tid, locoIdx)
+                if pos then
+                    local d = RailsDist3(pos, p.position)
+                    if d < bestD then targetId, bestD = tid, d end
+                end
+            end
+        end
+    end
+
+    if not targetId then
+        Notify(source, 'Stand next to a locomotive (or sit in the cab) to refuel.')
+        return
+    end
+
+    local st = RailsState.trains[targetId]
+    if not st then return end
+    local locoCfg = Config.Locomotive or {}
+    local maxFuel = st.maxFuel or locoCfg.MaxFuel or 1000
+    local missing = math.floor(maxFuel - (st.fuel or 0))
+    if missing <= 0 then
+        Notify(source, 'Fuel tank is already full.')
+        return
+    end
+
+    local fuelItem = locoCfg.FuelItem or 'ammoGasCan'
+    local batch = math.min(missing, locoCfg.RefuelBatch or 100)
+
+    GetItemCount(source, fuelItem, function(have)
+        local take = math.min(batch, tonumber(have) or 0)
+        if take <= 0 then
+            Notify(source, 'You have no ' .. fuelItem .. ' to refuel with.')
+            return
+        end
+        TakeItem(source, fuelItem, take, function(ok, reason)
+            if not ok then
+                Notify(source, 'Refuel failed: ' .. tostring(reason))
+                return
+            end
+            st.fuel = math.min(maxFuel, (st.fuel or 0) + take)
+            st.outOfFuelNotified = false
+            RailsMarkDirty('trains')
+            Notify(source, ('Refueled +%d (%d / %d).'):format(take, math.floor(st.fuel), math.floor(maxFuel)))
+        end)
+    end)
+end
+
+RegisterNetEvent('d8-rails:refuel', {
+    rate = 2,
+    burst = 4,
+    maxBytes = 64,
+}, function()
+    local source = source
+    doRefuel(source)
+end)
+
+RegisterCommand('railrefuel', function(source)
+    doRefuel(source)
+end, false)
+
+-- =============================================================================
+-- Coupling, uncoupling & mine cart placement
+-- =============================================================================
+local function doCouple(source)
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+
+    local trainA = RailsState.driverToTrain[source]
+    local allTrains = GetTrains() or {}
+
+    if not trainA then
+        local bestD = 8.0
+        for _, tid in ipairs(allTrains) do
+            local t = GetTrain(tid)
+            if t and t.front and t.rear then
+                local d = math.min(RailsDist3(p.position, t.front), RailsDist3(p.position, t.rear))
+                if d < bestD then trainA, bestD = tid, d end
+            end
+        end
+    end
+    if not trainA then
+        Notify(source, 'No train nearby to couple.')
+        return
+    end
+
+    local tA = GetTrain(trainA)
+    if not tA then return end
+    local coupleRange = ((Config.Physics and Config.Physics.CoupleGap) or 1.5) + 3.0
+    local trainB, bestGap = nil, coupleRange
+
+    for _, tid in ipairs(allTrains) do
+        if tid ~= trainA then
+            local tB = GetTrain(tid)
+            if tB and tB.front and tB.rear then
+                local gap = math.min(
+                    RailsDist3(tA.front, tB.front),
+                    RailsDist3(tA.front, tB.rear),
+                    RailsDist3(tA.rear, tB.front),
+                    RailsDist3(tA.rear, tB.rear)
+                )
+                if gap < bestGap then trainB, bestGap = tid, gap end
+            end
+        end
+    end
+
+    if not trainB then
+        Notify(source, 'No adjacent rail car close enough to couple.')
+        return
+    end
+
+    local ok, err = CoupleCars(trainA, trainB)
+    if not ok then
+        Notify(source, 'Couple failed: ' .. tostring(err))
+        return
+    end
+    Notify(source, 'Coupled cars together.')
+end
+
+local function doUncouple(source, afterCar)
+    local trainId = RailsState.driverToTrain[source]
+    if not trainId then
+        local p = GetPlayer(source)
+        if not p or not p.position then return end
+        local bestD = 8.0
+        for _, tid in ipairs(GetTrains() or {}) do
+            local t = GetTrain(tid)
+            if t and t.front and t.rear then
+                local d = math.min(RailsDist3(p.position, t.front), RailsDist3(p.position, t.rear))
+                if d < bestD then trainId, bestD = tid, d end
+            end
+        end
+    end
+    if not trainId then
+        Notify(source, 'No train nearby to uncouple.')
+        return
+    end
+    local live = GetTrain(trainId)
+    if not live or not live.cars or #live.cars < 2 then
+        Notify(source, 'This train only has one car.')
+        return
+    end
+    local splitAt = tonumber(afterCar) or (#live.cars - 1)
+    splitAt = math.max(1, math.min(#live.cars - 1, math.floor(splitAt)))
+    local newId, err = UncoupleCars(trainId, splitAt)
+    if not newId then
+        Notify(source, 'Uncouple failed: ' .. tostring(err))
+        return
+    end
+    Notify(source, ('Uncoupled car(s) behind position %d (new train #%d).'):format(splitAt, newId))
+end
+
+RegisterNetEvent('d8-rails:couple', {
+    rate = 2,
+    burst = 4,
+    maxBytes = 64,
+}, function()
+    local source = source
+    doCouple(source)
+end)
+
+RegisterNetEvent('d8-rails:uncouple', {
+    rate = 2,
+    burst = 4,
+    maxBytes = 64,
+    args = { 'integer?' },
+}, function(afterCar)
+    local source = source
+    doUncouple(source, afterCar)
+end)
+
+RegisterCommand('railcouple', function(source)
+    doCouple(source)
+end, false)
+
+RegisterCommand('railuncouple', function(source, args)
+    doUncouple(source, tonumber(args[1]))
+end, false)
+
+-- Preserve fuel, lights and mine cart storage maps when trains couple or uncouple.
+AddEventHandler('trainCoupled', function(trainId, joinedId)
+    local stA = RailsState.trains[trainId]
+    local stB = RailsState.trains[joinedId]
+    if stB and stB.driver then
+        local drv = stB.driver
+        RailsState.driverToTrain[drv] = nil
+        TriggerClientEvent('d8-rails:seat', drv, false)
+    end
+    if stA and stB then
+        stA.fuel = math.min(stA.maxFuel or 1000, (stA.fuel or 0) + (stB.fuel or 0))
+    end
+    -- Re-sync storage mappings for the combined consist.
+    local mapA = RailsState.carStorageMap[trainId] or {}
+    local mapB = RailsState.carStorageMap[joinedId] or {}
+    local live = GetTrain(trainId)
+    if live and live.cars then
+        local combined = {}
+        local bOffset = #live.cars
+        local bCount = 0
+        for _ in pairs(mapB) do bCount = bCount + 1 end
+        for i, car in ipairs(live.cars) do
+            if mapA[i] then
+                combined[i] = mapA[i]
+            else
+                -- Pick first unused storageId from mapB for newly attached minecarts.
+                for k, sid in pairs(mapB) do
+                    if sid then
+                        combined[i] = sid
+                        mapB[k] = nil
+                        break
+                    end
+                end
+                if not combined[i] and car.type == 'minecart' and RailsBindCartStorage then
+                    combined[i] = RailsBindCartStorage(trainId, i, nil)
+                end
+            end
+        end
+        RailsState.carStorageMap[trainId] = combined
+        for i, sid in pairs(combined) do
+            if RailsUpdateCartWeight then RailsUpdateCartWeight(trainId, i) end
+        end
+    end
+    RailsState.trains[joinedId] = nil
+    RailsState.carStorageMap[joinedId] = nil
+    RailsMarkDirty('trains')
+end)
+
+AddEventHandler('trainUncoupled', function(trainId, newTrainId)
+    local stA = RailsState.trains[trainId]
+    local liveA = GetTrain(trainId)
+    local liveB = GetTrain(newTrainId)
+    local countA = (liveA and liveA.cars and #liveA.cars) or 1
+
+    local locoCfg = Config.Locomotive or {}
+    RailsState.trains[newTrainId] = {
+        id = newTrainId,
+        fuel = (findLocoIndex(liveB) and (locoCfg.StartFuel or 250)) or 0,
+        maxFuel = locoCfg.MaxFuel or 1000,
+        lights = false,
+        driver = nil,
+        persist = stA and stA.persist ~= false or true,
+        owner = stA and stA.owner or nil,
+    }
+
+    local oldMap = RailsState.carStorageMap[trainId] or {}
+    local newMapA, newMapB = {}, {}
+    for idx, sid in pairs(oldMap) do
+        if idx <= countA then
+            newMapA[idx] = sid
+        else
+            newMapB[idx - countA] = sid
+        end
+    end
+    RailsState.carStorageMap[trainId] = newMapA
+    RailsState.carStorageMap[newTrainId] = newMapB
+    for i in pairs(newMapA) do
+        if RailsUpdateCartWeight then RailsUpdateCartWeight(trainId, i) end
+    end
+    for i in pairs(newMapB) do
+        if RailsUpdateCartWeight then RailsUpdateCartWeight(newTrainId, i) end
+    end
+    RailsMarkDirty('trains')
+end)
+
+-- Place a mine cart item onto nearby track.
+local function doPlaceCart(source)
+    if not Config.EnableBuilding then
+        Notify(source, 'Placing rolling stock is disabled on this server.')
+        return
+    end
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local tp = FindTrack(p.position, 8.0)
+    if not tp then
+        Notify(source, 'Stand within 8 m of a railway track to place a mine cart.')
+        return
+    end
+    TakeItem(source, D8Rails.Items.MineCart, 1, function(ok, reason)
+        if not ok then
+            Notify(source, 'You need a Mine Cart item.' .. (reason and (' (' .. tostring(reason) .. ')') or ''))
+            return
+        end
+        local tid, err = RailsSpawnTrainInternal({ 'minecart' }, tp, {
+            handbrake = true,
+            owner = GetPlayerSteamId(source),
+            persist = true,
+        })
+        if not tid then
+            GiveItem(source, D8Rails.Items.MineCart, 1)
+            Notify(source, 'Cannot place mine cart here: ' .. tostring(err))
+            return
+        end
+        Notify(source, 'Placed mine cart (train #' .. tid .. ').')
+    end)
+end
+
+RegisterNetEvent('d8-rails:placeCart', {
+    rate = 2,
+    burst = 4,
+    maxBytes = 64,
+}, function()
+    local source = source
+    doPlaceCart(source)
+end)
+
+RegisterCommand('railcart', function(source)
+    doPlaceCart(source)
+end, false)
+
+-- Rerail a derailed locomotive.
+RegisterCommand('rerail', function(source)
+    local trainId = RailsState.driverToTrain[source]
+    if not trainId then
+        local p = GetPlayer(source)
+        if p and p.position then
+            local bestD = 8.0
+            for _, tid in ipairs(GetTrains() or {}) do
+                local t = GetTrain(tid)
+                if t and t.derailed and t.front then
+                    local d = RailsDist3(p.position, t.front)
+                    if d < bestD then trainId, bestD = tid, d end
+                end
+            end
+        end
+    end
+    if not trainId then
+        Notify(source, 'No derailed train nearby.')
+        return
+    end
+    if RerailTrain(trainId) then
+        Notify(source, 'Train #' .. trainId .. ' rerailed.')
+    end
+end, false)
+
+-- Admin command to spawn a train on the nearest track.
+RegisterCommand('railspawn', function(source, args)
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local tp = FindTrack(p.position, 15.0)
+    if not tp then
+        SendChatMessage(source, 'railspawn: no track within 15 m.')
+        return
+    end
+    local consist = {}
+    if #args == 0 then
+        consist = { 'shunter', 'minecart' }
+    else
+        for _, a in ipairs(args) do
+            if RailsState.registeredCars[a] then
+                consist[#consist + 1] = a
+            end
+        end
+    end
+    if #consist == 0 then
+        SendChatMessage(source, 'railspawn: specify car types (shunter, minecart).')
+        return
+    end
+    local tid, err = RailsSpawnTrainInternal(consist, tp, {
+        owner = GetPlayerSteamId(source),
+        persist = true,
+    })
+    if not tid then
+        SendChatMessage(source, 'railspawn: ' .. tostring(err))
+        return
+    end
+    SendChatMessage(source, ('Spawned train #%d (%s).'):format(tid, table.concat(consist, ' + ')))
+end, true)
+
+-- =============================================================================
+-- Train events, fuel tick and driver HUD telemetry
+-- =============================================================================
+AddEventHandler('trainArrived', function(trainId, markerId, name)
+    local st = RailsState.trains[trainId]
+    if st and st.driver then
+        Notify(st.driver, 'Arrived at ' .. tostring(name))
+    end
+end)
+
+AddEventHandler('trainDerailed', function(trainId, kmh)
+    local st = RailsState.trains[trainId]
+    if st and st.driver then
+        Notify(st.driver, ('Derailed at %d km/h! Use /rerail to put the train back on the rails.'):format(math.floor(kmh or 0)))
+    end
+end)
+
+AddEventHandler('trainCollided', function(trainId, other, kmh)
+    local st = RailsState.trains[trainId]
+    if st and st.driver and (kmh or 0) >= 5 then
+        Notify(st.driver, ('Collision at %d km/h!'):format(math.floor(kmh or 0)))
+    end
+end)
+
+AddEventHandler('playerDropped', function(player)
+    if player and player.source then
+        unseatDriver(player.source, nil)
+    end
+end)
+
+AddEventHandler('playerSpawned', function(player)
+    if not player or not player.source then return end
+    for trainId, st in pairs(RailsState.trains) do
+        if st.lights then
+            TriggerClientEvent('d8-rails:lights', player.source, trainId, true)
+        end
+    end
+end)
+
+-- Fuel consumption loop (1 Hz).
+CreateThread(function()
+    while true do
+        Wait(1000)
+        local locoCfg = Config.Locomotive or {}
+        local idleDrain = locoCfg.FuelIdlePerSec or 0.05
+        local throttleDrain = locoCfg.FuelThrottlePerSec or 0.85
+
+        for trainId, st in pairs(RailsState.trains) do
+            local live = GetTrain(trainId)
+            if live and findLocoIndex(live) then
+                local running = (st.driver ~= nil) or ((live.throttle or 0) > 0.01) or (live.cruiseKmh ~= nil and live.cruiseKmh ~= false and live.cruiseKmh > 0)
+                if running and (st.fuel or 0) > 0 then
+                    local throttle = math.max(0, math.min(1, live.throttle or 0))
+                    local burn = idleDrain + throttle * throttleDrain
+                    st.fuel = math.max(0, (st.fuel or 0) - burn)
+                    if st.fuel <= 0 then
+                        SetTrainControl(trainId, {
+                            throttle = 0,
+                            brake = live.brake or 0,
+                            reverse = live.reverse == true,
+                            handbrake = live.handbrake == true,
+                            cruiseKmh = false,
+                        })
+                        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop')
+                        if st.driver and not st.outOfFuelNotified then
+                            st.outOfFuelNotified = true
+                            Notify(st.driver, 'Locomotive ran out of fuel! Use /railrefuel with gasoline cans.')
+                        end
+                    end
+                    RailsMarkDirty('trains')
+                end
+            end
+        end
+    end
+end)
+
+-- Driver HUD telemetry loop (4 Hz, only sends when a player is seated).
+CreateThread(function()
+    while true do
+        Wait(250)
+        for source, trainId in pairs(RailsState.driverToTrain) do
+            local live = GetTrain(trainId)
+            local st = RailsState.trains[trainId]
+            if live and st then
+                TriggerClientEvent('d8-rails:hud', source, {
+                    trainId = trainId,
+                    speedKmh = math.abs(live.speedKmh or 0),
+                    throttle = live.throttle or 0,
+                    brake = live.brake or 0,
+                    reverse = live.reverse == true,
+                    handbrake = live.handbrake == true,
+                    cruiseKmh = live.cruiseKmh or false,
+                    fuel = st.fuel or 0,
+                    maxFuel = st.maxFuel or 1000,
+                    lights = st.lights == true,
+                    derailed = live.derailed == true,
+                    cars = live.cars and #live.cars or 1,
+                })
+            end
+        end
+    end
+end)
