@@ -316,7 +316,7 @@ end)
 RegisterKeyMapping('d8rail_build', 'Railway: toggle track build mode', 'keyboard', keys.BuildMode or 'B')
 
 -- Convenience slash commands for building & operations
-RegisterCommand('railbuild', function(args)
+RegisterCommand('railbuild', function(_, args)
     if args and args[1] then
         local needle = string.lower(args[1])
         for i, entry in ipairs(buildList) do
