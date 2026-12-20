@@ -60,7 +60,8 @@ local function claimOrCleanWorldBarrierObject(pos, yaw, tol, deleteAll)
     local getObject = rawget(_G, 'GetObject')
     if not getObjects or not getObject then return nil, 0 end
 
-    local handles = getObjects()
+    -- only this resource's objects: never touch props another resource placed
+    local handles = getObjects(GetCurrentResourceName())
     if type(handles) ~= 'table' or #handles == 0 then return nil, 0 end
 
     local limit = tol or getDedupTolerance()
@@ -113,7 +114,8 @@ function RailsCleanupOrphanBarriers()
     local getObject = rawget(_G, 'GetObject')
     if not getObjects or not getObject then return 0 end
 
-    local handles = getObjects()
+    -- only this resource's objects: never touch props another resource placed
+    local handles = getObjects(GetCurrentResourceName())
     if type(handles) ~= 'table' or #handles == 0 then return 0 end
 
     local claimed = claimedBarrierHandles()
