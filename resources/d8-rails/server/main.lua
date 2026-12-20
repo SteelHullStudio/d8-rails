@@ -314,19 +314,33 @@ local function restorePersistence()
     -- 3. Crossing barriers
     local savedBarriers = GetResourceKvp('d8rails:barriers')
     local barrierCount = 0
+    local dedupedBarriers = 0
     if type(savedBarriers) == 'table' and RailsSpawnBarrier then
         for _, b in ipairs(savedBarriers) do
             if b.pos then
-                local bid = RailsSpawnBarrier(b.pos, b.yaw or 0, {
+                local bid, _, reusedExisting = RailsSpawnBarrier(b.pos, b.yaw or 0, {
                     kind = b.kind or 'gate',
                     name = b.name or 'Crossing',
                     closed = b.closed == true,
                     owner = b.owner,
                     skipSave = true,
                 })
-                if bid then barrierCount = barrierCount + 1 end
+                if bid then
+                    if reusedExisting then
+                        dedupedBarriers = dedupedBarriers + 1
+                    else
+                        barrierCount = barrierCount + 1
+                    end
+                end
             end
         end
+    end
+    if RailsCleanupOrphanBarriers then
+        RailsCleanupOrphanBarriers()
+    end
+    if dedupedBarriers > 0 then
+        RailsLog(('Skipped %d duplicate saved crossing barrier(s).'):format(dedupedBarriers))
+        RailsMarkDirty('barriers')
     end
 
     -- 4. Trains (restored after tracks exist)

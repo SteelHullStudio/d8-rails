@@ -9,6 +9,131 @@ local STATE_TO_ANIM = {
     opening = 'Opening',
 }
 
+local BARRIER_DEDUP_TOLERANCE = 1.5
+
+local function barrierModelId()
+    return D8Rails.Bundles.Track .. '?' .. D8Rails.BarrierPrefab
+end
+
+local function isBarrierModel(model)
+    if type(model) ~= 'string' then return false end
+    if model == barrierModelId() then return true end
+    local suffix = '?' .. D8Rails.BarrierPrefab
+    return model:sub(-#suffix) == suffix
+end
+
+local function getDedupTolerance()
+    return (Config and tonumber(Config.BarrierDedupTolerance)) or BARRIER_DEDUP_TOLERANCE
+end
+
+local function claimedBarrierHandles()
+    local claimed = {}
+    for _, b in pairs(RailsState.barriers) do
+        if b.objectHandle then
+            claimed[b.objectHandle] = true
+        end
+    end
+    return claimed
+end
+
+-- Find an already-tracked barrier on the same side of a crossing within tolerance.
+function RailsFindExistingBarrier(pos, tol)
+    local limit = tol or getDedupTolerance()
+    local bestId, bestDist = nil, limit
+    for bid, b in pairs(RailsState.barriers) do
+        if b.pos then
+            local d = RailsDist3(b.pos, pos)
+            if d <= bestDist then
+                bestId = bid
+                bestDist = d
+            end
+        end
+    end
+    return bestId
+end
+
+-- Find unclaimed barrier objects already in the world near pos.
+-- When deleteAll is true, deletes all matching unclaimed objects; otherwise reuses the closest one
+-- and deletes any extra duplicates within tolerance.
+local function claimOrCleanWorldBarrierObject(pos, yaw, tol, deleteAll)
+    local getObjects = rawget(_G, 'GetObjects')
+    local getObject = rawget(_G, 'GetObject')
+    if not getObjects or not getObject then return nil, 0 end
+
+    local handles = getObjects()
+    if type(handles) ~= 'table' or #handles == 0 then return nil, 0 end
+
+    local limit = tol or getDedupTolerance()
+    local claimed = claimedBarrierHandles()
+    local matches = {}
+
+    for _, h in ipairs(handles) do
+        if not claimed[h] then
+            local obj = getObject(h)
+            if obj and isBarrierModel(obj.model) and obj.position then
+                local d = RailsDist3(obj.position, pos)
+                if d <= limit then
+                    matches[#matches + 1] = { handle = h, dist = d }
+                end
+            end
+        end
+    end
+
+    if #matches == 0 then return nil, 0 end
+    table.sort(matches, function(a, b) return a.dist < b.dist end)
+
+    if deleteAll then
+        local removed = 0
+        for i = 1, #matches do
+            if DeleteObject(matches[i].handle) then
+                removed = removed + 1
+            end
+        end
+        return nil, removed
+    end
+
+    local keep = matches[1].handle
+    local setPos = rawget(_G, 'SetObjectPosition')
+    local setRot = rawget(_G, 'SetObjectRotation')
+    if setPos then setPos(keep, vector3(pos.x, pos.y, pos.z)) end
+    if setRot then setRot(keep, vector3(0, yaw or 0, 0)) end
+
+    local removed = 0
+    for i = 2, #matches do
+        if DeleteObject(matches[i].handle) then
+            removed = removed + 1
+        end
+    end
+    return keep, removed
+end
+
+-- Remove any leftover world barrier objects that are not tracked in RailsState.barriers.
+function RailsCleanupOrphanBarriers()
+    local getObjects = rawget(_G, 'GetObjects')
+    local getObject = rawget(_G, 'GetObject')
+    if not getObjects or not getObject then return 0 end
+
+    local handles = getObjects()
+    if type(handles) ~= 'table' or #handles == 0 then return 0 end
+
+    local claimed = claimedBarrierHandles()
+    local removed = 0
+    for _, h in ipairs(handles) do
+        if not claimed[h] then
+            local obj = getObject(h)
+            if obj and isBarrierModel(obj.model) then
+                if DeleteObject(h) then
+                    removed = removed + 1
+                end
+            end
+        end
+    end
+    if removed > 0 then
+        RailsLog(('Removed %d orphan crossing barrier object(s) left in the world.'):format(removed))
+    end
+    return removed
+end
+
 local function applyBarrierVisuals(barrier, state)
     if not barrier or not barrier.objectHandle then return end
     local anim = STATE_TO_ANIM[state] or 'Open'
@@ -27,6 +152,30 @@ function RailsSpawnBarrier(pos, yaw, options)
     options = options or {}
     local p = RailsVecTable(pos)
     local vpos = vector3(p.x, p.y, p.z)
+    local tol = options.dedupTolerance or getDedupTolerance()
+
+    -- Reuse an existing tracked barrier on this side of the crossing instead of doubling it.
+    local existingId = RailsFindExistingBarrier(p, tol)
+    if existingId then
+        local existing = RailsState.barriers[existingId]
+        if existing then
+            if not existing.objectHandle or not DoesObjectExist(existing.objectHandle) then
+                local reused = claimOrCleanWorldBarrierObject(p, existing.yaw or yaw or 0, tol)
+                existing.objectHandle = reused or CreateObject(barrierModelId(), vpos, existing.yaw or yaw or 0, {
+                    collision = true,
+                })
+            else
+                -- Remove any unclaimed duplicate world objects sitting on top of the tracked one.
+                local _, extra = claimOrCleanWorldBarrierObject(p, existing.yaw or yaw or 0, tol, true)
+                if extra > 0 then
+                    RailsLog(('Removed %d duplicate barrier object(s) at crossing #%d.'):format(extra, existingId))
+                end
+            end
+            applyBarrierVisuals(existing, existing.closed and 'closed' or 'open')
+            return existingId, nil, true
+        end
+    end
+
     local tp = FindTrack(vpos, 8.0)
     if not tp then
         return nil, 'must be placed within 8 m of a railway track'
@@ -44,9 +193,14 @@ function RailsSpawnBarrier(pos, yaw, options)
         return nil, err or 'failed to create barrier marker'
     end
 
-    local handle = CreateObject(D8Rails.Bundles.Track .. '?' .. D8Rails.BarrierPrefab, vpos, yaw or 0, {
-        collision = true,
-    })
+    local handle, removedExtra = claimOrCleanWorldBarrierObject(p, yaw or 0, tol)
+    if not handle then
+        handle = CreateObject(barrierModelId(), vpos, yaw or 0, {
+            collision = true,
+        })
+    elseif removedExtra > 0 then
+        RailsLog(('Reused existing barrier object and removed %d duplicate(s) at %s.'):format(removedExtra, name))
+    end
 
     local id = RailsState.nextBarrierId
     RailsState.nextBarrierId = id + 1
@@ -197,13 +351,18 @@ RegisterNetEvent('d8-rails:placeBarrier', {
             Notify(source, 'You need a Rail Crossing Barrier.' .. (reason and (' (' .. tostring(reason) .. ')') or ''))
             return
         end
-        local bid, err = RailsSpawnBarrier(pos, D8Rails.SnapYaw45(yaw), {
+        local bid, err, reusedExisting = RailsSpawnBarrier(pos, D8Rails.SnapYaw45(yaw), {
             kind = autoRoad and 'road' or 'gate',
             owner = GetPlayerSteamId(source),
         })
         if not bid then
             GiveItem(source, D8Rails.Items.Barrier, 1)
             Notify(source, 'Cannot place barrier: ' .. tostring(err))
+            return
+        end
+        if reusedExisting then
+            GiveItem(source, D8Rails.Items.Barrier, 1)
+            Notify(source, 'A crossing barrier already exists on this side (#' .. bid .. ').')
             return
         end
         Notify(source, 'Placed crossing barrier #' .. bid .. '.')
