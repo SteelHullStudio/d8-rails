@@ -438,7 +438,10 @@ AddEventHandler('pauseMenuClosed', function() pauseOpen = false end)
 AddEventHandler('containerOpened', function() containerOpen = true end)
 AddEventHandler('containerClosed', function() containerOpen = false end)
 local function nuiFocused()
-    return pauseOpen or containerOpen or (type(IsNuiFocused) == 'function' and IsNuiFocused() == true)
+    if pauseOpen or containerOpen then return true end
+    if type(IsNuiFocused) == 'function' and IsNuiFocused() == true then return true end
+    -- Day8Core 0.7.192+: the backpack, map, crafting or radial menu is open
+    return type(IsGameMenuOpen) == 'function' and IsGameMenuOpen() == true
 end
 RegisterCommand('d8rail_place', function()
     if RailsHudIsStorageOpen() or nuiFocused() then return end

@@ -31,7 +31,7 @@ Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 
 - A preview of the piece appears where you aim. It follows the normal block grid: it starts in the middle of the block under the crosshair, on top of it (grass is ignored), and runs down that row of blocks in 45° steps, so a straight run needs one row of flat ground. Near a free track end it snaps onto it.
 - **Left-click** places it and uses up one item. **R** rotates it 45°. **Right-click** takes up the piece you aim at and gives the item back (`RefundOnRemove`).
-- Switching to another item hides the preview. Nothing happens while a menu, container, the pause menu or any NUI page is open, or while you sit in a cab.
+- Switching to another item hides the preview. Nothing happens while a container, the pause menu or any NUI page is open, or while you sit in a cab. With Day8Core 0.7.192 or newer, clicks in the backpack, map, crafting or radial menu are ignored too.
 - A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).
 
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
