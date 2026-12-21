@@ -169,7 +169,8 @@ local function aimGroundTarget()
     end
     local by = hit.blockPos.y + 1
     if D8Rails.IsNonSolidBlockName(hit.block) then by = hit.blockPos.y end
-    return math.floor(hit.pos.x + 0.5), by, math.floor(hit.pos.z + 0.5)
+    local cx, cz = D8Rails.BlockCentre(hit.blockPos.x, hit.blockPos.z)
+    return cx, by, cz
 end
 
 local function getBuildTargetPos(entry)
@@ -185,9 +186,8 @@ local function getBuildTargetPos(entry)
         -- Looking at the sky or out of reach: 4 m ahead of the feet, as before.
         local rad = math.rad(hdg)
         local ahead = 4.0
-        tx = math.floor(me.x + math.sin(rad) * ahead + 0.5)
+        tx, tz = D8Rails.BlockCentre(me.x + math.sin(rad) * ahead, me.z + math.cos(rad) * ahead)
         ty = math.floor(me.y + 0.05)
-        tz = math.floor(me.z + math.cos(rad) * ahead + 0.5)
     end
     local yaw = buildYaw
 

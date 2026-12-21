@@ -277,6 +277,12 @@ function D8Rails.RotateXZ(px, pz, lx, lz, yawDeg)
     return wx, wz
 end
 
+-- The game's block grid: the middle of the block that holds (x, z). Track placed by players starts there,
+-- so straight runs go down one row of blocks instead of along the seam between two rows.
+function D8Rails.BlockCentre(x, z)
+    return math.floor(x) + 0.5, math.floor(z) + 0.5
+end
+
 -- Snaps a yaw angle to the nearest 45-degree step in [0, 360).
 function D8Rails.SnapYaw45(yawDeg)
     local snapped = math.floor(((yawDeg or 0) + 22.5) / 45.0) * 45

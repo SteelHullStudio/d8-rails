@@ -29,7 +29,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 
 Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 
-- A preview of the piece appears where you aim, on top of the block under the crosshair (grass is ignored). Near a free track end it snaps onto it.
+- A preview of the piece appears where you aim. It follows the normal block grid: it starts in the middle of the block under the crosshair, on top of it (grass is ignored), and runs down that row of blocks in 45° steps, so a straight run needs one row of flat ground. Near a free track end it snaps onto it.
 - **Left-click** places it and uses up one item. **R** rotates it 45°. **Right-click** takes up the piece you aim at and gives the item back (`RefundOnRemove`).
 - Switching to another item hides the preview. Nothing happens while a menu, container, the pause menu or any NUI page is open, or while you sit in a cab.
 - A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).

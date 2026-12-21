@@ -152,7 +152,8 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     if useAttach then
         pieceId, err = AttachTrack(prefab, vpos, { radius = options.snapRadius or Config.SnapRadius or 2.5 })
     else
-        pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = options.snap ~= false })
+        -- options.grid: x/z are already on block centres (players); otherwise Day8Core rounds to whole numbers.
+        pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = options.grid ~= true and options.snap ~= false })
     end
     if not pieceId then
         return nil, err or 'cannot place track here'
@@ -277,7 +278,9 @@ RegisterNetEvent('d8-rails:placeTrack', {
     end
     local p = GetPlayer(source)
     if not p or not p.position then return end
-    local targetPos = vector3(x, y, z)
+    -- The normal block grid: the middle of the block, standing on top of the block below.
+    local gx, gz = D8Rails.BlockCentre(x, z)
+    local targetPos = vector3(gx, math.floor(y + 0.05), gz)
     if RailsDist3(p.position, targetPos) > (Config.BuildRange or 14.0) then
         Notify(source, 'Too far away to place track: aim at ground within ' .. math.floor(Config.BuildRange or 14.0) .. ' m.', { type = 'error' })
         return
@@ -314,6 +317,7 @@ RegisterNetEvent('d8-rails:placeTrack', {
         end
         local pieceId, err = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
             attach = attach == true,
+            grid = true,
             checkGround = true,
             owner = GetPlayerSteamId(source),
         })
