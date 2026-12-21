@@ -164,7 +164,7 @@ Item('d8railCrossingBarrier', {
 Item('d8railCartMine', {
     extends = 'resourceForgedIron',
     name = 'Mine Cart',
-    description = 'A side-tipping metre-gauge mine cart with cargo storage. Place onto track using /railcart, and couple to a locomotive.',
+    description = 'A side-tipping metre-gauge mine cart with cargo storage. Hold it in the toolbelt, aim at a track and left-click to put it on the rails; right-click picks it up again. Push it against a locomotive to couple.',
     icon = 'icons/Cart_Mine.png',
     tags = 'd8rail,d8railRolling',
     properties = {
@@ -177,7 +177,7 @@ Item('d8railCartMine', {
 Item('d8railLocoShunter', {
     extends = 'resourceForgedIron',
     name = 'Diesel Shunter Locomotive',
-    description = 'A metre-gauge diesel shunting locomotive. Normally restored by repairing a locomotive wreck with an Engine Kit and a Running-Gear Kit.',
+    description = 'A metre-gauge diesel shunting locomotive. Hold it in the toolbelt, aim at a track with at least 8.2 m of rail and left-click to put it on; F enters the cab. Also restored by repairing a locomotive wreck with an Engine Kit and a Running-Gear Kit.',
     icon = 'icons/Loco_Shunter.png',
     tags = 'd8rail,d8railRolling',
     properties = {

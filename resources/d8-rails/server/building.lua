@@ -128,9 +128,26 @@ local function nearestFreeEnd(pos, radius)
     return best, probe
 end
 
--- Origin and heading of a piece attached at a free end (Day8Core GetFreeTrackEnds shape), as AttachTrack places it.
-local function attachedPose(e)
-    local x, y, z, yaw = D8Rails.AttachPose({ x = e.position.x, y = e.position.y - D8Rails.RailTop, z = e.position.z, yaw = e.yaw })
+-- Origin and heading of a piece attached at a free end (Day8Core GetFreeTrackEnds shape) by one of its connectors
+-- (default Conn_A), as AttachTrack places it. Returns pos, yaw, connector name (nil when the piece has no such one).
+local function attachedPose(e, prefab, connector)
+    local ce = { x = e.position.x, y = e.position.y - D8Rails.RailTop, z = e.position.z, yaw = e.yaw }
+    if prefab and D8Rails.Connectors[prefab] then
+        local want = connector or D8Rails.Connectors[prefab][1].name
+        for _, c in ipairs(D8Rails.Connectors[prefab]) do
+            if c.name == want then
+                for _, o in ipairs(D8Rails.AttachOptions(prefab, ce)) do
+                    if o.connector == want then return vector3(o.x, o.y, o.z), o.yaw, want end
+                end
+                -- a duplicate shape of an earlier connector: same pose math, computed directly
+                local yaw = math.floor(((e.yaw or 0) - c.yaw) * 1000 + 0.5) / 1000
+                local wx, wz = D8Rails.RotateXZ(0, 0, c.x, c.z, yaw)
+                return vector3(ce.x - wx, ce.y + D8Rails.RailTop - c.y, ce.z - wz), yaw % 360, want
+            end
+        end
+        return nil
+    end
+    local x, y, z, yaw = D8Rails.AttachPose(ce)
     return vector3(x, y, z), yaw
 end
 
@@ -150,7 +167,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     if useAttach then
         local best, probe = nearestFreeEnd(vpos, options.snapRadius or Config.SnapRadius or 2.5)
         if best then
-            checkPos, checkYaw = attachedPose(best)
+            checkPos, checkYaw = attachedPose(best, prefab, options.connector)
             attachProbe = probe
         else
             useAttach = false
@@ -164,7 +181,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
 
     local pieceId, err
     if useAttach then
-        pieceId, err = AttachTrack(prefab, attachProbe, { radius = options.snapRadius or Config.SnapRadius or 2.5 })
+        pieceId, err = AttachTrack(prefab, attachProbe, { radius = options.snapRadius or Config.SnapRadius or 2.5, connector = options.connector })
     else
         -- options.grid: x/z are already on block centres (players); otherwise Day8Core rounds to whole numbers.
         pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = options.grid ~= true and options.snap ~= false })
@@ -278,8 +295,8 @@ RegisterNetEvent('d8-rails:placeTrack', {
     rate = 4,
     burst = 8,
     maxBytes = 512,
-    args = { 'string', 'number', 'number', 'number', 'number', 'boolean?' },
-}, function(prefab, x, y, z, yaw, attach)
+    args = { 'string', 'number', 'number', 'number', 'number', 'boolean?', 'string?' },
+}, function(prefab, x, y, z, yaw, attach, connector)
     local source = source
     if not Config.EnableBuilding then
         Notify(source, 'Track building is disabled on this server.')
@@ -317,7 +334,11 @@ RegisterNetEvent('d8-rails:placeTrack', {
             Notify(source, 'That track end is no longer free. Aim at the end of the track again.', { type = 'error' })
             return
         end
-        checkPos, checkYaw = attachedPose(best)
+        checkPos, checkYaw, connector = attachedPose(best, prefab, connector)
+        if not checkPos then
+            Notify(source, meta.label .. ' cannot be turned that way.', { type = 'error' })
+            return
+        end
     end
     local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
     if not okGround then
@@ -333,6 +354,7 @@ RegisterNetEvent('d8-rails:placeTrack', {
         local pieceId, err = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
             attach = attach == true,
             snapRadius = attach and 1.0 or nil,
+            connector = attach and connector or nil,
             grid = true,
             checkGround = true,
             owner = GetPlayerSteamId(source),

@@ -42,6 +42,9 @@ Config = {
         DerailAccel = 6.0,
         -- Maximum distance (metres) between couplers when coupling two trains.
         CoupleGap = 1.5,
+        -- Rail cars that bump into each other at or below AutoCoupleKmh couple by themselves.
+        AutoCouple = true,
+        AutoCoupleKmh = 8,
         -- Speed (km/h) above which hitting a buffer stop, closed barrier or train counts as a crash.
         CrashSpeedKmh = 10.8,
         -- Base rolling resistance coefficient.

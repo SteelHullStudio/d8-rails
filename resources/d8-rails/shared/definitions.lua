@@ -97,7 +97,8 @@ D8Rails.TrackPieces = {
         icon = 'icons/Track_Ramp_1Block.png',
         length = 6.0,
         rise = 1.0,
-        footprint = { { 0, 0 }, { 0, 2 }, { 0, 4 }, { 0, 6 } },
+        -- stops short of the high end: the block there carries the next piece (or the track the ramp comes down from)
+        footprint = { { 0, 0 }, { 0, 2 }, { 0, 4 }, { 0, 5.4 } },
     },
     {
         prefab = 'Switch90_R',
@@ -172,6 +173,79 @@ D8Rails.TrackPieces = {
         length = 2.0,
         stopAt = 1.25,
         footprint = { { 0, 0 }, { 0, 1.5 } },
+    },
+}
+
+-- Connectors of every track piece (from data/pieces.json; tests/snap_chain_test.lua checks they match), sorted by
+-- name as Day8Core's RegisterTrackPiece sorts them. yaw: the way the track leaves the piece at that end.
+D8Rails.Connectors = {
+    Track_Straight_2m = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 2, yaw = 0 },
+    },
+    Track_Straight_1m = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 1, yaw = 0 },
+    },
+    Track_Diagonal_Long = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 4.24264, yaw = 0 },
+    },
+    Track_Diagonal_Short = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 1.41421, yaw = 0 },
+    },
+    Track_Curve90_R6 = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 6, y = 0.2, z = 6, yaw = 90 },
+    },
+    Track_Curve45_R6_R = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 1.75736, y = 0.2, z = 4.24264, yaw = 45 },
+    },
+    Track_Curve45_R6_L = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = -1.75736, y = 0.2, z = 4.24264, yaw = -45 },
+    },
+    Track_Crossing = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 2, yaw = 0 },
+        { name = 'Conn_C', x = -1, y = 0.2, z = 1, yaw = -90 },
+        { name = 'Conn_D', x = 1, y = 0.2, z = 1, yaw = 90 },
+    },
+    Track_Ramp_1Block = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 1.2, z = 6, yaw = 0 },
+    },
+    Switch90_R = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 6, yaw = 0 },
+        { name = 'Conn_C', x = 6, y = 0.2, z = 6, yaw = 90 },
+    },
+    Switch90_L = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 6, yaw = 0 },
+        { name = 'Conn_C', x = -6, y = 0.2, z = 6, yaw = -90 },
+    },
+    Switch45_R = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 5, yaw = 0 },
+        { name = 'Conn_C', x = 1.75736, y = 0.2, z = 4.24264, yaw = 45 },
+    },
+    Switch45_L = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 5, yaw = 0 },
+        { name = 'Conn_C', x = -1.75736, y = 0.2, z = 4.24264, yaw = -45 },
+    },
+    Switch45_3Way = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 5, yaw = 0 },
+        { name = 'Conn_C', x = -1.75736, y = 0.2, z = 4.24264, yaw = -45 },
+        { name = 'Conn_D', x = 1.75736, y = 0.2, z = 4.24264, yaw = 45 },
+    },
+    Track_BufferStop = {
+        { name = 'Conn_A', x = 0, y = 0.2, z = 0, yaw = -180 },
+        { name = 'Conn_B', x = 0, y = 0.2, z = 1.25, yaw = 0 },
     },
 }
 
@@ -344,4 +418,106 @@ function D8Rails.SnapYaw45(yawDeg)
     snapped = snapped % 360
     if snapped < 0 then snapped = snapped + 360 end
     return snapped
+end
+
+-- =============================================================================
+-- Orientations at a snap point (R cycles them)
+-- =============================================================================
+local function rot(x, z, yawDeg)
+    local r = math.rad(yawDeg)
+    local c, sn = math.cos(r), math.sin(r)
+    return x * c + z * sn, -x * sn + z * c
+end
+
+-- Every way a piece can continue a free end: one per connector of the piece that can sit on the joint, as Day8Core's
+-- AttachTrack(prefab, pos, { connector = name }) places it. Attaching by the far connector reverses the piece: a right
+-- curve then bends left, a ramp goes down, a switch is entered from its branch or main line. Poses that lay the
+-- piece down the same way (a straight by either end) are listed once. `e` is a free end as the client gets it
+-- ({ x, y = joint - RailTop, z, yaw = GetFreeTrackEnds yaw }). Returns { { connector, x, y, z, yaw }, ... }.
+function D8Rails.AttachOptions(prefab, e)
+    local conns = D8Rails.Connectors[prefab]
+    if not conns then return {} end
+    local jy = e.y + D8Rails.RailTop
+    local meta = D8Rails.TrackByPrefab[prefab]
+    -- straights, diagonals and crossings look the same from either end; a buffer stop, ramp or switch does not
+    local symmetric = meta and (meta.kind == 'straight' or meta.kind == 'diagonal' or meta.kind == 'crossing')
+    local out = {}
+    for _, c in ipairs(conns) do
+        local yaw = (e.yaw or 0) - c.yaw
+        yaw = math.floor(yaw * 1000 + 0.5) / 1000
+        local rx, rz = rot(c.x, c.z, yaw)
+        local o = { connector = c.name, x = e.x - rx, y = jy - c.y, z = e.z - rz, yaw = yaw % 360 }
+        -- the shape this pose lays down: where every connector ends up
+        local key = {}
+        for _, k in ipairs(conns) do
+            local kx, kz = rot(k.x, k.z, o.yaw)
+            key[#key + 1] = ('%.2f,%.2f,%.2f%s'):format(o.x + kx, o.y + k.y, o.z + kz, symmetric and '' or k.name)
+        end
+        table.sort(key)
+        o.shape = table.concat(key, ';')
+        local dup = false
+        for _, prev in ipairs(out) do if prev.shape == o.shape then dup = true end end
+        if not dup then out[#out + 1] = o end
+    end
+    return out
+end
+
+-- =============================================================================
+-- Rolling stock placed from an item
+-- =============================================================================
+D8Rails.CarByItem = {
+    d8railLocoShunter = 'shunter',
+    d8railCartMine = 'minecart',
+}
+D8Rails.ItemByCar = { shunter = 'd8railLocoShunter', minecart = 'd8railCartMine' }
+
+-- Walks along the track from `start` heading `heading` (degrees) for `distance` metres. find(pos) returns the nearest
+-- track point { position, heading } (FindTrack). Returns the points walked ({ d, x, y, z, h }) and the metres walked,
+-- which is less than distance when the track ends.
+function D8Rails.WalkTrack(find, start, heading, distance, step)
+    step = step or 0.5
+    local p = { x = start.x, y = start.y, z = start.z }
+    local h = heading or 0
+    local pts = { { d = 0, x = p.x, y = p.y, z = p.z, h = h } }
+    local walked = 0
+    for _ = 1, 400 do
+        if walked >= distance - 1e-6 then break end
+        local st = math.min(step, distance - walked)
+        local gx, gz = p.x + math.sin(math.rad(h)) * st, p.z + math.cos(math.rad(h)) * st
+        local t = find({ x = gx, y = p.y, z = gz })
+        if not t or not t.position then break end
+        local dx, dy, dz = t.position.x - p.x, t.position.y - p.y, t.position.z - p.z
+        local moved = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if moved < st * 0.5 then break end -- the end of the line: the nearest point stays put
+        local th = t.heading or h
+        local diff = (th - h + 180) % 360 - 180
+        if math.abs(diff) > 90 then th = (th + 180) % 360 end
+        walked = walked + moved
+        p = { x = t.position.x, y = t.position.y, z = t.position.z }
+        h = th
+        pts[#pts + 1] = { d = walked, x = p.x, y = p.y, z = p.z, h = h }
+    end
+    return pts, walked
+end
+
+local function pointAt(pts, d)
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        if b.d >= d then
+            local t = (b.d - a.d) > 1e-6 and (d - a.d) / (b.d - a.d) or 0
+            return { x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t }
+        end
+    end
+    local l = pts[#pts]
+    return { x = l.x, y = l.y, z = l.z }
+end
+
+-- Where a car stands when its front is at pts[1] and the walk runs back along the train: the middle between its
+-- two bogies (pivot: car centre at rail top), facing from the rear bogie to the front one.
+function D8Rails.CarPose(pts, length, bogie)
+    local f = pointAt(pts, length / 2 - bogie)
+    local r = pointAt(pts, length / 2 + bogie)
+    local atan2 = math.atan2 or math.atan
+    local yaw = math.deg(atan2(f.x - r.x, f.z - r.z)) % 360
+    return { x = (f.x + r.x) / 2, y = (f.y + r.y) / 2, z = (f.z + r.z) / 2, yaw = yaw }
 end

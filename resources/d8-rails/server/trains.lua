@@ -594,6 +594,203 @@ RegisterCommand('railcart', function(source)
     doPlaceCart(source)
 end, false)
 
+-- =============================================================================
+-- Rolling stock from an item: hold the locomotive or mine cart, aim at a track, left-click
+-- =============================================================================
+local function findForWalk(pos)
+    local t = FindTrack(vector3(pos.x, pos.y, pos.z), 1.0)
+    if not t or not t.position then return nil end
+    return { position = t.position, heading = t.heading }
+end
+
+-- Where a car of carType goes for a player aiming at `aim` while looking `lookYaw` degrees: its front at the track
+-- point under the crosshair, facing the way the player looks along the track, the rest of the car behind it toward
+-- the player. Returns { trackPos, x, y, z, yaw, length } or nil, reason.
+function RailsCarPlacement(carType, aim, lookYaw)
+    local def = RailsState.registeredCars[carType]
+    local car = D8Rails.Cars[carType]
+    if not def or not car then return nil, 'unknown rail car' end
+    local length = def.length or car.length
+    local bogie = def.bogie or car.bogie
+    local tp = FindTrack(vector3(aim.x, aim.y, aim.z), 3.0)
+    if not tp or not tp.position then return nil, 'aim at a railway track' end
+    local h = tp.heading or 0
+    local diff = (h - (lookYaw or 0) + 180) % 360 - 180
+    local dir = math.abs(diff) <= 90 and 1 or -1
+    local back = dir > 0 and (h + 180) % 360 or h
+    local pts, walked = D8Rails.WalkTrack(findForWalk, tp.position, back, length, 0.5)
+    if walked < length - 0.1 then
+        return nil, ('a %s needs %.1f m of track behind the aim point; this line has %.1f m there. Lay more track or aim further along'):format(
+            car.label, length, walked)
+    end
+    local pose = D8Rails.CarPose(pts, length, bogie)
+    pose.trackPos = { piece = tp.piece, path = tp.path, s = tp.s, dir = dir }
+    pose.length = length
+    return pose
+end
+
+RegisterNetEvent('d8-rails:queryCarPlacement', {
+    rate = 8,
+    burst = 12,
+    maxBytes = 160,
+    args = { 'string', 'number', 'number', 'number', 'number' },
+}, function(carType, x, y, z, lookYaw)
+    local source = source
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local aim = vector3(x, y, z)
+    if RailsDist3(p.position, aim) > (Config.BuildRange or 14.0) + 2.0 then
+        TriggerClientEvent('d8-rails:carPlacement', source, { ok = false, reason = 'too far away' })
+        return
+    end
+    local pose, why = RailsCarPlacement(carType, aim, lookYaw)
+    if not pose then
+        TriggerClientEvent('d8-rails:carPlacement', source, { ok = false, reason = why, carType = carType })
+        return
+    end
+    TriggerClientEvent('d8-rails:carPlacement', source, { ok = true, carType = carType, x = pose.x, y = pose.y, z = pose.z, yaw = pose.yaw })
+end)
+
+RegisterNetEvent('d8-rails:placeCar', {
+    rate = 2,
+    burst = 4,
+    maxBytes = 160,
+    args = { 'string', 'number', 'number', 'number', 'number' },
+}, function(carType, x, y, z, lookYaw)
+    local source = source
+    if not Config.EnableBuilding then
+        Notify(source, 'Placing rolling stock is disabled on this server.', { type = 'error' })
+        return
+    end
+    local item = D8Rails.ItemByCar[carType]
+    local car = D8Rails.Cars[carType]
+    if not item or not car then return end
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local aim = vector3(x, y, z)
+    if RailsDist3(p.position, aim) > (Config.BuildRange or 14.0) + 2.0 then
+        Notify(source, 'Too far away: aim at a track within ' .. math.floor(Config.BuildRange or 14.0) .. ' m.', { type = 'error' })
+        return
+    end
+    local pose, why = RailsCarPlacement(carType, aim, lookYaw)
+    if not pose then
+        Notify(source, 'Cannot place the ' .. car.label .. ': ' .. tostring(why) .. '.', { type = 'error', seconds = 6 })
+        return
+    end
+    TakeItem(source, item, 1, function(ok, reason)
+        if not ok then
+            Notify(source, 'You need a ' .. car.label .. ' in your inventory' .. (reason and (' (' .. tostring(reason) .. ')') or '') .. '.', { type = 'error' })
+            return
+        end
+        local tid, err = RailsSpawnTrainInternal({ carType }, pose.trackPos, {
+            handbrake = true,
+            owner = GetPlayerSteamId(source),
+            persist = true,
+        })
+        if not tid then
+            GiveItem(source, item, 1)
+            Notify(source, 'Cannot place the ' .. car.label .. ': ' .. tostring(err) .. '.', { type = 'error', seconds = 6 })
+            return
+        end
+        local hint = car.loco and ' Press F at the cab door to drive (W/S), Space releases the handbrake.' or ' Push it against a locomotive (or /railcouple) to couple.'
+        Notify(source, 'Placed ' .. car.label .. ' (train #' .. tid .. ').' .. hint, { type = 'success', seconds = 6 })
+    end)
+end)
+
+-- The car nearest to a point within range: trainId, car index, car type, distance.
+local function carNear(pos, range)
+    local bestT, bestI, bestType, bestD = nil, nil, nil, range
+    for _, tid in ipairs(GetTrains() or {}) do
+        local live = GetTrain(tid)
+        if live and type(live.cars) == 'table' then
+            for i, c in ipairs(live.cars) do
+                local cp = GetTrainCarPosition(tid, i)
+                if cp then
+                    local d = RailsDist3(cp, pos)
+                    if d < bestD then bestT, bestI, bestType, bestD = tid, i, c.type, d end
+                end
+            end
+        end
+    end
+    return bestT, bestI, bestType, bestD
+end
+
+-- Takes a standing, unmanned car back into the inventory. quiet: say nothing when no car is aimed at (empty hand).
+function RailsPickUpCar(source, pos, quiet)
+    local tid, idx, carType = carNear(pos, quiet and 2.5 or 4.0)
+    if not tid then
+        if not quiet then Notify(source, 'Aim at a locomotive or mine cart to pick it up.', { type = 'error' }) end
+        return false
+    end
+    local live = GetTrain(tid)
+    local st = RailsState.trains[tid]
+    local item = D8Rails.ItemByCar[carType]
+    local label = (D8Rails.Cars[carType] and D8Rails.Cars[carType].label) or 'rail car'
+    if not item then
+        Notify(source, 'That rail car cannot be picked up.', { type = 'error' })
+        return false
+    end
+    if (st and st.driver) or (live and live.driver) then
+        Notify(source, 'Someone is driving it.', { type = 'error' })
+        return false
+    end
+    if live and math.abs(tonumber(live.speed) or 0) > 0.3 then
+        Notify(source, 'Stop it first.', { type = 'error' })
+        return false
+    end
+    if live and type(live.cars) == 'table' and #live.cars > 1 then
+        Notify(source, 'Uncouple it first (/railuncouple).', { type = 'error' })
+        return false
+    end
+    if carType == 'minecart' and RailsGetCartStorageItems then
+        local items = RailsGetCartStorageItems(tid, idx)
+        if type(items) == 'table' and next(items) ~= nil then
+            Notify(source, 'Empty the mine cart first.', { type = 'error' })
+            return false
+        end
+    end
+    if not RailsDeleteTrainInternal(tid) then
+        Notify(source, 'Could not pick up the ' .. label .. '.', { type = 'error' })
+        return false
+    end
+    GiveItem(source, item, 1)
+    Notify(source, 'Picked up the ' .. label .. '.', { type = 'success', seconds = 3 })
+    return true
+end
+
+RegisterNetEvent('d8-rails:pickupCar', {
+    rate = 2,
+    burst = 4,
+    maxBytes = 128,
+    args = { 'number', 'number', 'number', 'boolean?' },
+}, function(x, y, z, quiet)
+    local source = source
+    if not Config.EnableBuilding then return end
+    local p = GetPlayer(source)
+    if not p or not p.position then return end
+    local pos = vector3(x, y, z)
+    if RailsDist3(p.position, pos) > (Config.BuildRange or 14.0) + 2.0 then pos = p.position end
+    RailsPickUpCar(source, pos, quiet == true)
+end)
+
+RegisterCommand('railpickup', function(source)
+    local p = GetPlayer(source)
+    if p and p.position then RailsPickUpCar(source, p.position, false) end
+end, false)
+
+-- Cars pushed together slowly couple (Config.Physics.AutoCouple, up to AutoCoupleKmh).
+AddEventHandler('trainCollided', function(trainId, other, kmh)
+    local ph = Config.Physics or {}
+    if ph.AutoCouple == false then return end
+    if not trainId or not other or (kmh or 0) > (ph.AutoCoupleKmh or 8) then return end
+    if not RailsState.trains[trainId] or not RailsState.trains[other] then return end
+    local ok = CoupleCars(trainId, other)
+    if ok then
+        local st = RailsState.trains[trainId]
+        if st and st.driver then Notify(st.driver, 'Coupled.', { type = 'success', seconds = 2 }) end
+    end
+end)
+
 -- Rerail a derailed locomotive.
 RegisterCommand('rerail', function(source)
     local trainId = RailsState.driverToTrain[source]
@@ -673,7 +870,12 @@ end)
 AddEventHandler('trainCollided', function(trainId, other, kmh)
     local st = RailsState.trains[trainId]
     if st and st.driver and (kmh or 0) >= 5 then
-        Notify(st.driver, ('Collision at %d km/h!'):format(math.floor(kmh or 0)))
+        if other == -1 then
+            -- Day8Core holds the train at the last bit of track (or a closed gate): it cannot run off the end
+            Notify(st.driver, ('End of the track: the train stopped (%d km/h).'):format(math.floor(kmh or 0)), { type = 'error' })
+        else
+            Notify(st.driver, ('Collision at %d km/h!'):format(math.floor(kmh or 0)))
+        end
     end
 end)
 

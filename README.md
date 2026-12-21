@@ -35,6 +35,14 @@ Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 - Switching to another item hides the preview. Nothing happens while a container, the pause menu or any NUI page is open, or while you sit in a cab. With Day8Core 0.7.192 or newer, clicks in the backpack, map, crafting or radial menu are ignored too.
 - A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).
 
+**While a piece sits on a track end, R turns it the other ways it can continue that end** (the build bar shows WAY 1/2): a right curve bends left, a ramp goes down instead of up, a switch is entered from its main line or its branch, a buffer stop faces either way. Straights, diagonals and crossings have one way. A diagonal is a straight piece for 45° headings; to turn 45° use a 45° curve.
+
+## Locomotive and mine cart
+
+Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed track. A preview shows where it stands: its front at the crosshair, facing the way you look along the track, the rest of it behind toward you. Left-click puts it on the rails and uses up the item; the build bar says why when it does not fit (a locomotive needs 8.2 m of track behind the aim point, a mine cart 3.6 m). Right-click on a standing, unmanned car (with the item or an empty hand) picks it up again; a loaded mine cart has to be emptied first, coupled cars uncoupled first. `/railpickup` does the same for the nearest car.
+
+Then `F` at the cab enters the locomotive, `Space` releases the handbrake and `W`/`S` drive. Cars that bump into each other at walking pace (up to `Physics.AutoCoupleKmh`, 8 km/h) couple by themselves; `/railcouple` (or `K`) couples them by hand. A train cannot run off the end of the line: it stops at the last bit of track ("End of the track").
+
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.

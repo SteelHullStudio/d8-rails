@@ -25,6 +25,14 @@ local ghostHandle = nil
 local ghostModel = nil
 local lastSnapEnds = {}
 local lastSnapQuery = 0
+-- Snapped to a free end: which of the piece's orientations there (R cycles them).
+local snapKey, snapChoice, snapCount = nil, 1, 0
+local lastSnapped = false
+local hudSnapSig = nil
+-- Rolling stock preview: the server works out where the car would stand on the track.
+local carPlacement = nil -- { ok, carType, x, y, z, yaw, reason }
+local lastCarQuery, lastCarAim = 0, nil
+local heldName = nil -- item in hand (any), nil when the hand is empty
 
 -- Nearest mine cart interaction state
 local nearbyCart = nil -- { trainId, carIndex }
@@ -45,6 +53,23 @@ buildList[#buildList + 1] = {
     label = 'Rail Crossing Barrier',
     item = D8Rails.Items.Barrier,
     model = D8Rails.Bundles.Track .. '?' .. D8Rails.BarrierPrefab,
+}
+-- Locomotive and mine cart: hold the item, aim at a track, left-click.
+buildList[#buildList + 1] = {
+    kind = 'car',
+    carType = 'shunter',
+    prefab = D8Rails.Cars.shunter.prefab,
+    label = D8Rails.Cars.shunter.label,
+    item = D8Rails.Items.LocoShunter,
+    model = D8Rails.Bundles.Rolling .. '?' .. D8Rails.Cars.shunter.prefab,
+}
+buildList[#buildList + 1] = {
+    kind = 'car',
+    carType = 'minecart',
+    prefab = D8Rails.Cars.minecart.prefab,
+    label = D8Rails.Cars.minecart.label,
+    item = D8Rails.Items.MineCart,
+    model = D8Rails.Bundles.Rolling .. '?' .. D8Rails.Cars.minecart.prefab,
 }
 for i, entry in ipairs(buildList) do
     buildByItem[entry.item] = i
@@ -155,6 +180,10 @@ local function updateBuildHud()
         kind = entry.kind,
         mode = held and 'held' or 'build',
         count = held and heldCount or nil,
+        snapped = lastSnapped and entry.kind == 'track' or nil,
+        way = (lastSnapped and snapCount > 1) and snapChoice or nil,
+        ways = (lastSnapped and snapCount > 1) and snapCount or nil,
+        reason = (entry.kind == 'car' and carPlacement and not carPlacement.ok) and carPlacement.reason or nil,
     })
 end
 
@@ -191,6 +220,8 @@ local function getBuildTargetPos(entry)
     end
     local yaw = buildYaw
     local snapped = false
+    local connector = nil
+    local endPos = nil -- the free end snapped to (the server finds it from this point)
 
     -- Continue a free track end: the piece goes exactly where Day8Core's AttachTrack will put it.
     if buildSnap and entry.kind == 'track' and #lastSnapEnds > 0 then
@@ -198,12 +229,23 @@ local function getBuildTargetPos(entry)
         local best = D8Rails.PickSnapEnd(lastSnapEnds, aimPoint, me, hdg, (Config.SnapRadius or 2.5) + 0.5,
             math.min((Config.BuildRange or 14.0) - 1.0, 13.0))
         if best then
-            tx, ty, tz, yaw = D8Rails.AttachPose(best)
-            aimed, snapped = true, true
+            local opts = D8Rails.AttachOptions(entry.prefab, best)
+            if #opts > 0 then
+                local key = ('%.2f,%.2f,%.2f,%s'):format(best.x, best.y, best.z, entry.prefab)
+                if key ~= snapKey then snapKey, snapChoice = key, 1 end
+                snapCount = #opts
+                if snapChoice > #opts then snapChoice = 1 end
+                local o = opts[snapChoice]
+                tx, ty, tz, yaw = o.x, o.y, o.z, o.yaw
+                aimed, snapped = true, true
+                connector = o.connector
+                endPos = vector3(best.x, best.y, best.z)
+            end
         end
     end
+    lastSnapped = snapped
 
-    return vector3(tx, ty, tz), yaw, aimed, snapped
+    return vector3(tx, ty, tz), yaw, aimed, snapped, connector, endPos
 end
 
 local function toggleBuildMode(forceOff)
@@ -229,6 +271,7 @@ end
 local heldHintShown = false
 local function setHeldItem(state)
     local name = type(state) == 'table' and state.name or nil
+    heldName = name
     local idx = name and buildByItem[name] or nil
     local entry = idx and buildList[idx] or nil
     heldCount = entry and (tonumber(state.count) or 1) or 0
@@ -238,6 +281,8 @@ local function setHeldItem(state)
     end
     local had = heldEntry ~= nil
     heldEntry = entry
+    carPlacement, lastCarAim = nil, nil
+    lastSnapped, snapKey = false, nil
     if entry then
         if not had and not buildActive then
             buildYaw = D8Rails.SnapYaw45(GetEntityHeading(PlayerPedId()) or 0)
@@ -252,19 +297,36 @@ local function setHeldItem(state)
     updateBuildHud()
 end
 
+-- The point a car goes to: the crosshair on the ground, else 5 m ahead along the line of sight at foot height.
+local function carAimPoint()
+    local hit = type(GetAimTarget) == 'function' and GetAimTarget(math.min((Config.BuildRange or 14.0) - 1.0, 12.0)) or nil
+    if type(hit) == 'table' and type(hit.pos) == 'table' then return { x = hit.pos.x, y = hit.pos.y, z = hit.pos.z } end
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return nil end
+    local h = math.rad(GetEntityHeading(PlayerPedId()) or 0)
+    return { x = me.x + math.sin(h) * 5.0, y = me.y, z = me.z + math.cos(h) * 5.0 }
+end
+
 local function confirmBuildPlacement()
     local entry = activeEntry()
     if not entry then return end
     local now = GetGameTimer()
     if now - lastPlaceMs < 300 then return end
     lastPlaceMs = now
-    local pos, yaw, _, snapped = getBuildTargetPos(entry)
+    if entry.kind == 'car' then
+        local aim = carAimPoint()
+        if not aim then return end
+        TriggerServerEvent('d8-rails:placeCar', entry.carType, aim.x, aim.y, aim.z, GetEntityHeading(PlayerPedId()) or 0)
+        return
+    end
+    local pos, yaw, _, snapped, connector, endPos = getBuildTargetPos(entry)
     if not pos then return end
+    if snapped and endPos then pos = endPos end -- attach: the server places the piece on this end itself
     if entry.kind == 'barrier' then
         TriggerServerEvent('d8-rails:placeBarrier', pos.x, pos.y, pos.z, yaw, false)
     else
         -- attach only when the preview snapped onto a free end; otherwise the piece goes where the preview shows it
-        TriggerServerEvent('d8-rails:placeTrack', entry.prefab, pos.x, pos.y, pos.z, yaw, snapped == true)
+        TriggerServerEvent('d8-rails:placeTrack', entry.prefab, pos.x, pos.y, pos.z, yaw, snapped == true, snapped and connector or nil)
     end
 end
 
@@ -283,7 +345,9 @@ local function removeAimedPiece()
         probe = GetEntityCoords(PlayerPedId())
     end
     if not probe then return end
-    if entry.kind == 'barrier' then
+    if entry.kind == 'car' then
+        TriggerServerEvent('d8-rails:pickupCar', probe.x, probe.y, probe.z, false)
+    elseif entry.kind == 'barrier' then
         TriggerServerEvent('d8-rails:removeNearestBarrier', probe.x, probe.y, probe.z)
     else
         TriggerServerEvent('d8-rails:removeNearestTrack', probe.x, probe.y, probe.z)
@@ -345,8 +409,14 @@ RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'keyboard', keys.Brake or 
 RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'pad_analogbutton', 'lt')
 
 RegisterCommand('d8rail_reverse', function()
-    if activeEntry() then
-        buildYaw = (buildYaw + 45) % 360
+    local entry = activeEntry()
+    if entry then
+        if lastSnapped and entry.kind == 'track' then
+            -- snapped onto an end: the next way the piece can continue it (a curve bends the other way, ...)
+            if snapCount > 1 then snapChoice = snapChoice % snapCount + 1 end
+        elseif entry.kind ~= 'car' then
+            buildYaw = (buildYaw + 45) % 360
+        end
         updateBuildHud()
         return
     end
@@ -451,7 +521,18 @@ RegisterKeyMapping('d8rail_place', 'Railway: place the track piece in hand', 'mo
 
 RegisterCommand('d8rail_remove', function()
     if RailsHudIsStorageOpen() or nuiFocused() then return end
-    removeAimedPiece()
+    if heldEntry then
+        removeAimedPiece()
+        return
+    end
+    -- Empty hand next to a rail car: pick up the car aimed at (says nothing when none is aimed at).
+    if heldName == nil and not seatedTrain and not buildActive and anyRailCarNear(8.0) then
+        local now = GetGameTimer()
+        if now - lastPlaceMs < 300 then return end
+        lastPlaceMs = now
+        local aim = carAimPoint()
+        if aim then TriggerServerEvent('d8-rails:pickupCar', aim.x, aim.y, aim.z, true) end
+    end
 end)
 RegisterKeyMapping('d8rail_remove', 'Railway: remove the track piece aimed at (track item in hand)', 'mouse_button', keys.Remove or 'MOUSE_RIGHT')
 
@@ -587,6 +668,12 @@ RegisterNetEvent('d8-rails:cartTip', function(trainId, carIdx, tipped)
     end
 end)
 
+RegisterNetEvent('d8-rails:carPlacement', function(result)
+    if type(result) ~= 'table' then return end
+    carPlacement = result
+    updateBuildHud()
+end)
+
 RegisterNetEvent('d8-rails:snapEnds', function(ends)
     if type(ends) == 'table' then
         lastSnapEnds = ends
@@ -644,8 +731,41 @@ CreateThread(function()
         local entry = activeEntry()
         if not entry then
             if ghostHandle then clearGhost() end
+        elseif entry.kind == 'car' then
+            -- ask the server where the car would stand; show it there, or say why not
+            local aim = carAimPoint()
+            local now = GetGameTimer()
+            local hdg = GetEntityHeading(PlayerPedId()) or 0
+            if aim and (now - lastCarQuery) >= 250 then
+                local moved = not lastCarAim or math.abs(aim.x - lastCarAim.x) + math.abs(aim.z - lastCarAim.z) > 0.25
+                    or math.abs(((hdg - lastCarAim.h + 180) % 360) - 180) > 5 or lastCarAim.carType ~= entry.carType
+                if moved then
+                    lastCarQuery = now
+                    lastCarAim = { x = aim.x, z = aim.z, h = hdg, carType = entry.carType }
+                    TriggerServerEvent('d8-rails:queryCarPlacement', entry.carType, aim.x, aim.y, aim.z, hdg)
+                end
+            end
+            local cp = carPlacement
+            if cp and cp.ok and cp.carType == entry.carType then
+                local pos = vector3(cp.x, cp.y, cp.z)
+                if not ghostHandle or ghostModel ~= entry.model then
+                    clearGhost()
+                    ghostHandle = CreateObject(entry.model, pos, cp.yaw, { collision = false })
+                    ghostModel = entry.model
+                else
+                    SetObjectPosition(ghostHandle, pos, cp.yaw)
+                end
+            elseif ghostHandle then
+                clearGhost()
+            end
         else
             local pos, yaw = getBuildTargetPos(entry)
+            -- keep the build bar's ON END / WAY n of m current as the preview snaps and unsnaps
+            local sig = tostring(lastSnapped) .. ':' .. snapChoice .. ':' .. snapCount
+            if sig ~= hudSnapSig then
+                hudSnapSig = sig
+                updateBuildHud()
+            end
             if pos then
                 local now = GetGameTimer()
                 if buildSnap and entry.kind == 'track' and (now - lastSnapQuery) >= 350 then

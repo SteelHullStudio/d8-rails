@@ -20,6 +20,8 @@
     const buildHints = document.getElementById('build-hints');
     const HINTS = {
         held: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
+        snapped: [['LMB', 'Place'], ['R', 'Other way'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
+        car: [['LMB', 'Place on track'], ['RMB', 'Pick up'], ['F', 'Cab'], ['K', 'Couple']],
         build: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['/railnext', 'Next'], ['/railsnap', 'Snap'], ['/railremove', 'Remove'], ['B', 'Exit']],
     };
     let hintsMode = null;
@@ -97,8 +99,14 @@
         const held = data.mode === 'held';
         buildTag.textContent = held ? 'PLACING' : 'BUILD MODE';
         const lead = held ? `${data.count || 0} in hand` : `${data.index}/${data.total}`;
-        buildMeta.textContent = `${lead} · ${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
-        renderHints(held ? 'held' : 'build');
+        if (data.kind === 'car') {
+            buildMeta.textContent = data.reason ? `${lead} · ${data.reason}` : `${lead} · aim at a track`;
+            renderHints('car');
+            return;
+        }
+        const snapText = data.snapped ? (data.ways ? `ON END · WAY ${data.way}/${data.ways}` : 'ON END') : `${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
+        buildMeta.textContent = `${lead} · ${snapText}`;
+        renderHints(data.snapped ? 'snapped' : held ? 'held' : 'build');
     }
 
     function makeItemRow(name, count, buttons) {
