@@ -1,37 +1,7 @@
 -- d8-rails building, ground validation, switch throwing and rail infrastructure blocks.
 
-local NON_SOLID_PATTERNS = {
-    '^air$',
-    'water',
-    'tallgrass',
-    'grass',
-    'plant',
-    'flower',
-    'mushroom',
-    'cactus',
-    'bush',
-    'shrub',
-    'vine',
-    'trash',
-    'debris',
-    'paper',
-    'leaves',
-    'snowberry',
-    'goldenrod',
-    'cotton',
-    'chrysanthemum',
-    'yucca',
-    'aloe',
-}
-
-local function isNonSolidBlockName(name)
-    if not name or name == '' then return true end
-    local lower = string.lower(name)
-    for _, pat in ipairs(NON_SOLID_PATTERNS) do
-        if string.find(lower, pat) then return true end
-    end
-    return false
-end
+-- Grass, plants, water and loose debris do not count as ground (list in shared/definitions.lua).
+local isNonSolidBlockName = D8Rails.IsNonSolidBlockName
 
 local function isClearAbove(block)
     if not block then return false end
@@ -68,14 +38,16 @@ function RailsCheckLevelGround(prefab, pos, yaw)
                 checked[key] = true
                 local below = GetBlock(bx, by - 1, bz)
                 if not below then
-                    return false, 'terrain chunk is not loaded here'
+                    return false, 'the ground here is not loaded yet, try again in a moment'
                 end
                 if not isSolidGround(below) then
-                    return false, 'track requires solid level ground underneath'
+                    return false, ('no solid ground under the track at %d %d %d (%s). Track needs flat, solid ground along the whole piece')
+                        :format(bx, by - 1, bz, (below.name and below.name ~= '') and below.name or 'air')
                 end
                 local at = GetBlock(bx, by, bz)
                 if at and not isClearAbove(at) then
-                    return false, 'ground is not level (obstructed by ' .. tostring(at.name) .. ')'
+                    return false, ('the ground is not level: %s is in the way at %d %d %d. Clear it or aim one block higher')
+                        :format(tostring(at.name), bx, by, bz)
                 end
             end
         end
@@ -307,7 +279,7 @@ RegisterNetEvent('d8-rails:placeTrack', {
     if not p or not p.position then return end
     local targetPos = vector3(x, y, z)
     if RailsDist3(p.position, targetPos) > (Config.BuildRange or 14.0) then
-        Notify(source, 'Too far away to place track.')
+        Notify(source, 'Too far away to place track: aim at ground within ' .. math.floor(Config.BuildRange or 14.0) .. ' m.', { type = 'error' })
         return
     end
 
@@ -331,13 +303,13 @@ RegisterNetEvent('d8-rails:placeTrack', {
     end
     local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
     if not okGround then
-        Notify(source, 'Cannot place track: ' .. tostring(groundErr))
+        Notify(source, 'Cannot place ' .. meta.label .. ': ' .. tostring(groundErr), { type = 'error', seconds = 6 })
         return
     end
 
     TakeItem(source, meta.item, 1, function(taken, reason)
         if not taken then
-            Notify(source, 'Missing item: ' .. meta.label .. (reason and (' (' .. tostring(reason) .. ')') or ''))
+            Notify(source, 'You need a ' .. meta.label .. ' in your inventory' .. (reason and (' (' .. tostring(reason) .. ')') or '') .. '.', { type = 'error' })
             return
         end
         local pieceId, err = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
@@ -347,12 +319,12 @@ RegisterNetEvent('d8-rails:placeTrack', {
         })
         if not pieceId then
             GiveItem(source, meta.item, 1)
-            Notify(source, 'Cannot place track: ' .. tostring(err))
+            Notify(source, 'Cannot place ' .. meta.label .. ': ' .. tostring(err), { type = 'error', seconds = 6 })
             return
         end
         local rec = RailsState.tracks[pieceId]
         TriggerEvent('d8-rails:trackPlaced', source, pieceId, prefab, rec.pos, rec.yaw)
-        Notify(source, 'Placed ' .. meta.label .. ' (#' .. pieceId .. ').')
+        Notify(source, 'Placed ' .. meta.label .. ' (#' .. pieceId .. ').', { type = 'success', seconds = 2 })
     end)
 end)
 

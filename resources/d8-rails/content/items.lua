@@ -11,7 +11,7 @@ local TRACK_ITEMS = {
     {
         id = 'd8railTrackStraight2m',
         name = 'Straight Rail Track (2m)',
-        desc = 'A 2-metre straight metre-gauge railway track section. Open build mode (B) or use /railbuild to place on level solid ground.',
+        desc = 'A 2-metre straight metre-gauge railway track section. Hold it in the toolbelt, aim at level solid ground and left-click to place; R rotates, right-click takes a piece back up.',
         icon = 'icons/Track_Straight_2m.png',
         stack = 50,
         value = 45,
@@ -151,7 +151,7 @@ end
 Item('d8railCrossingBarrier', {
     extends = 'resourceForgedIron',
     name = 'Rail Crossing Barrier',
-    description = 'A mechanical railway crossing gate with warning lamps. Place beside track and operate from inside a locomotive within 25 m.',
+    description = 'A mechanical railway crossing gate with warning lamps. Hold it in the toolbelt and left-click beside a track to place; operate it from inside a locomotive within 25 m.',
     icon = 'icons/Crossing_Barrier.png',
     tags = 'd8rail,d8railBarrier',
     properties = {
@@ -164,7 +164,7 @@ Item('d8railCrossingBarrier', {
 Item('d8railCartMine', {
     extends = 'resourceForgedIron',
     name = 'Mine Cart',
-    description = 'A side-tipping metre-gauge mine cart with cargo storage. Place onto track using /railcart or build mode, and couple to a locomotive.',
+    description = 'A side-tipping metre-gauge mine cart with cargo storage. Place onto track using /railcart, and couple to a locomotive.',
     icon = 'icons/Cart_Mine.png',
     tags = 'd8rail,d8railRolling',
     properties = {

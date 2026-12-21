@@ -25,6 +25,19 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 
+## Building track
+
+Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
+
+- A preview of the piece appears where you aim, on top of the block under the crosshair (grass is ignored). Near a free track end it snaps onto it.
+- **Left-click** places it and uses up one item. **R** rotates it 45°. **Right-click** takes up the piece you aim at and gives the item back (`RefundOnRemove`).
+- Switching to another item hides the preview. Nothing happens while a menu, container, the pause menu or any NUI page is open, or while you sit in a cab.
+- A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).
+
+`B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
+
+Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
+
 ## Controls
 
 All bindings can be rebound in the Day8 key settings (keyboard + controller supported):
@@ -34,14 +47,16 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 | Enter / exit locomotive cab | `F` | `Y` |
 | Throttle | `W` | `RT` |
 | Brake | `S` | `LT` |
-| Reverse (or rotate 45° in build mode) | `R` | `D-Pad Down` |
+| Reverse (or rotate the piece being placed 45°) | `R` | `D-Pad Down` |
 | Handbrake | `Space` | `RB` |
 | Cruise control (15 km/h default) | `C` | `LB` |
 | Horn | `H` | `LS` |
 | Headlights & cab lamp | `L` | `D-Pad Up` |
 | Toggle crossing barrier (within 25 m) | `G` | `D-Pad Right` |
 | Toggle cab camera (3rd / 1st person) | `V` | `RS` |
-| Couple adjacent rail cars | `K` | `D-Pad Left` |
+| Couple adjacent rail cars (only within 15 m of a rail car) | `K` | `D-Pad Left` |
+| Place the track piece in hand / build mode piece | `Left mouse` | — |
+| Remove the track piece aimed at (track item in hand) | `Right mouse` | — |
 | Toggle track build mode | `B` | — |
 
 ### Commands

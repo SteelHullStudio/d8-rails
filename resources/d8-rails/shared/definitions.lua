@@ -232,6 +232,41 @@ D8Rails.WreckPrefabs = {
 
 D8Rails.BarrierPrefab = 'Crossing_Barrier'
 
+-- Block names that are not ground for track: air, water, grass, plants and loose debris.
+-- Used by the server ground check and by the client to aim through grass at the ground below.
+D8Rails.NonSolidPatterns = {
+    '^air$',
+    'water',
+    'tallgrass',
+    'grass',
+    'plant',
+    'flower',
+    'mushroom',
+    'cactus',
+    'bush',
+    'shrub',
+    'vine',
+    'trash',
+    'debris',
+    'paper',
+    'leaves',
+    'snowberry',
+    'goldenrod',
+    'cotton',
+    'chrysanthemum',
+    'yucca',
+    'aloe',
+}
+
+function D8Rails.IsNonSolidBlockName(name)
+    if not name or name == '' then return true end
+    local lower = string.lower(name)
+    for _, pat in ipairs(D8Rails.NonSolidPatterns) do
+        if string.find(lower, pat) then return true end
+    end
+    return false
+end
+
 -- Rotates a local (lx, lz) offset by yaw degrees (0 = +Z, clockwise from above) around (px, pz).
 function D8Rails.RotateXZ(px, pz, lx, lz, yawDeg)
     local rad = math.rad(yawDeg or 0)

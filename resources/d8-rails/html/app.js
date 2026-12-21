@@ -16,6 +16,27 @@
     const buildHud = document.getElementById('build-hud');
     const buildLabel = document.getElementById('build-label');
     const buildMeta = document.getElementById('build-meta');
+    const buildTag = document.getElementById('build-tag');
+    const buildHints = document.getElementById('build-hints');
+    const HINTS = {
+        held: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
+        build: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['/railnext', 'Next'], ['/railsnap', 'Snap'], ['/railremove', 'Remove'], ['B', 'Exit']],
+    };
+    let hintsMode = null;
+
+    function renderHints(mode) {
+        if (hintsMode === mode) return;
+        hintsMode = mode;
+        buildHints.textContent = '';
+        for (const [key, text] of HINTS[mode] || HINTS.build) {
+            const span = document.createElement('span');
+            const b = document.createElement('b');
+            b.textContent = key;
+            span.appendChild(b);
+            span.appendChild(document.createTextNode(' ' + text));
+            buildHints.appendChild(span);
+        }
+    }
 
     const storageOverlay = document.getElementById('storage-overlay');
     const storageSubtitle = document.getElementById('storage-subtitle');
@@ -73,7 +94,11 @@
         }
         buildHud.classList.remove('hidden');
         buildLabel.textContent = data.label || data.prefab || '';
-        buildMeta.textContent = `${data.index}/${data.total} · ${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
+        const held = data.mode === 'held';
+        buildTag.textContent = held ? 'PLACING' : 'BUILD MODE';
+        const lead = held ? `${data.count || 0} in hand` : `${data.index}/${data.total}`;
+        buildMeta.textContent = `${lead} · ${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
+        renderHints(held ? 'held' : 'build');
     }
 
     function makeItemRow(name, count, buttons) {

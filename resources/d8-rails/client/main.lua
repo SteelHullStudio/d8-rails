@@ -10,8 +10,13 @@ local held = { throttle = false, brake = false }
 local trainLights = {} -- trainId -> boolean
 local appliedLights = {} -- objHandle -> boolean
 
--- Build mode state
+-- Build state. Two ways in: holding a track item in the toolbelt (heldEntry) or B build mode (buildActive).
 local buildActive = false
+local heldEntry = nil -- buildList entry of the track item in hand, or nil
+local heldCount = 0
+local buildByItem = {} -- item name -> buildList index
+local lastPlaceMs = 0
+local lastAimHintMs = 0
 local buildList = {}
 local buildIndex = 1
 local buildYaw = 0
@@ -41,6 +46,9 @@ buildList[#buildList + 1] = {
     item = D8Rails.Items.Barrier,
     model = D8Rails.Bundles.Track .. '?' .. D8Rails.BarrierPrefab,
 }
+for i, entry in ipairs(buildList) do
+    buildByItem[entry.item] = i
+end
 
 -- =============================================================================
 -- Helpers: finding nearby locomotives & applying lights
@@ -121,12 +129,22 @@ local function currentBuildEntry()
     return buildList[buildIndex] or buildList[1]
 end
 
+-- The piece being previewed: the track item in hand first, else the B build mode selection.
+-- Nothing while seated in a cab.
+local function activeEntry()
+    if seatedTrain then return nil end
+    if heldEntry then return heldEntry end
+    if buildActive then return currentBuildEntry() end
+    return nil
+end
+
 local function updateBuildHud()
-    if not buildActive then
+    local entry = activeEntry()
+    if not entry then
         RailsHudSetBuild(nil)
         return
     end
-    local entry = currentBuildEntry()
+    local held = heldEntry ~= nil
     RailsHudSetBuild({
         label = entry.label,
         prefab = entry.prefab,
@@ -135,23 +153,45 @@ local function updateBuildHud()
         yaw = buildYaw,
         snap = buildSnap,
         kind = entry.kind,
+        mode = held and 'held' or 'build',
+        count = held and heldCount or nil,
     })
 end
 
-local function getBuildTargetPos()
+-- Where the crosshair meets the ground: the block looked at, the piece goes on top of it
+-- (or in its place when it is grass or another plant). nil when looking at the sky, an entity or too far.
+local function aimGroundTarget()
+    if type(GetAimTarget) ~= 'function' then return nil end
+    local range = math.min((Config.BuildRange or 14.0) - 1.0, 12.0)
+    local hit = GetAimTarget(range)
+    if type(hit) ~= 'table' or hit.kind ~= 'block' or type(hit.blockPos) ~= 'table' or type(hit.pos) ~= 'table' then
+        return nil
+    end
+    local by = hit.blockPos.y + 1
+    if D8Rails.IsNonSolidBlockName(hit.block) then by = hit.blockPos.y end
+    return math.floor(hit.pos.x + 0.5), by, math.floor(hit.pos.z + 0.5)
+end
+
+local function getBuildTargetPos(entry)
+    entry = entry or activeEntry() or currentBuildEntry()
     local ped = PlayerPedId()
     local me = GetEntityCoords(ped)
     local hdg = GetEntityHeading(ped) or 0
     if not me then return nil, 0 end
 
-    local rad = math.rad(hdg)
-    local ahead = 4.0
-    local tx = math.floor(me.x + math.sin(rad) * ahead + 0.5)
-    local ty = math.floor(me.y + 0.05)
-    local tz = math.floor(me.z + math.cos(rad) * ahead + 0.5)
+    local tx, ty, tz = aimGroundTarget()
+    local aimed = tx ~= nil
+    if not aimed then
+        -- Looking at the sky or out of reach: 4 m ahead of the feet, as before.
+        local rad = math.rad(hdg)
+        local ahead = 4.0
+        tx = math.floor(me.x + math.sin(rad) * ahead + 0.5)
+        ty = math.floor(me.y + 0.05)
+        tz = math.floor(me.z + math.cos(rad) * ahead + 0.5)
+    end
     local yaw = buildYaw
 
-    if buildSnap and currentBuildEntry().kind == 'track' and #lastSnapEnds > 0 then
+    if buildSnap and entry.kind == 'track' and #lastSnapEnds > 0 then
         local best, bestD = nil, (Config.SnapRadius or 2.5) + 0.5
         for _, e in ipairs(lastSnapEnds) do
             local dx, dy, dz = e.x - tx, e.y - ty, e.z - tz
@@ -160,16 +200,17 @@ local function getBuildTargetPos()
         end
         if best then
             tx, ty, tz, yaw = best.x, best.y, best.z, best.yaw or yaw
+            aimed = true
         end
     end
 
-    return vector3(tx, ty, tz), yaw
+    return vector3(tx, ty, tz), yaw, aimed
 end
 
 local function toggleBuildMode(forceOff)
     if forceOff or buildActive then
         buildActive = false
-        clearGhost()
+        if not activeEntry() then clearGhost() end
         updateBuildHud()
         return
     end
@@ -178,21 +219,93 @@ local function toggleBuildMode(forceOff)
         return
     end
     buildActive = true
-    buildYaw = D8Rails.SnapYaw45(GetEntityHeading(PlayerPedId()) or 0)
+    if not heldEntry then
+        buildYaw = D8Rails.SnapYaw45(GetEntityHeading(PlayerPedId()) or 0)
+    end
     updateBuildHud()
-    Notify('Railway build mode ON: /railplace (or Enter) to place, R to rotate, Tab to cycle, B to exit.')
+    Notify('Railway build mode ON: left-click (or /railplace) to place, R to rotate, /railnext to cycle, B to exit.')
+end
+
+-- Called with GetActiveItemState() / the activeItemChanged payload (nil when the hand is empty).
+local heldHintShown = false
+local function setHeldItem(state)
+    local name = type(state) == 'table' and state.name or nil
+    local idx = name and buildByItem[name] or nil
+    local entry = idx and buildList[idx] or nil
+    heldCount = entry and (tonumber(state.count) or 1) or 0
+    if entry == heldEntry then
+        updateBuildHud()
+        return
+    end
+    local had = heldEntry ~= nil
+    heldEntry = entry
+    if entry then
+        if not had and not buildActive then
+            buildYaw = D8Rails.SnapYaw45(GetEntityHeading(PlayerPedId()) or 0)
+        end
+        buildIndex = idx
+        if not heldHintShown and not seatedTrain then
+            heldHintShown = true
+            Notify('Railway: aim at the ground and left-click to place, R rotates 45°, right-click removes the track you aim at.')
+        end
+    end
+    if not activeEntry() then clearGhost() end
+    updateBuildHud()
 end
 
 local function confirmBuildPlacement()
-    if not buildActive then return end
-    local entry = currentBuildEntry()
-    local pos, yaw = getBuildTargetPos()
+    local entry = activeEntry()
+    if not entry then return end
+    local now = GetGameTimer()
+    if now - lastPlaceMs < 300 then return end
+    lastPlaceMs = now
+    local pos, yaw = getBuildTargetPos(entry)
     if not pos then return end
     if entry.kind == 'barrier' then
         TriggerServerEvent('d8-rails:placeBarrier', pos.x, pos.y, pos.z, yaw, false)
     else
         TriggerServerEvent('d8-rails:placeTrack', entry.prefab, pos.x, pos.y, pos.z, yaw, buildSnap)
     end
+end
+
+-- Right-click while holding a track item: take up the piece (or barrier) nearest the crosshair.
+local function removeAimedPiece()
+    local entry = heldEntry
+    if not entry or seatedTrain then return end
+    local now = GetGameTimer()
+    if now - lastPlaceMs < 300 then return end
+    lastPlaceMs = now
+    local probe
+    local hit = type(GetAimTarget) == 'function' and GetAimTarget(math.min((Config.BuildRange or 14.0) - 1.0, 12.0)) or nil
+    if type(hit) == 'table' and type(hit.pos) == 'table' then
+        probe = hit.pos
+    else
+        probe = GetEntityCoords(PlayerPedId())
+    end
+    if not probe then return end
+    if entry.kind == 'barrier' then
+        TriggerServerEvent('d8-rails:removeNearestBarrier', probe.x, probe.y, probe.z)
+    else
+        TriggerServerEvent('d8-rails:removeNearestTrack', probe.x, probe.y, probe.z)
+    end
+end
+
+-- A locomotive or mine cart within range (so K only talks to the server when there is something to couple).
+local function anyRailCarNear(range)
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return false end
+    for t = 1, 512 do
+        if GetTrainCarObject(t, 1) then
+            for c = 1, 16 do
+                local obj = GetTrainCarObject(t, c)
+                if not obj then break end
+                local p = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
+                    or GetObjectChildPosition(obj, D8Rails.Cars.minecart.storageChild)
+                if p and #(p - me) <= range then return true end
+            end
+        end
+    end
+    return false
 end
 
 -- =============================================================================
@@ -232,7 +345,7 @@ RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'keyboard', keys.Brake or 
 RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'pad_analogbutton', 'lt')
 
 RegisterCommand('d8rail_reverse', function()
-    if buildActive then
+    if activeEntry() then
         buildYaw = (buildYaw + 45) % 360
         updateBuildHud()
         return
@@ -242,7 +355,7 @@ RegisterCommand('d8rail_reverse', function()
     sendControl()
     Notify(ctl.reverse and 'Reverser: REVERSE' or 'Reverser: FORWARD')
 end)
-RegisterKeyMapping('d8rail_reverse', 'Railway: reverse / rotate piece in build mode', 'keyboard', keys.Reverse or 'R')
+RegisterKeyMapping('d8rail_reverse', 'Railway: reverse / rotate the track piece being placed', 'keyboard', keys.Reverse or 'R')
 RegisterKeyMapping('d8rail_reverse', 'Railway: reverse', 'pad_digitalbutton', 'dpad_down')
 
 RegisterCommand('d8rail_handbrake', function()
@@ -304,6 +417,8 @@ RegisterKeyMapping('d8rail_camera', 'Railway: toggle cab camera view', 'pad_digi
 
 RegisterCommand('d8rail_couple', function()
     if RailsHudIsStorageOpen() then return end
+    -- The same key can open other things (a phone, a menu): only couple when a rail car is close by.
+    if not anyRailCarNear(15.0) then return end
     TriggerServerEvent('d8-rails:couple')
 end)
 RegisterKeyMapping('d8rail_couple', 'Railway: couple adjacent rail cars', 'keyboard', keys.Couple or 'K')
@@ -314,6 +429,28 @@ RegisterCommand('d8rail_build', function()
     toggleBuildMode(false)
 end)
 RegisterKeyMapping('d8rail_build', 'Railway: toggle track build mode', 'keyboard', keys.BuildMode or 'B')
+
+-- Left mouse: place the previewed piece (held track item or build mode). Right mouse: remove the piece aimed at
+-- (only while a track item is in hand). Key mappings already skip text input and focused NUI pages.
+local pauseOpen, containerOpen = false, false
+AddEventHandler('pauseMenuOpened', function() pauseOpen = true end)
+AddEventHandler('pauseMenuClosed', function() pauseOpen = false end)
+AddEventHandler('containerOpened', function() containerOpen = true end)
+AddEventHandler('containerClosed', function() containerOpen = false end)
+local function nuiFocused()
+    return pauseOpen or containerOpen or (type(IsNuiFocused) == 'function' and IsNuiFocused() == true)
+end
+RegisterCommand('d8rail_place', function()
+    if RailsHudIsStorageOpen() or nuiFocused() then return end
+    confirmBuildPlacement()
+end)
+RegisterKeyMapping('d8rail_place', 'Railway: place the track piece in hand', 'mouse_button', keys.Place or 'MOUSE_LEFT')
+
+RegisterCommand('d8rail_remove', function()
+    if RailsHudIsStorageOpen() or nuiFocused() then return end
+    removeAimedPiece()
+end)
+RegisterKeyMapping('d8rail_remove', 'Railway: remove the track piece aimed at (track item in hand)', 'mouse_button', keys.Remove or 'MOUSE_RIGHT')
 
 -- Convenience slash commands for building & operations
 RegisterCommand('railbuild', function(_, args)
@@ -336,19 +473,19 @@ RegisterCommand('railplace', function()
 end)
 
 RegisterCommand('railnext', function()
-    if not buildActive then return end
+    if not buildActive or heldEntry then return end
     buildIndex = (buildIndex % #buildList) + 1
     updateBuildHud()
 end)
 
 RegisterCommand('railprev', function()
-    if not buildActive then return end
+    if not buildActive or heldEntry then return end
     buildIndex = ((buildIndex - 2) % #buildList) + 1
     updateBuildHud()
 end)
 
 RegisterCommand('railrot', function()
-    if not buildActive then return end
+    if not activeEntry() then return end
     buildYaw = (buildYaw + 45) % 360
     updateBuildHud()
 end)
@@ -362,7 +499,8 @@ end)
 RegisterCommand('railremove', function()
     local me = GetEntityCoords(PlayerPedId())
     if not me then return end
-    if buildActive and currentBuildEntry().kind == 'barrier' then
+    local entry = activeEntry()
+    if entry and entry.kind == 'barrier' then
         TriggerServerEvent('d8-rails:removeNearestBarrier', me.x, me.y, me.z)
     else
         TriggerServerEvent('d8-rails:removeNearestTrack', me.x, me.y, me.z)
@@ -387,6 +525,8 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
         local obj = GetTrainCarObject(trainId, seatedCarIdx)
         if obj and AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson }) then
             seatedTrain = trainId
+            clearGhost()
+            RailsHudSetBuild(nil)
             ctl.throttle = 0
             ctl.brake = 0
             ctl.reverse = initial and initial.reverse == true or false
@@ -406,6 +546,7 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
         ctl.throttle = 0
         ctl.brake = 0
         RailsHudShowCab(nil)
+        updateBuildHud()
     end
 end)
 
@@ -447,6 +588,11 @@ RegisterNetEvent('d8-rails:snapEnds', function(ends)
     if type(ends) == 'table' then
         lastSnapEnds = ends
     end
+end)
+
+-- Holding a track item shows its preview; anything else in hand hides it.
+AddEventHandler('activeItemChanged', function(state)
+    setHeldItem(state)
 end)
 
 -- Client interaction for mine cart storage.
@@ -491,10 +637,12 @@ CreateThread(function()
             end
         end
 
-        -- Build mode ghost update.
-        if buildActive then
-            local entry = currentBuildEntry()
-            local pos, yaw = getBuildTargetPos()
+        -- Ghost preview of the held track item or the build mode selection.
+        local entry = activeEntry()
+        if not entry then
+            if ghostHandle then clearGhost() end
+        else
+            local pos, yaw = getBuildTargetPos(entry)
             if pos then
                 local now = GetGameTimer()
                 if buildSnap and entry.kind == 'track' and (now - lastSnapQuery) >= 350 then
@@ -513,8 +661,9 @@ CreateThread(function()
     end
 end)
 
--- Periodic check (2 Hz) for nearby mine cart storage prompt and streamed-in train lights.
+-- Periodic check (2 Hz) for nearby mine cart storage prompt, streamed-in train lights and the held item.
 CreateThread(function()
+    local heldPoll = 2
     while true do
         Wait(500)
         for trainId, on in pairs(trainLights) do
@@ -524,7 +673,14 @@ CreateThread(function()
             end
         end
 
-        if not seatedTrain and not buildActive and not RailsHudIsStorageOpen() then
+        -- Fallback for the held item (the activeItemChanged event is the fast path): once a second.
+        heldPoll = heldPoll + 1
+        if heldPoll >= 2 and type(GetActiveItemState) == 'function' then
+            heldPoll = 0
+            setHeldItem(GetActiveItemState())
+        end
+
+        if not seatedTrain and not activeEntry() and not RailsHudIsStorageOpen() then
             local cart = findNearestMineCart()
             if cart then
                 nearbyCart = cart

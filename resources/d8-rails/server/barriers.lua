@@ -340,17 +340,17 @@ RegisterNetEvent('d8-rails:placeBarrier', {
     if not p or not p.position then return end
     local pos = vector3(x, y, z)
     if RailsDist3(p.position, pos) > (Config.BuildRange or 14.0) then
-        Notify(source, 'Too far away to place a crossing barrier.')
+        Notify(source, 'Too far away to place a crossing barrier.', { type = 'error' })
         return
     end
     if not FindTrack(pos, 8.0) then
-        Notify(source, 'Place crossing barriers within 8 m of a railway track.')
+        Notify(source, 'Place crossing barriers within 8 m of a railway track.', { type = 'error' })
         return
     end
 
     TakeItem(source, D8Rails.Items.Barrier, 1, function(taken, reason)
         if not taken then
-            Notify(source, 'You need a Rail Crossing Barrier.' .. (reason and (' (' .. tostring(reason) .. ')') or ''))
+            Notify(source, 'You need a Rail Crossing Barrier.' .. (reason and (' (' .. tostring(reason) .. ')') or ''), { type = 'error' })
             return
         end
         local bid, err, reusedExisting = RailsSpawnBarrier(pos, D8Rails.SnapYaw45(yaw), {
@@ -359,7 +359,7 @@ RegisterNetEvent('d8-rails:placeBarrier', {
         })
         if not bid then
             GiveItem(source, D8Rails.Items.Barrier, 1)
-            Notify(source, 'Cannot place barrier: ' .. tostring(err))
+            Notify(source, 'Cannot place barrier: ' .. tostring(err), { type = 'error' })
             return
         end
         if reusedExisting then

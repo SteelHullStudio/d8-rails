@@ -146,6 +146,9 @@ Config = {
         Barrier = 'G',
         Camera = 'V',
         BuildMode = 'B',
-        Couple = 'K',
+        Couple = 'K', -- only acts within 15 m of a rail car, so a phone or menu on the same key is unaffected
+        -- Mouse buttons (mouse_button names: MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE, MOUSE_EXTRABTN1, MOUSE_EXTRABTN2)
+        Place = 'MOUSE_LEFT', -- place the track item in hand (or the build mode piece)
+        Remove = 'MOUSE_RIGHT', -- remove the track piece aimed at while a track item is in hand
     },
 }
