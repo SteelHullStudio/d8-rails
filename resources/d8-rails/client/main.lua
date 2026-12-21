@@ -610,11 +610,63 @@ end)
 -- =============================================================================
 -- Server -> Client event handlers
 -- =============================================================================
+-- The cab seat: Day8's AttachPlayerToObject keeps the player at Seat_Driver. A watchdog (seatCheck, 10 Hz) seats
+-- the player again when the seat is lost (the car object was made again, or the player drifted off it) and writes why
+-- to Player.log, so a lost seat never leaves a driver walking around while the server still thinks they drive.
+local seatHandle = nil
+local seatRetries, seatRetryWindow, seatMissingSince = 0, 0, nil
+
+local function seatLog(msg) print('[d8-rails] cab seat: ' .. msg) end
+
+local function seatCheck()
+    if not seatedTrain then return end
+    local now = GetGameTimer()
+    local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
+    if not obj then
+        seatMissingSince = seatMissingSince or now
+        if now - seatMissingSince > 3000 then
+            seatLog(('train %d car %d is not shown here any more; leaving the cab'):format(seatedTrain, seatedCarIdx))
+            seatMissingSince = nil
+            TriggerServerEvent('d8-rails:leaveCab', nil, 'train not shown')
+        end
+        return
+    end
+    seatMissingSince = nil
+    local reason
+    if obj ~= seatHandle then
+        reason = ('the car object changed (%s -> %s)'):format(tostring(seatHandle), tostring(obj))
+    else
+        local seat = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
+        local me = GetEntityCoords(PlayerPedId())
+        if seat and me then
+            local d = #(seat - me)
+            if d > 3.0 then reason = ('the player is %.1f m from the seat'):format(d) end
+        end
+    end
+    if not reason then return end
+    if now - seatRetryWindow > 10000 then seatRetryWindow, seatRetries = now, 0 end
+    seatRetries = seatRetries + 1
+    if seatRetries > 5 then
+        seatLog(reason .. '; seated again 5 times in 10 s, giving up')
+        Notify('The cab seat could not hold you. Press F at the cab to try again.', { type = 'error' })
+        TriggerServerEvent('d8-rails:leaveCab', nil, 'seat lost: ' .. reason)
+        return
+    end
+    seatLog(reason .. '; seating again')
+    local ok, err = AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson })
+    if ok then seatHandle = obj else seatLog('AttachPlayerToObject failed: ' .. tostring(err)) end
+end
+
 RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
     if trainId then
         seatedCarIdx = tonumber(carIdx) or 1
         local obj = GetTrainCarObject(trainId, seatedCarIdx)
-        if obj and AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson }) then
+        local attached, attachErr = false, 'the locomotive is not shown here yet'
+        if obj then attached, attachErr = AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson }) end
+        if attached then
+            seatHandle = obj
+            seatRetries, seatRetryWindow, seatMissingSince = 0, GetGameTimer(), nil
+            seatLog(('seated in train %d car %d (object %s)'):format(trainId, seatedCarIdx, tostring(obj)))
             seatedTrain = trainId
             clearGhost()
             RailsHudSetBuild(nil)
@@ -629,10 +681,14 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
             end
             Notify('Entered locomotive cab. W/S: throttle/brake, R: reverse, Space: handbrake, C: cruise, L: lights, H: horn, G: barrier, V: camera, F: exit.')
         else
-            TriggerServerEvent('d8-rails:leaveCab')
+            seatLog('could not seat: ' .. tostring(attachErr))
+            Notify('Could not get into the cab: ' .. tostring(attachErr), { type = 'error' })
+            TriggerServerEvent('d8-rails:leaveCab', nil, 'attach failed: ' .. tostring(attachErr))
         end
     else
+        if seatedTrain then seatLog('left the cab') end
         DetachPlayer()
+        seatHandle = nil
         seatedTrain = nil
         ctl.throttle = 0
         ctl.brake = 0
@@ -719,6 +775,7 @@ CreateThread(function()
     local lastSend = 0
     while true do
         Wait(100)
+        seatCheck()
         if seatedTrain then
             local beforeT, beforeB = ctl.throttle, ctl.brake
             if held.throttle then
