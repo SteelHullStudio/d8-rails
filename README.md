@@ -43,6 +43,16 @@ Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed
 
 Then `F` at the cab enters the locomotive, `Space` releases the handbrake and `W`/`S` drive. Cars that bump into each other at walking pace (up to `Physics.AutoCoupleKmh`, 8 km/h) couple by themselves; `/railcouple` (or `K`) couples them by hand. A train cannot run off the end of the line: it stops at the last bit of track ("End of the track").
 
+### Collisions (`Config.Collision`)
+
+On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what stands on the track in front of its leading end, within `HalfWidth` (1.6 m) of the centre line:
+
+- **Zombies and animals** are knocked off the track. Damage (`speed x DamagePerKmh`, 30 km/h = 120) needs a Day8Core with `DamageEntity`; on older cores they are only pushed.
+- **Players** take `PlayerDamageScale` of it (30 km/h = 60) as bashing damage, are knocked over from `RagdollKmh` (8 km/h) and pushed aside. Players kept safe or held by a resource (`SetPlayerSafe`, `SetPlayerHeld`) are never hit; with `RespectPvP` and the game's Player Killing set to No Killing they are pushed but not hurt. The driver and the hit player are told.
+- **Vehicles** take `VehicleDamageScale` of it (health never below 1), are pushed, and stop the train for `VehicleStopMs` (`StopOnVehicle`).
+
+After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage)`. `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
+
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.

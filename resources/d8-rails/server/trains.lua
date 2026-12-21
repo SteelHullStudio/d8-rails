@@ -229,6 +229,14 @@ RegisterNetEvent('d8-rails:control', {
     local handbrake = c.handbrake == true
     local cruiseKmh = (type(c.cruiseKmh) == 'number' and c.cruiseKmh > 0) and c.cruiseKmh or false
 
+    -- just hit something (Config.Collision): brake, whatever the driver does, until the hold runs out
+    local held = RailsCollisionHold and RailsCollisionHold(trainId) or nil
+    if held then
+        throttle = 0
+        cruiseKmh = false
+        brake = math.max(brake, held)
+    end
+
     if st and (st.fuel or 0) <= 0 then
         if (throttle > 0 or cruiseKmh) and not st.outOfFuelNotified then
             st.outOfFuelNotified = true

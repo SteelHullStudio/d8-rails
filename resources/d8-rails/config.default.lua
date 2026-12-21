@@ -135,6 +135,44 @@ Config = {
     },
 
     -- =========================================================================
+    -- Collisions: a moving train or cart hits what stands on the track in front of it
+    -- =========================================================================
+    Collision = {
+        -- false: trains pass through everything (as before 0.1.8)
+        Enabled = true,
+        -- what can be hit
+        Zombies = true,
+        Animals = true,
+        Players = true,
+        Vehicles = true,
+        -- slower than this nothing is hit (a train creeping up just stops against it)
+        MinSpeedKmh = 3,
+        -- damage = speed (km/h) x DamagePerKmh, at most MaxDamage (30 km/h: 120). Zombies and animals take damage only
+        -- on a Day8Core with DamageEntity; until then they are knocked aside.
+        DamagePerKmh = 4,
+        MaxDamage = 1000,
+        -- players take this share of it (30 km/h: 60) and are knocked over from RagdollKmh up. Safe or held players
+        -- (SetPlayerSafe / SetPlayerHeld) are never hit; with RespectPvP and the game's Player Killing set to
+        -- "No Killing" they are only pushed off the track, not hurt.
+        PlayerDamageScale = 0.5,
+        RagdollKmh = 8,
+        RespectPvP = true,
+        -- vehicles take this multiple of it and stop the train (StopOnVehicle) for VehicleStopMs
+        VehicleDamageScale = 2.0,
+        StopOnVehicle = true,
+        VehicleStopMs = 2500,
+        -- how hard things are pushed off the track (0: not at all)
+        Knockback = 1.0,
+        -- after hitting a zombie, animal or player the train brakes this hard for HitBrakeMs
+        SlowOnHit = 0.6,
+        HitBrakeMs = 400,
+        -- half the width of the swept track (metres from the centre line) and how often trains look ahead
+        HalfWidth = 1.6,
+        TickMs = 100,
+        HitCooldownMs = 1500,
+    },
+
+    -- =========================================================================
     -- Keybindings (players can rebind in Day8 key settings)
     -- =========================================================================
     Keys = {
