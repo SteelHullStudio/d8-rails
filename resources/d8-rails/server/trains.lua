@@ -170,6 +170,13 @@ RegisterNetEvent('d8-rails:enterCab', {
         Notify(source, 'Another driver is already in the cab.')
         return
     end
+    if RailsDriveCheck then
+        local okDrive, why = RailsDriveCheck(source, trainId)
+        if not okDrive then
+            Notify(source, why or 'You may not drive this train.', { type = 'error', seconds = 6 })
+            return
+        end
+    end
 
     local p = GetPlayer(source)
     if not p or not p.position then return end
@@ -357,6 +364,29 @@ end, false)
 -- =============================================================================
 -- Coupling, uncoupling & mine cart placement
 -- =============================================================================
+-- Another train whose end is close enough to an end of trainId to couple, or nil.
+function RailsCoupleCandidate(trainA)
+    local tA = GetTrain(trainA)
+    if not tA or not tA.front or not tA.rear then return nil end
+    local coupleRange = ((Config.Physics and Config.Physics.CoupleGap) or 1.5) + 3.0
+    local trainB, bestGap = nil, coupleRange
+    for _, tid in ipairs(GetTrains() or {}) do
+        if tid ~= trainA then
+            local tB = GetTrain(tid)
+            if tB and tB.front and tB.rear then
+                local gap = math.min(
+                    RailsDist3(tA.front, tB.front),
+                    RailsDist3(tA.front, tB.rear),
+                    RailsDist3(tA.rear, tB.front),
+                    RailsDist3(tA.rear, tB.rear)
+                )
+                if gap < bestGap then trainB, bestGap = tid, gap end
+            end
+        end
+    end
+    return trainB
+end
+
 local function doCouple(source)
     local p = GetPlayer(source)
     if not p or not p.position then return end
@@ -381,23 +411,7 @@ local function doCouple(source)
 
     local tA = GetTrain(trainA)
     if not tA then return end
-    local coupleRange = ((Config.Physics and Config.Physics.CoupleGap) or 1.5) + 3.0
-    local trainB, bestGap = nil, coupleRange
-
-    for _, tid in ipairs(allTrains) do
-        if tid ~= trainA then
-            local tB = GetTrain(tid)
-            if tB and tB.front and tB.rear then
-                local gap = math.min(
-                    RailsDist3(tA.front, tB.front),
-                    RailsDist3(tA.front, tB.rear),
-                    RailsDist3(tA.rear, tB.front),
-                    RailsDist3(tA.rear, tB.rear)
-                )
-                if gap < bestGap then trainB, bestGap = tid, gap end
-            end
-        end
-    end
+    local trainB = RailsCoupleCandidate(trainA)
 
     if not trainB then
         Notify(source, 'No adjacent rail car close enough to couple.')
@@ -723,39 +737,44 @@ local function carNear(pos, range)
     return bestT, bestI, bestType, bestD
 end
 
+-- Whether a car can be picked up now: true, or false and why.
+function RailsCanPickUp(tid, idx)
+    local live = GetTrain(tid)
+    if not live or type(live.cars) ~= 'table' or not live.cars[idx] then return false, 'That rail car is gone.' end
+    local carType = live.cars[idx].type
+    local st = RailsState.trains[tid]
+    if not D8Rails.ItemByCar[carType] then return false, 'That rail car cannot be picked up.' end
+    if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
+    if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
+    if #live.cars > 1 then return false, 'Uncouple it first (/railuncouple).' end
+    if carType == 'minecart' and RailsGetCartStorageItems then
+        local items = RailsGetCartStorageItems(tid, idx)
+        if type(items) == 'table' and next(items) ~= nil then return false, 'Empty the mine cart first.' end
+    end
+    return true
+end
+
 -- Takes a standing, unmanned car back into the inventory. quiet: say nothing when no car is aimed at (empty hand).
-function RailsPickUpCar(source, pos, quiet)
-    local tid, idx, carType = carNear(pos, quiet and 2.5 or 4.0)
+-- tid/idx: the car the player looks at (the look prompt), else the car nearest to pos.
+function RailsPickUpCar(source, pos, quiet, tid, idx)
+    local carType
+    if tid and idx then
+        local live = GetTrain(tid)
+        local cp = live and GetTrainCarPosition(tid, idx)
+        if not cp or RailsDist3(cp, pos) > 9.0 then tid = nil end
+        carType = live and live.cars and live.cars[idx] and live.cars[idx].type
+    end
+    if not tid then tid, idx, carType = carNear(pos, quiet and 2.5 or 4.0) end
     if not tid then
         if not quiet then Notify(source, 'Aim at a locomotive or mine cart to pick it up.', { type = 'error' }) end
         return false
     end
-    local live = GetTrain(tid)
-    local st = RailsState.trains[tid]
     local item = D8Rails.ItemByCar[carType]
     local label = (D8Rails.Cars[carType] and D8Rails.Cars[carType].label) or 'rail car'
-    if not item then
-        Notify(source, 'That rail car cannot be picked up.', { type = 'error' })
+    local can, why = RailsCanPickUp(tid, idx)
+    if not can then
+        Notify(source, why, { type = 'error' })
         return false
-    end
-    if (st and st.driver) or (live and live.driver) then
-        Notify(source, 'Someone is driving it.', { type = 'error' })
-        return false
-    end
-    if live and math.abs(tonumber(live.speed) or 0) > 0.3 then
-        Notify(source, 'Stop it first.', { type = 'error' })
-        return false
-    end
-    if live and type(live.cars) == 'table' and #live.cars > 1 then
-        Notify(source, 'Uncouple it first (/railuncouple).', { type = 'error' })
-        return false
-    end
-    if carType == 'minecart' and RailsGetCartStorageItems then
-        local items = RailsGetCartStorageItems(tid, idx)
-        if type(items) == 'table' and next(items) ~= nil then
-            Notify(source, 'Empty the mine cart first.', { type = 'error' })
-            return false
-        end
     end
     if not RailsDeleteTrainInternal(tid) then
         Notify(source, 'Could not pick up the ' .. label .. '.', { type = 'error' })
@@ -770,15 +789,15 @@ RegisterNetEvent('d8-rails:pickupCar', {
     rate = 2,
     burst = 4,
     maxBytes = 128,
-    args = { 'number', 'number', 'number', 'boolean?' },
-}, function(x, y, z, quiet)
+    args = { 'number', 'number', 'number', 'boolean?', 'integer?', 'integer?' },
+}, function(x, y, z, quiet, trainId, carIndex)
     local source = source
     if not Config.EnableBuilding then return end
     local p = GetPlayer(source)
     if not p or not p.position then return end
     local pos = vector3(x, y, z)
     if RailsDist3(p.position, pos) > (Config.BuildRange or 14.0) + 2.0 then pos = p.position end
-    RailsPickUpCar(source, pos, quiet == true)
+    RailsPickUpCar(source, pos, quiet == true, trainId, carIndex)
 end)
 
 RegisterCommand('railpickup', function(source)

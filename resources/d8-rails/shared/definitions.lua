@@ -521,3 +521,49 @@ function D8Rails.CarPose(pts, length, bogie)
     local yaw = math.deg(atan2(f.x - r.x, f.z - r.z)) % 360
     return { x = (f.x + r.x) / 2, y = (f.y + r.y) / 2, z = (f.z + r.z) / 2, yaw = yaw }
 end
+
+-- =============================================================================
+-- Look prompt text (the game's interaction prompt; {key} is the player's own use key)
+-- =============================================================================
+-- A key name as the prompt shows it: MOUSE_RIGHT -> RMB, f -> F.
+function D8Rails.KeyLabel(key)
+    local names = { MOUSE_LEFT = 'LMB', MOUSE_RIGHT = 'RMB', MOUSE_MIDDLE = 'MMB', SPACE = 'Space', RETURN = 'Enter', LMENU = 'Alt', LSHIFT = 'Shift' }
+    local k = tostring(key or '?')
+    return names[k:upper()] or k:upper()
+end
+
+-- The prompt for a car from the server's look info. keys = { cab, couple, pickup } labels; canPickupHere: the
+-- player's hand lets right-click pick up (empty, or a rail car item). Returns the text and what the use key does:
+-- 'refuel', 'cab', 'storage' or nil.
+function D8Rails.LookPrompt(info, keys, canPickupHere)
+    local parts, use = {}, nil
+    keys = keys or {}
+    local function add(s) parts[#parts + 1] = s end
+    if info.loco then
+        local label = D8Rails.Cars.shunter.label
+        if info.occupied then
+            add(label .. ': occupied')
+        elseif info.driveReason then
+            add(info.driveReason)
+        else
+            local fuel, maxFuel = tonumber(info.fuel) or 0, tonumber(info.maxFuel) or 1000
+            if fuel <= 0 then
+                add('[' .. (keys.cab or 'F') .. '] Enter cab (out of fuel)')
+            else
+                add('[' .. (keys.cab or 'F') .. '] Enter cab')
+            end
+            if fuel < maxFuel * 0.95 then
+                add('{key} Refuel (' .. math.floor(fuel / maxFuel * 100 + 0.5) .. '%)')
+                use = 'refuel'
+            else
+                use = 'cab'
+            end
+        end
+    elseif info.storage then
+        add('{key} Open storage')
+        use = 'storage'
+    end
+    if info.canCouple then add('[' .. (keys.couple or 'K') .. '] Couple') end
+    if info.canPickup and canPickupHere then add('[' .. (keys.pickup or 'RMB') .. '] Pick up') end
+    return table.concat(parts, '  ·  '), use
+end

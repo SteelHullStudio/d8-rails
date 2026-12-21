@@ -35,7 +35,9 @@ local lastCarQuery, lastCarAim = 0, nil
 local heldName = nil -- item in hand (any), nil when the hand is empty
 
 -- Nearest mine cart interaction state
-local nearbyCart = nil -- { trainId, carIndex }
+local nearbyCart = nil -- { trainId, carIndex } (kept for /railstorage)
+-- Look prompt: the car in the line of sight, what the server says about it, the text shown
+local look, lookInfo, lookText, lookAskedMs = nil, nil, nil, 0
 
 -- Populate buildable list (all 15 track pieces + crossing barrier).
 for _, piece in ipairs(D8Rails.TrackPieces) do
@@ -531,7 +533,12 @@ RegisterCommand('d8rail_remove', function()
         if now - lastPlaceMs < 300 then return end
         lastPlaceMs = now
         local aim = carAimPoint()
-        if aim then TriggerServerEvent('d8-rails:pickupCar', aim.x, aim.y, aim.z, true) end
+        if look then
+            -- the car of the look prompt
+            TriggerServerEvent('d8-rails:pickupCar', look.pos.x, look.pos.y, look.pos.z, true, look.trainId, look.carIndex)
+        elseif aim then
+            TriggerServerEvent('d8-rails:pickupCar', aim.x, aim.y, aim.z, true)
+        end
     end
 end)
 RegisterKeyMapping('d8rail_remove', 'Railway: remove the track piece aimed at (track item in hand)', 'mouse_button', keys.Remove or 'MOUSE_RIGHT')
@@ -686,9 +693,22 @@ AddEventHandler('activeItemChanged', function(state)
 end)
 
 -- Client interaction for mine cart storage.
+-- The use key at the look prompt: open the cart, refuel, or enter the cab (as the prompt says).
 AddEventHandler('interactionPressed', function(id)
-    if id == 'd8rails:client:cart' and nearbyCart then
-        TriggerServerEvent('d8-rails:openCartStorage', nearbyCart.trainId, nearbyCart.carIndex)
+    if id ~= 'd8rails:look' or not look then return end
+    if look.use == 'storage' then
+        TriggerServerEvent('d8-rails:openCartStorage', look.trainId, look.carIndex)
+    elseif look.use == 'refuel' then
+        TriggerServerEvent('d8-rails:refuel')
+    elseif look.use == 'cab' then
+        TriggerServerEvent('d8-rails:enterCab', look.trainId)
+    end
+end)
+
+RegisterNetEvent('d8-rails:lookInfo', function(info)
+    if type(info) == 'table' then
+        lookInfo = info
+        lookAskedMs = math.min(lookAskedMs, GetGameTimer() - 1300) -- the prompt updates on the next pass
     end
 end)
 
@@ -805,23 +825,114 @@ CreateThread(function()
             setHeldItem(GetActiveItemState())
         end
 
-        if not seatedTrain and not activeEntry() and not RailsHudIsStorageOpen() then
-            local cart = findNearestMineCart()
-            if cart then
-                nearbyCart = cart
-                AddInteraction('d8rails:client:cart', {
-                    pos = { x = cart.pos.x, y = cart.pos.y, z = cart.pos.z },
-                    radius = (Config.MineCart and Config.MineCart.InteractRange) or 4.0,
-                    text = 'Press {key} to open mine cart storage',
-                    cooldownMs = 500,
-                })
-            elseif nearbyCart then
-                nearbyCart = nil
-                RemoveInteraction('d8rails:client:cart')
+    end
+end)
+
+-- =============================================================================
+-- Look prompt: looking at a locomotive or mine cart shows what can be done with it (the game's own prompt)
+-- =============================================================================
+-- The car in the line of sight within 5.5 m (its cab seat or storage point), or the one right next to the player.
+function RailsFindLookedCar()
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return nil end
+    local h = math.rad(GetEntityHeading(PlayerPedId()) or 0)
+    local hx, hz = math.sin(h), math.cos(h)
+    local best, bestScore = nil, nil
+    for t = 1, 512 do
+        if GetTrainCarObject(t, 1) then
+            for c = 1, 16 do
+                local obj = GetTrainCarObject(t, c)
+                if not obj then break end
+                local kind = 'shunter'
+                local p = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
+                if not p then
+                    kind = 'minecart'
+                    p = GetObjectChildPosition(obj, D8Rails.Cars.minecart.storageChild)
+                end
+                if p and math.abs(p.y - me.y) <= 3.0 then
+                    local dx, dz = p.x - me.x, p.z - me.z
+                    local d = math.sqrt(dx * dx + dz * dz)
+                    if d <= 5.5 then
+                        local angle = d > 0.3 and math.deg(math.acos(math.max(-1, math.min(1, (dx * hx + dz * hz) / d)))) or 0
+                        if d < 1.8 or angle <= 35 then
+                            local score = angle + d * 4
+                            if not bestScore or score < bestScore then
+                                best, bestScore = { trainId = t, carIndex = c, pos = p, kind = kind }, score
+                            end
+                        end
+                    end
+                end
             end
-        elseif nearbyCart then
-            nearbyCart = nil
-            RemoveInteraction('d8rails:client:cart')
         end
+    end
+    return best
+end
+
+-- The key bound to a command, as the prompt shows it (Day8Core with GetKeyMapping reads the player's own binding).
+local function boundKey(command, default)
+    if type(GetKeyMapping) == 'function' then
+        local ok, k = pcall(GetKeyMapping, command)
+        if ok and type(k) == 'string' and k ~= '' then return D8Rails.KeyLabel(k) end
+    end
+    return D8Rails.KeyLabel(default)
+end
+
+local function hideLook()
+    if lookText then RemoveInteraction('d8rails:look') end
+    look, lookInfo, lookText = nil, nil, nil
+end
+
+function RailsUpdateLook()
+    local entry = activeEntry()
+    if seatedTrain or RailsHudIsStorageOpen() or (entry and entry.kind ~= 'car') then
+        hideLook()
+        return
+    end
+    local target = RailsFindLookedCar()
+    if not target then
+        hideLook()
+        return
+    end
+    local now = GetGameTimer()
+    if not look or look.trainId ~= target.trainId or look.carIndex ~= target.carIndex then
+        if lookText then RemoveInteraction('d8rails:look') end
+        look, lookInfo, lookText, lookAskedMs = target, nil, nil, -1e9
+    else
+        look.pos = target.pos
+    end
+    nearbyCart = target.kind == 'minecart' and { trainId = target.trainId, carIndex = target.carIndex, pos = target.pos } or nil
+    if now - lookAskedMs >= 1500 then
+        lookAskedMs = now
+        TriggerServerEvent('d8-rails:lookInfo', look.trainId, look.carIndex)
+    end
+    if not lookInfo or lookInfo.trainId ~= look.trainId or lookInfo.carIndex ~= look.carIndex then return end
+    local canPickHere = heldName == nil or (heldEntry ~= nil and heldEntry.kind == 'car')
+    local text, use = D8Rails.LookPrompt(lookInfo, {
+        cab = boundKey('d8rail_cab', keys.EnterCab or 'F'),
+        couple = boundKey('d8rail_couple', keys.Couple or 'K'),
+        pickup = boundKey('d8rail_remove', keys.Remove or 'MOUSE_RIGHT'),
+    }, canPickHere)
+    look.use = use
+    if text == '' then
+        if lookText then RemoveInteraction('d8rails:look') end
+        lookText = nil
+        return
+    end
+    if text ~= lookText or not look.shownAt or math.abs(look.shownAt.x - look.pos.x) + math.abs(look.shownAt.z - look.pos.z) > 0.5 then
+        AddInteraction('d8rails:look', {
+            pos = { x = look.pos.x, y = look.pos.y, z = look.pos.z },
+            radius = 6.0,
+            text = text,
+            cooldownMs = 500,
+        })
+        lookText = text
+        look.shownAt = { x = look.pos.x, z = look.pos.z }
+    end
+end
+
+CreateThread(function()
+    while true do
+        Wait(200)
+        RailsUpdateLook()
     end
 end)

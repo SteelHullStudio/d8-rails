@@ -43,6 +43,12 @@ Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed
 
 Then `F` at the cab enters the locomotive, `Space` releases the handbrake and `W`/`S` drive. Cars that bump into each other at walking pace (up to `Physics.AutoCoupleKmh`, 8 km/h) couple by themselves; `/railcouple` (or `K`) couples them by hand. A train cannot run off the end of the line: it stops at the last bit of track ("End of the track").
 
+### Looking at a train
+
+Look at a locomotive or mine cart within about 5 m and the game's own interaction prompt says what you can do with it, with your keys: `[F] Enter cab`, `[E] Refuel (40%)` when the tank is not full (`out of fuel` when empty), `[E] Open storage` on a mine cart, `[K] Couple` when another car stands close enough, `[RMB] Pick up` when it may be picked up and your hand can (empty, or a rail car item). When you cannot drive it, it says why: `occupied`, or the reason the drive check gives.
+
+`Config.DriveCheck = { resource, export }` lets a framework decide who may drive (a licence, a job): d8-rails calls `exports[resource][export](source, trainId)`, which returns `true`, or `false` and the reason. It is asked for the prompt and again when entering the cab. The default points at `orp-railways`' `CanDriveTrain`; while that resource or export is not there, everyone may drive.
+
 ### Collisions (`Config.Collision`)
 
 On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what stands on the track in front of its leading end, within `HalfWidth` (1.6 m) of the centre line:

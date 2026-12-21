@@ -135,6 +135,12 @@ Config = {
     },
 
     -- =========================================================================
+    -- Who may drive: an export of a framework resource that answers (source, trainId) -> true, or false and the
+    -- reason shown in the look prompt and when entering the cab. Not running or no such export: everyone may drive.
+    -- =========================================================================
+    DriveCheck = { resource = 'orp-railways', export = 'CanDriveTrain' },
+
+    -- =========================================================================
     -- Collisions: a moving train or cart hits what stands on the track in front of it
     -- =========================================================================
     Collision = {
