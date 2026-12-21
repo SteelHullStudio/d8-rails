@@ -99,9 +99,11 @@ function RailsDeleteTrainInternal(trainId)
     return ok
 end
 
-local function unseatDriver(source, exitPos)
+local function unseatDriver(source, exitPos, why)
     local trainId = RailsState.driverToTrain[source]
     if not trainId then return end
+    local who = GetPlayer(source)
+    RailsLog(('%s left the cab of train #%d (%s).'):format(who and who.name or ('player ' .. tostring(source)), trainId, why or 'left'))
     RailsState.driverToTrain[source] = nil
     local st = RailsState.trains[trainId]
     local live = GetTrain(trainId)
@@ -181,7 +183,7 @@ RegisterNetEvent('d8-rails:enterCab', {
     end
 
     if RailsState.driverToTrain[source] then
-        unseatDriver(source, nil)
+        unseatDriver(source, nil, 'entered another cab')
     end
 
     st.driver = source
@@ -194,6 +196,7 @@ RegisterNetEvent('d8-rails:enterCab', {
         lights = st.lights == true,
     })
     TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start')
+    RailsLog(('%s entered the cab of train #%d.'):format(p.name or ('player ' .. tostring(source)), trainId))
     TriggerEvent('d8-rails:driverEntered', source, trainId)
 end)
 
@@ -201,10 +204,10 @@ RegisterNetEvent('d8-rails:leaveCab', {
     rate = 3,
     burst = 5,
     maxBytes = 256,
-    args = { 'table?' },
-}, function(exitPos)
+    args = { 'table?', 'string?' },
+}, function(exitPos, why)
     local source = source
-    unseatDriver(source, exitPos)
+    unseatDriver(source, exitPos, why and ('client: ' .. why:sub(1, 120)) or 'pressed F')
 end)
 
 RegisterNetEvent('d8-rails:control', {
@@ -881,7 +884,7 @@ end)
 
 AddEventHandler('playerDropped', function(player)
     if player and player.source then
-        unseatDriver(player.source, nil)
+        unseatDriver(player.source, nil, 'disconnected')
     end
 end)
 
