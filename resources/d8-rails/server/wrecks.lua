@@ -141,9 +141,11 @@ local function repairWreck(source, wreckId)
                     end
 
                     RailsRemoveWreck(wreckId)
+                    -- the kits pay for a new locomotive, even when an older one stands on the same spot
                     local trainId, spawnErr = RailsSpawnTrainInternal({ 'shunter' }, tp, {
                         owner = GetPlayerSteamId(source),
                         persist = true,
+                        reuse = false,
                     })
                     if not trainId then
                         -- Restore wreck and refund both kits if SpawnTrain failed (e.g. track too short).

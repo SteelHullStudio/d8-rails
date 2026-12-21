@@ -151,6 +151,63 @@ local function attachedPose(e, prefab, connector)
     return vector3(x, y, z), yaw
 end
 
+-- A piece of this kind that already lies with its rail ends on the same spots (the same piece laid again, either way
+-- round): its id, or nil.
+function RailsFindTrackPiece(prefab, pos, yaw)
+    local want = { prefab = prefab, pos = pos, yaw = yaw }
+    local reach = D8Rails.Reuse.MaxPieceReach + 1.0
+    for id, rec in pairs(RailsState.tracks) do
+        if rec.prefab == prefab and rec.pos and RailsDist3(rec.pos, pos) <= reach and D8Rails.Reuse.SameTrack(rec, want) then
+            return id
+        end
+    end
+    return nil
+end
+
+-- Two joint positions as the exports and GetTrackPiece give them (joint height, or the end as the client sends it,
+-- RailTop lower) mean the same joint.
+local function sameJoint(a, b)
+    local dx, dz = (a.x or 0) - (b.x or 0), (a.z or 0) - (b.z or 0)
+    return math.sqrt(dx * dx + dz * dz) <= 0.35 and math.abs((a.y or 0) - (b.y or 0)) <= 0.75
+end
+
+-- A railway laid again over the one that is there asks to continue an end that is no longer free. The piece of this
+-- kind already joined there by the connector the new piece would use (Conn_A unless another is named) is that piece.
+-- When two pieces fit (nose to nose), the one with the asked heading; otherwise none.
+local function joinedPieceAt(prefab, pos, connector, yaw)
+    local conns = D8Rails.Connectors[prefab]
+    local want = connector or (conns and conns[1] and conns[1].name) or 'Conn_A'
+    local reach = D8Rails.Reuse.MaxPieceReach + 1.0
+    local found = {}
+    for id, rec in pairs(RailsState.tracks) do
+        if rec.prefab == prefab and rec.pos and RailsDist3(rec.pos, pos) <= reach then
+            local live = GetTrackPiece(id)
+            for _, c in ipairs(live and live.connectors or {}) do
+                if c.name == want and c.free ~= true and c.position and sameJoint(c.position, pos) then
+                    found[#found + 1] = { id = id, yaw = (live.yaw or rec.yaw or 0) }
+                    break
+                end
+            end
+        end
+    end
+    if #found == 1 then return found[1].id end
+    if #found > 1 and yaw then
+        local pick = nil
+        for _, f in ipairs(found) do
+            local d = (f.yaw - yaw) % 360
+            if d < 0.5 or d > 359.5 then
+                if pick then return nil end
+                pick = f.id
+            end
+        end
+        return pick
+    end
+    return nil
+end
+
+-- Places a piece, or finds the same piece already lying there (laid again after a restart, a showcase railway over
+-- the one a crash left behind) and returns that one: pieceId, nil, true. options: attach, connector, snap, grid,
+-- snapRadius, checkGround, owner, persist = false (kept out of the save: gone after a restart).
 function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     options = options or {}
     local meta = D8Rails.TrackByPrefab[prefab]
@@ -159,6 +216,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     local vpos = vector3(pos.x or pos[1] or 0, pos.y or pos[2] or 0, pos.z or pos[3] or 0)
     local checkPos = vpos
     local checkYaw = yaw or 0
+    local snap = options.grid ~= true and options.snap ~= false
 
     -- If attaching to an existing free end, inspect the nearest free end first so ground validation
     -- checks the exact snapped coordinates.
@@ -166,12 +224,24 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     local attachProbe = vpos
     if useAttach then
         local best, probe = nearestFreeEnd(vpos, options.snapRadius or Config.SnapRadius or 2.5)
+        if not (best and best.position and sameJoint(best.position, vpos)) then
+            -- the end asked for is taken: by this very piece when the railway is laid again
+            local again = joinedPieceAt(prefab, vpos, options.connector, yaw)
+            if again then return again, nil, true end
+        end
         if best then
             checkPos, checkYaw = attachedPose(best, prefab, options.connector)
             attachProbe = probe
         else
             useAttach = false
         end
+    end
+
+    if checkPos then
+        local px, py, pz, pyaw = checkPos.x, checkPos.y, checkPos.z, checkYaw
+        if not useAttach then px, py, pz, pyaw = D8Rails.Reuse.PlacedPose(checkPos, checkYaw, snap) end
+        local same = px and RailsFindTrackPiece(prefab, { x = px, y = py, z = pz }, pyaw)
+        if same then return same, nil, true end
     end
 
     if options.checkGround ~= false then
@@ -184,7 +254,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
         pieceId, err = AttachTrack(prefab, attachProbe, { radius = options.snapRadius or Config.SnapRadius or 2.5, connector = options.connector })
     else
         -- options.grid: x/z are already on block centres (players); otherwise Day8Core rounds to whole numbers.
-        pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = options.grid ~= true and options.snap ~= false })
+        pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = snap })
     end
     if not pieceId then
         return nil, err or 'cannot place track here'
@@ -199,6 +269,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
         branch = 1,
         owner = options.owner,
     }
+    if options.persist == false then RailsState.tracks[pieceId].persist = false end
     RailsRegisterTrackInteraction(pieceId)
     RailsMarkDirty('tracks')
     return pieceId
@@ -351,7 +422,7 @@ RegisterNetEvent('d8-rails:placeTrack', {
             Notify(source, 'You need a ' .. meta.label .. ' in your inventory' .. (reason and (' (' .. tostring(reason) .. ')') or '') .. '.', { type = 'error' })
             return
         end
-        local pieceId, err = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
+        local pieceId, err, reused = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
             attach = attach == true,
             snapRadius = attach and 1.0 or nil,
             connector = attach and connector or nil,
@@ -362,6 +433,11 @@ RegisterNetEvent('d8-rails:placeTrack', {
         if not pieceId then
             GiveItem(source, meta.item, 1)
             Notify(source, 'Cannot place ' .. meta.label .. ': ' .. tostring(err), { type = 'error', seconds = 6 })
+            return
+        end
+        if reused then
+            GiveItem(source, meta.item, 1)
+            Notify(source, 'This ' .. meta.label .. ' is already there (#' .. pieceId .. ').', { type = 'error' })
             return
         end
         local rec = RailsState.tracks[pieceId]

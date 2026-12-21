@@ -218,6 +218,8 @@ function RailsSpawnBarrier(pos, yaw, options)
         closed = closed,
         owner = options.owner,
     }
+    -- options.persist = false: kept out of the save (a barrier another resource puts up for a while)
+    if options.persist == false then barrier.persist = false end
     RailsState.barriers[id] = barrier
     RailsState.barrierByMarker[markerId] = id
 

@@ -18,10 +18,35 @@ local function findLocoIndex(liveTrain)
     return nil
 end
 
+-- A train with the same cars, in the same order, whose front already stands where this one would go (spawned again
+-- after a restart, the showcase train over the one a crash left behind): its id, or nil. trackPos is a FindTrack
+-- result or a position.
+function RailsFindTrain(consist, trackPos)
+    if type(trackPos) ~= 'table' then return nil end
+    local at = trackPos.position or trackPos
+    if not D8Rails.Reuse.XYZ(at) then return nil end
+    local key = D8Rails.Reuse.ConsistKey(consist)
+    for tid in pairs(RailsState.trains) do
+        local live = GetTrain(tid)
+        if live and live.front and D8Rails.Reuse.ConsistKey(live.cars) == key
+            and D8Rails.Reuse.Distance(live.front, at) <= D8Rails.Reuse.TrainTolerance then
+            return tid
+        end
+    end
+    return nil
+end
+
+-- Spawns a train, or finds the same train already standing there and returns that one: trainId, nil, true.
+-- options.reuse = false always spawns a new one.
 function RailsSpawnTrainInternal(consist, trackPos, options)
     options = options or {}
     if type(consist) ~= 'table' or #consist == 0 then
         return nil, 'consist must be a non-empty list of car types'
+    end
+
+    if options.reuse ~= false then
+        local again = RailsFindTrain(consist, trackPos)
+        if again then return again, nil, true end
     end
 
     local trainId, err = SpawnTrain(consist, trackPos, { owner = options.owner })
@@ -592,7 +617,7 @@ local function doPlaceCart(source)
             Notify(source, 'You need a Mine Cart item.' .. (reason and (' (' .. tostring(reason) .. ')') or ''))
             return
         end
-        local tid, err = RailsSpawnTrainInternal({ 'minecart' }, tp, {
+        local tid, err, reused = RailsSpawnTrainInternal({ 'minecart' }, tp, {
             handbrake = true,
             owner = GetPlayerSteamId(source),
             persist = true,
@@ -600,6 +625,11 @@ local function doPlaceCart(source)
         if not tid then
             GiveItem(source, D8Rails.Items.MineCart, 1)
             Notify(source, 'Cannot place mine cart here: ' .. tostring(err))
+            return
+        end
+        if reused then
+            GiveItem(source, D8Rails.Items.MineCart, 1)
+            Notify(source, 'A mine cart already stands there (train #' .. tid .. ').')
             return
         end
         Notify(source, 'Placed mine cart (train #' .. tid .. ').')
@@ -707,7 +737,7 @@ RegisterNetEvent('d8-rails:placeCar', {
             Notify(source, 'You need a ' .. car.label .. ' in your inventory' .. (reason and (' (' .. tostring(reason) .. ')') or '') .. '.', { type = 'error' })
             return
         end
-        local tid, err = RailsSpawnTrainInternal({ carType }, pose.trackPos, {
+        local tid, err, reused = RailsSpawnTrainInternal({ carType }, pose.trackPos, {
             handbrake = true,
             owner = GetPlayerSteamId(source),
             persist = true,
@@ -715,6 +745,11 @@ RegisterNetEvent('d8-rails:placeCar', {
         if not tid then
             GiveItem(source, item, 1)
             Notify(source, 'Cannot place the ' .. car.label .. ': ' .. tostring(err) .. '.', { type = 'error', seconds = 6 })
+            return
+        end
+        if reused then
+            GiveItem(source, item, 1)
+            Notify(source, 'A ' .. car.label .. ' already stands there (train #' .. tid .. ').', { type = 'error' })
             return
         end
         local hint = car.loco and ' Press F at the cab door to drive (W/S), Space releases the handbrake.' or ' Push it against a locomotive (or /railcouple) to couple.'
@@ -869,12 +904,16 @@ RegisterCommand('railspawn', function(source, args)
         SendChatMessage(source, 'railspawn: specify car types (shunter, minecart).')
         return
     end
-    local tid, err = RailsSpawnTrainInternal(consist, tp, {
+    local tid, err, reused = RailsSpawnTrainInternal(consist, tp, {
         owner = GetPlayerSteamId(source),
         persist = true,
     })
     if not tid then
         SendChatMessage(source, 'railspawn: ' .. tostring(err))
+        return
+    end
+    if reused then
+        SendChatMessage(source, ('railspawn: train #%d (%s) already stands there.'):format(tid, table.concat(consist, ' + ')))
         return
     end
     SendChatMessage(source, ('Spawned train #%d (%s).'):format(tid, table.concat(consist, ' + ')))

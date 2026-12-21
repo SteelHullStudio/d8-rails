@@ -186,7 +186,8 @@ local function saveTracks()
     local list = {}
     for id, rec in pairs(RailsState.tracks) do
         local live = GetTrackPiece(id)
-        if live then
+        -- persist = false: laid by another resource for a while (PlaceManagedTrack), not brought back after a restart
+        if live and rec.persist ~= false then
             list[#list + 1] = {
                 prefab = rec.prefab,
                 pos = RailsVecTable(live.position),
@@ -202,15 +203,17 @@ end
 local function saveBarriers()
     local list = {}
     for _, b in pairs(RailsState.barriers) do
-        local m = b.markerId and GetTrackMarker(b.markerId)
-        list[#list + 1] = {
-            pos = b.pos,
-            yaw = b.yaw or 0,
-            kind = b.kind or 'gate',
-            name = b.name or 'Crossing',
-            closed = m and (m.state == 'closed' or m.state == 'closing') or (b.closed == true),
-            owner = b.owner,
-        }
+        if b.persist ~= false then
+            local m = b.markerId and GetTrackMarker(b.markerId)
+            list[#list + 1] = {
+                pos = b.pos,
+                yaw = b.yaw or 0,
+                kind = b.kind or 'gate',
+                name = b.name or 'Crossing',
+                closed = m and (m.state == 'closed' or m.state == 'closing') or (b.closed == true),
+                owner = b.owner,
+            }
+        end
     end
     SetResourceKvp('d8rails:barriers', list)
 end
@@ -271,8 +274,21 @@ function RailsSaveAll(force)
     if force or RailsState.dirty.wrecks then saveWrecks(); RailsState.dirty.wrecks = nil end
 end
 
+-- A saved train whose carts hold items is never taken for a double: nobody loses what is in a cart.
+local function holdsItems(t)
+    for _, sid in pairs(type(t.storageIds) == 'table' and t.storageIds or {}) do
+        local store = sid and RailsState.cartStorage[sid]
+        if type(store) == 'table' and type(store.items) == 'table' and next(store.items) ~= nil then return true end
+    end
+    return false
+end
+
+-- The start builds the railway from the save. Day8Core keeps none of it over a restart, so after a crash this is the
+-- only copy; what the save holds twice (a railway laid again over the one a crash left behind) or what is already
+-- there (laid through the exports before this ran) is used once, and the save is written again without the doubles.
 local function restorePersistence()
     if not Config.EnablePersistence then return end
+    local Reuse = D8Rails.Reuse
 
     -- 1. Cart storage
     local stored = GetResourceKvp('d8rails:storage')
@@ -285,33 +301,52 @@ local function restorePersistence()
 
     -- 2. Track pieces & switches
     local savedTracks = GetResourceKvp('d8rails:tracks')
-    local trackCount = 0
+    local trackCount, doubleTracks = 0, 0
     if type(savedTracks) == 'table' then
+        -- every piece by the middle of its rail ends: the same piece laid either way round has the same middle
+        local placed = Reuse.NewIndex()
+        for _, rec in pairs(RailsState.tracks) do
+            local _, mid = Reuse.TrackEnds(rec.prefab, rec.pos, rec.yaw)
+            if mid then placed:Add(mid, rec) end
+        end
         for _, rec in ipairs(savedTracks) do
             if rec.prefab and rec.pos then
-                local id = PlaceTrack(rec.prefab, vector3(rec.pos.x, rec.pos.y, rec.pos.z), rec.yaw or 0, { snap = false })
-                if id then
-                    if rec.branch and rec.branch > 1 then
-                        SetSwitch(id, rec.branch)
+                local want = { prefab = rec.prefab, pos = rec.pos, yaw = rec.yaw or 0 }
+                local _, mid = Reuse.TrackEnds(want.prefab, want.pos, want.yaw)
+                local twin = mid and placed:Find(mid, Reuse.TrackTolerance, function(other) return Reuse.SameTrack(other, want) end)
+                if twin then
+                    -- a piece another resource laid for a while (persist = false) now stands for the saved one too
+                    if twin.persist == false then twin.persist = nil end
+                    doubleTracks = doubleTracks + 1
+                else
+                    local id = PlaceTrack(rec.prefab, vector3(rec.pos.x, rec.pos.y, rec.pos.z), rec.yaw or 0, { snap = false })
+                    if id then
+                        if rec.branch and rec.branch > 1 then
+                            SetSwitch(id, rec.branch)
+                        end
+                        RailsState.tracks[id] = {
+                            id = id,
+                            prefab = rec.prefab,
+                            pos = rec.pos,
+                            yaw = rec.yaw or 0,
+                            branch = rec.branch or 1,
+                            owner = rec.owner,
+                        }
+                        if mid then placed:Add(mid, RailsState.tracks[id]) end
+                        if RailsRegisterTrackInteraction then
+                            RailsRegisterTrackInteraction(id)
+                        end
+                        trackCount = trackCount + 1
                     end
-                    RailsState.tracks[id] = {
-                        id = id,
-                        prefab = rec.prefab,
-                        pos = rec.pos,
-                        yaw = rec.yaw or 0,
-                        branch = rec.branch or 1,
-                        owner = rec.owner,
-                    }
-                    if RailsRegisterTrackInteraction then
-                        RailsRegisterTrackInteraction(id)
-                    end
-                    trackCount = trackCount + 1
                 end
             end
         end
     end
+    if doubleTracks > 0 then
+        RailsMarkDirty('tracks')
+    end
 
-    -- 3. Crossing barriers
+    -- 3. Crossing barriers (RailsSpawnBarrier reuses the barrier already on that side of the crossing)
     local savedBarriers = GetResourceKvp('d8rails:barriers')
     local barrierCount = 0
     local dedupedBarriers = 0
@@ -327,6 +362,8 @@ local function restorePersistence()
                 })
                 if bid then
                     if reusedExisting then
+                        local there = RailsState.barriers[bid]
+                        if there and there.persist == false then there.persist = nil end
                         dedupedBarriers = dedupedBarriers + 1
                     else
                         barrierCount = barrierCount + 1
@@ -339,19 +376,23 @@ local function restorePersistence()
         RailsCleanupOrphanBarriers()
     end
     if dedupedBarriers > 0 then
-        RailsLog(('Skipped %d duplicate saved crossing barrier(s).'):format(dedupedBarriers))
         RailsMarkDirty('barriers')
     end
 
-    -- 4. Trains (restored after tracks exist)
+    -- 4. Trains (restored after tracks exist; RailsSpawnTrainInternal reuses the same train standing on that spot)
     local savedTrains = GetResourceKvp('d8rails:trains')
-    local trainCount = 0
+    local trainCount, doubleTrains = 0, 0
     if type(savedTrains) == 'table' and RailsSpawnTrainInternal then
         for _, t in ipairs(savedTrains) do
             if type(t.consist) == 'table' and #t.consist > 0 and t.front then
                 local tp = FindTrack(vector3(t.front.x, t.front.y, t.front.z), 4.0)
                 if tp then
-                    local tid = RailsSpawnTrainInternal(t.consist, tp, {
+                    local keep = holdsItems(t)
+                    if keep and RailsFindTrain and RailsFindTrain(t.consist, tp) then
+                        RailsLog(('A saved train (%s) stands on another one at %.1f %.1f %.1f; kept because its carts hold items.')
+                            :format(Reuse.ConsistKey(t.consist), t.front.x or 0, t.front.y or 0, t.front.z or 0))
+                    end
+                    local tid, _, reused = RailsSpawnTrainInternal(t.consist, tp, {
                         fuel = t.fuel,
                         maxFuel = t.maxFuel,
                         lights = t.lights == true,
@@ -361,15 +402,31 @@ local function restorePersistence()
                         meta = t.meta,
                         persist = true,
                         skipSave = true,
+                        reuse = not keep,
                     })
-                    if tid then trainCount = trainCount + 1 end
+                    if tid then
+                        if reused then
+                            local there = RailsState.trains[tid]
+                            if there and there.persist == false then there.persist = true end
+                            doubleTrains = doubleTrains + 1
+                        else
+                            trainCount = trainCount + 1
+                        end
+                    end
                 end
             end
         end
     end
+    if doubleTrains > 0 then
+        RailsMarkDirty('trains')
+    end
 
     if trackCount > 0 or barrierCount > 0 or trainCount > 0 then
         RailsLog(('Restored %d track pieces, %d barriers and %d trains from persistence.'):format(trackCount, barrierCount, trainCount))
+    end
+    if doubleTracks > 0 or dedupedBarriers > 0 or doubleTrains > 0 then
+        RailsLog(('The save held %d track pieces, %d crossing barriers and %d trains that were already there: each is used once and the save is written again without them.')
+            :format(doubleTracks, dedupedBarriers, doubleTrains))
     end
 end
 

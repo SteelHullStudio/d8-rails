@@ -20,7 +20,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `EnableTraders` (`true`): adds the repair kits to `RepairKitTraderGroups`.
 - `EnableWrecks` (`true`): spawns configured locomotive wrecks from `Config.Wrecks`.
 - `EnableBuilding` (`true`): allows players to place/remove tracks, barriers, and mine carts using items.
-- `EnablePersistence` (`true`): saves placed tracks, switches, barriers, trains, fuel, cart storage, and repaired wrecks to Day8 KVP storage.
+- `EnablePersistence` (`true`): saves placed tracks, switches, barriers, trains, fuel, cart storage, and repaired wrecks to Day8 KVP storage. Day8Core keeps none of the railway over a restart, so after a crash the start builds it again from this save. Nothing is placed twice: a track piece, train or barrier the save holds twice, or that is already there (laid again through the exports, such as a showcase railway over the one a crash left behind), is used once, and the save is written again without the doubles (the server log says how many). A saved train whose carts hold items is always kept.
 - `RequireLevelGround` (`true`): enforces solid, level ground underneath placed track pieces.
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
@@ -105,15 +105,15 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `GetTrackDefinitions()` | Returns registered track piece definitions (`prefab`, `item`, `label`, `kind`, `model`, `branches`, `length`). |
 | `GetCarDefinitions()` | Returns registered rail car definitions (`shunter`, `minecart`). |
 | `GetPiecesData()` | Returns decoded `data/pieces.json` table. |
-| `SpawnManagedTrain(consist, trackPos, options)` | Spawns a train, initializes fuel & mine cart storage, and persists it (unless `options.persist == false`). Returns `trainId, err`. |
+| `SpawnManagedTrain(consist, trackPos, options)` | Spawns a train, initializes fuel & mine cart storage, and persists it (unless `options.persist == false`). Returns `trainId, err`. When a train with the same cars already stands with its front there, returns that one: `trainId, nil, true` (`options.reuse = false` always spawns a new one). |
 | `DeleteManagedTrain(trainId)` | Unseats any driver, cleans up state, and removes the train. |
 | `GetTrainState(trainId)` | Returns `GetTrain(trainId)` enriched with `fuel`, `maxFuel`, `lights`, `driver`, and `meta`. |
 | `SetTrainFuel(trainId, amount)` / `GetTrainFuel(trainId)` | Sets or reads locomotive fuel (`fuel, maxFuel`). |
 | `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
 | `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
-| `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). |
+| `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). When the same piece already lies there (or, with `attach`, is already joined to that end), returns that one: `pieceId, nil, true`. `options.persist = false` keeps the piece out of the save (track laid for a while, gone after a restart). |
 | `SetManagedSwitch(pieceId, branch)` | Throws a switch and updates persistence & interaction prompts. |
-| `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. |
+| `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. A barrier already on that side of the crossing is returned instead: `barrierId, nil, true`. `options.persist = false` keeps it out of the save. |
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
 | `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |
 
