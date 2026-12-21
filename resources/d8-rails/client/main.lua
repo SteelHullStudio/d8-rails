@@ -190,21 +190,20 @@ local function getBuildTargetPos(entry)
         ty = math.floor(me.y + 0.05)
     end
     local yaw = buildYaw
+    local snapped = false
 
+    -- Continue a free track end: the piece goes exactly where Day8Core's AttachTrack will put it.
     if buildSnap and entry.kind == 'track' and #lastSnapEnds > 0 then
-        local best, bestD = nil, (Config.SnapRadius or 2.5) + 0.5
-        for _, e in ipairs(lastSnapEnds) do
-            local dx, dy, dz = e.x - tx, e.y - ty, e.z - tz
-            local d = math.sqrt(dx * dx + dy * dy + dz * dz)
-            if d < bestD then best, bestD = e, d end
-        end
+        local aimPoint = aimed and { x = tx, y = ty, z = tz } or nil
+        local best = D8Rails.PickSnapEnd(lastSnapEnds, aimPoint, me, hdg, (Config.SnapRadius or 2.5) + 0.5,
+            math.min((Config.BuildRange or 14.0) - 1.0, 13.0))
         if best then
-            tx, ty, tz, yaw = best.x, best.y, best.z, best.yaw or yaw
-            aimed = true
+            tx, ty, tz, yaw = D8Rails.AttachPose(best)
+            aimed, snapped = true, true
         end
     end
 
-    return vector3(tx, ty, tz), yaw, aimed
+    return vector3(tx, ty, tz), yaw, aimed, snapped
 end
 
 local function toggleBuildMode(forceOff)
@@ -259,12 +258,13 @@ local function confirmBuildPlacement()
     local now = GetGameTimer()
     if now - lastPlaceMs < 300 then return end
     lastPlaceMs = now
-    local pos, yaw = getBuildTargetPos(entry)
+    local pos, yaw, _, snapped = getBuildTargetPos(entry)
     if not pos then return end
     if entry.kind == 'barrier' then
         TriggerServerEvent('d8-rails:placeBarrier', pos.x, pos.y, pos.z, yaw, false)
     else
-        TriggerServerEvent('d8-rails:placeTrack', entry.prefab, pos.x, pos.y, pos.z, yaw, buildSnap)
+        -- attach only when the preview snapped onto a free end; otherwise the piece goes where the preview shows it
+        TriggerServerEvent('d8-rails:placeTrack', entry.prefab, pos.x, pos.y, pos.z, yaw, snapped == true)
     end
 end
 
@@ -650,7 +650,9 @@ CreateThread(function()
                 local now = GetGameTimer()
                 if buildSnap and entry.kind == 'track' and (now - lastSnapQuery) >= 350 then
                     lastSnapQuery = now
-                    TriggerServerEvent('d8-rails:querySnapEnds', pos.x, pos.y, pos.z)
+                    -- free ends around the player (the server returns those within reach)
+                    local me = GetEntityCoords(PlayerPedId()) or pos
+                    TriggerServerEvent('d8-rails:querySnapEnds', me.x, me.y, me.z)
                 end
                 if not ghostHandle or ghostModel ~= entry.model then
                     clearGhost()

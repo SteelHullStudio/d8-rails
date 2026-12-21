@@ -283,6 +283,61 @@ function D8Rails.BlockCentre(x, z)
     return math.floor(x) + 0.5, math.floor(z) + 0.5
 end
 
+-- Rail top: track connectors sit this far above the piece origin (pieces.json, Day8Core RailTop).
+D8Rails.RailTop = 0.2
+
+-- Where a new piece goes when it continues a free track end, exactly as Day8Core's AttachTrack puts it:
+-- its Conn_A (local 0, RailTop, 0, facing backwards) lands on the joint. `e` is a free end as the server sends it:
+-- { x, y = joint height - RailTop, z, yaw = GetFreeTrackEnds yaw }. That yaw points back INTO the existing piece,
+-- so the new piece heads the other way: yaw + 180.
+function D8Rails.AttachPose(e)
+    local yaw = ((e.yaw or 0) + 180) % 360
+    if yaw < 0 then yaw = yaw + 360 end
+    return e.x, e.y, e.z, yaw
+end
+
+-- Which free end the player means. With a ground point under the crosshair: the end nearest to it within
+-- snapRadius (height within 1.5 m). Without one (sky, or the crosshair on the track model itself): the end closest
+-- to the line of sight within 20 degrees and reach. Returns the end or nil.
+function D8Rails.PickSnapEnd(ends, aim, me, heading, snapRadius, reach)
+    if type(ends) ~= 'table' or #ends == 0 then return nil end
+    snapRadius = snapRadius or 2.5
+    reach = reach or 13.0
+    local best, bestScore = nil, nil
+    if aim then
+        for _, e in ipairs(ends) do
+            local dx, dz, dy = e.x - aim.x, e.z - aim.z, math.abs(e.y - aim.y)
+            local d = math.sqrt(dx * dx + dz * dz)
+            if d <= snapRadius and dy <= 1.5 and (not bestScore or d < bestScore) then best, bestScore = e, d end
+        end
+        if best then return best end
+    end
+    if not me then return nil end
+    local hx, hz = math.sin(math.rad(heading or 0)), math.cos(math.rad(heading or 0))
+    for _, e in ipairs(ends) do
+        local dx, dz = e.x - me.x, e.z - me.z
+        local d = math.sqrt(dx * dx + dz * dz)
+        if d <= reach and math.abs(e.y - me.y) <= 3.0 then
+            local angle = 0
+            if d > 0.75 then
+                local c = math.max(-1, math.min(1, (dx * hx + dz * hz) / d))
+                angle = math.deg(math.acos(c))
+            end
+            -- With a ground point beyond the end (looking past it along the line), a narrower cone still continues it.
+            local limit, ok = 20, true
+            if aim then
+                local ax, az = aim.x - me.x, aim.z - me.z
+                limit, ok = 10, d < math.sqrt(ax * ax + az * az)
+            end
+            if ok and angle <= limit then
+                local score = angle + d * 0.5
+                if not bestScore or score < bestScore then best, bestScore = e, score end
+            end
+        end
+    end
+    return best
+end
+
 -- Snaps a yaw angle to the nearest 45-degree step in [0, 360).
 function D8Rails.SnapYaw45(yawDeg)
     local snapped = math.floor(((yawDeg or 0) + 22.5) / 45.0) * 45

@@ -29,7 +29,8 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 
 Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 
-- A preview of the piece appears where you aim. It follows the normal block grid: it starts in the middle of the block under the crosshair, on top of it (grass is ignored), and runs down that row of blocks in 45° steps, so a straight run needs one row of flat ground. Near a free track end it snaps onto it.
+- A preview of the piece appears where you aim. It follows the normal block grid: it starts in the middle of the block under the crosshair, on top of it (grass is ignored), and runs down that row of blocks in 45° steps, so a straight run needs one row of flat ground.
+- To continue a line, aim at (or just past) its open end, or at the track itself: the preview snaps onto that end, lined up and turned the way the line runs, exactly where the piece will go. Curves, diagonals, ramps and both ends of a switch work the same way. Aiming at open ground away from any end places a free piece on the grid.
 - **Left-click** places it and uses up one item. **R** rotates it 45°. **Right-click** takes up the piece you aim at and gives the item back (`RefundOnRemove`).
 - Switching to another item hides the preview. Nothing happens while a container, the pause menu or any NUI page is open, or while you sit in a cab. With Day8Core 0.7.192 or newer, clicks in the backpack, map, crafting or radial menu are ignored too.
 - A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).

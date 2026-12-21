@@ -23,7 +23,8 @@ function RailsCheckLevelGround(prefab, pos, yaw)
     local px = pos.x or pos[1] or 0
     local py = pos.y or pos[2] or 0
     local pz = pos.z or pos[3] or 0
-    local by = math.floor(py)
+    -- 0.05 m tolerance: an end height of 39.99999 is the top of block 39, not block 38
+    local by = math.floor(py + 0.05)
 
     local checked = {}
     local samples = meta.footprint or { { 0, 0 } }
@@ -114,6 +115,25 @@ function RailsSetSwitchInternal(pieceId, branch)
     return true, target
 end
 
+-- The free end nearest to a point given at track base height (joint height - RailTop), within radius, or nil.
+local function nearestFreeEnd(pos, radius)
+    local probe = vector3(pos.x, pos.y + D8Rails.RailTop, pos.z)
+    local ends = GetFreeTrackEnds(probe, radius)
+    if type(ends) ~= 'table' then return nil, probe end
+    local best, bestD = nil, nil
+    for _, e in ipairs(ends) do
+        local d = RailsDist3(e.position, probe)
+        if not bestD or d < bestD then best, bestD = e, d end
+    end
+    return best, probe
+end
+
+-- Origin and heading of a piece attached at a free end (Day8Core GetFreeTrackEnds shape), as AttachTrack places it.
+local function attachedPose(e)
+    local x, y, z, yaw = D8Rails.AttachPose({ x = e.position.x, y = e.position.y - D8Rails.RailTop, z = e.position.z, yaw = e.yaw })
+    return vector3(x, y, z), yaw
+end
+
 function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     options = options or {}
     local meta = D8Rails.TrackByPrefab[prefab]
@@ -126,18 +146,12 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     -- If attaching to an existing free end, inspect the nearest free end first so ground validation
     -- checks the exact snapped coordinates.
     local useAttach = options.attach == true
+    local attachProbe = vpos
     if useAttach then
-        local ends = GetFreeTrackEnds(vpos, options.snapRadius or Config.SnapRadius or 2.5)
-        if type(ends) == 'table' and #ends > 0 then
-            local best, bestD = nil, nil
-            for _, e in ipairs(ends) do
-                local d = RailsDist3(e.position, vpos)
-                if not bestD or d < bestD then best, bestD = e, d end
-            end
-            if best then
-                checkPos = vector3(best.position.x, best.position.y - 0.2, best.position.z)
-                checkYaw = best.yaw or checkYaw
-            end
+        local best, probe = nearestFreeEnd(vpos, options.snapRadius or Config.SnapRadius or 2.5)
+        if best then
+            checkPos, checkYaw = attachedPose(best)
+            attachProbe = probe
         else
             useAttach = false
         end
@@ -150,7 +164,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
 
     local pieceId, err
     if useAttach then
-        pieceId, err = AttachTrack(prefab, vpos, { radius = options.snapRadius or Config.SnapRadius or 2.5 })
+        pieceId, err = AttachTrack(prefab, attachProbe, { radius = options.snapRadius or Config.SnapRadius or 2.5 })
     else
         -- options.grid: x/z are already on block centres (players); otherwise Day8Core rounds to whole numbers.
         pieceId, err = PlaceTrack(prefab, vpos, checkYaw, { snap = options.grid ~= true and options.snap ~= false })
@@ -278,9 +292,15 @@ RegisterNetEvent('d8-rails:placeTrack', {
     end
     local p = GetPlayer(source)
     if not p or not p.position then return end
-    -- The normal block grid: the middle of the block, standing on top of the block below.
-    local gx, gz = D8Rails.BlockCentre(x, z)
-    local targetPos = vector3(gx, math.floor(y + 0.05), gz)
+    -- Continuing a free end: the exact end the preview snapped to. Otherwise the normal block grid:
+    -- the middle of the block, standing on top of the block below.
+    local targetPos
+    if attach then
+        targetPos = vector3(x, y, z)
+    else
+        local gx, gz = D8Rails.BlockCentre(x, z)
+        targetPos = vector3(gx, math.floor(y + 0.05), gz)
+    end
     if RailsDist3(p.position, targetPos) > (Config.BuildRange or 14.0) then
         Notify(source, 'Too far away to place track: aim at ground within ' .. math.floor(Config.BuildRange or 14.0) .. ' m.', { type = 'error' })
         return
@@ -291,18 +311,13 @@ RegisterNetEvent('d8-rails:placeTrack', {
     local checkPos = targetPos
     local checkYaw = snappedYaw
     if attach then
-        local ends = GetFreeTrackEnds(targetPos, Config.SnapRadius or 2.5)
-        if type(ends) == 'table' and #ends > 0 then
-            local best, bestD = nil, nil
-            for _, e in ipairs(ends) do
-                local d = RailsDist3(e.position, targetPos)
-                if not bestD or d < bestD then best, bestD = e, d end
-            end
-            if best then
-                checkPos = vector3(best.position.x, best.position.y - 0.2, best.position.z)
-                checkYaw = best.yaw or checkYaw
-            end
+        -- the client sends the end itself; 1 m covers rounding, and keeps the two ends of a switch apart
+        local best = nearestFreeEnd(targetPos, 1.0)
+        if not best then
+            Notify(source, 'That track end is no longer free. Aim at the end of the track again.', { type = 'error' })
+            return
         end
+        checkPos, checkYaw = attachedPose(best)
     end
     local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
     if not okGround then
@@ -317,6 +332,7 @@ RegisterNetEvent('d8-rails:placeTrack', {
         end
         local pieceId, err = RailsPlaceTrackInternal(prefab, targetPos, snappedYaw, {
             attach = attach == true,
+            snapRadius = attach and 1.0 or nil,
             grid = true,
             checkGround = true,
             owner = GetPlayerSteamId(source),
@@ -453,14 +469,19 @@ RegisterNetEvent('d8-rails:querySnapEnds', {
     args = { 'number', 'number', 'number' },
 }, function(x, y, z)
     local source = source
-    local ends = GetFreeTrackEnds(vector3(x, y, z), (Config.SnapRadius or 2.5) + 1.5)
+    -- Free ends around the player within reach, nearest first (the client picks the one aimed at).
+    local centre = vector3(x, y, z)
+    local p = GetPlayer(source)
+    if p and p.position and RailsDist3(p.position, centre) > 4.0 then centre = p.position end
+    local ends = GetFreeTrackEnds(centre, math.min((Config.BuildRange or 14.0) + 2.0, 24.0))
     local out = {}
     if type(ends) == 'table' then
-        for i = 1, math.min(#ends, 8) do
+        table.sort(ends, function(a, b) return RailsDist3(a.position, centre) < RailsDist3(b.position, centre) end)
+        for i = 1, math.min(#ends, 16) do
             local e = ends[i]
             out[i] = {
                 x = e.position.x,
-                y = e.position.y - 0.2,
+                y = e.position.y - D8Rails.RailTop,
                 z = e.position.z,
                 yaw = e.yaw or 0,
             }
