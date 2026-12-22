@@ -15,16 +15,18 @@ function RailsCar(car)
     return rec
 end
 
--- Every car of a train that was just spawned gets the owner, persistence and data it was spawned with.
+-- Every car of a train that was just spawned gets the owner, persistence and data it was spawned with; a train from the
+-- save has them per car (options.carInfo).
 function RailsTagCars(trainId, options)
     local live = GetTrain(trainId)
     local smap = RailsState.carStorageMap[trainId] or {}
     for i, car in ipairs(live and live.cars or {}) do
         local rec = RailsCar(car)
         if rec then
-            rec.owner, rec.meta = options.owner, options.meta
+            local own = type(options.carInfo) == 'table' and type(options.carInfo[i]) == 'table' and options.carInfo[i] or options
+            rec.owner, rec.meta = own.owner, own.meta
             rec.persist = options.persist ~= false
-            rec.managed = options.managed == true or nil
+            rec.managed = own.managed == true or nil
             rec.storage = smap[i]
         end
     end
@@ -78,12 +80,14 @@ function RailsSavedParts(trainId, st)
         if RailsCarPersists(live.cars[i], st) then
             local last = i
             while live.cars[last + 1] and RailsCarPersists(live.cars[last + 1], st) do last = last + 1 end
-            local part = { consist = {}, storageIds = {}, front = edge(i, 1), rear = edge(last, -1) }
+            local part = { consist = {}, storageIds = {}, carInfo = {}, front = edge(i, 1), rear = edge(last, -1) }
             local own, smap = 0, RailsState.carStorageMap[trainId] or {}
             for k = i, last do
                 local c = live.cars[k]
                 part.consist[#part.consist + 1] = c.flipped and { type = c.type, flipped = true } or c.type
                 part.storageIds[#part.storageIds + 1] = smap[k] or false
+                local mine = RailsState.cars[c.id or 0] or {}
+                part.carInfo[#part.carInfo + 1] = { owner = mine.owner or st.owner, managed = mine.managed, meta = mine.meta }
                 if c.loco then own = own + 1 end
             end
             local whole = i == 1 and last == #live.cars
