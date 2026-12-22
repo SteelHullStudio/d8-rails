@@ -235,6 +235,7 @@ RegisterNetEvent('d8-rails:enterCab', {
         Notify(source, 'Another driver is already in the cab.')
         return
     end
+    if type(IsPlayerDowned) == 'function' and IsPlayerDowned(source) then return end
     if RailsDriveCheck then
         local okDrive, why = RailsDriveCheck(source, trainId)
         if not okDrive then
@@ -1025,6 +1026,36 @@ AddEventHandler('trainCollided', function(trainId, other, kmh)
             Notify(st.driver, ('Collision at %d km/h!'):format(math.floor(kmh or 0)))
         end
     end
+end)
+
+-- A free spot beside the car a driver sits in, or nil when blocks stand on both sides.
+local function besideCab(source)
+    local trainId = RailsState.driverToTrain[source]
+    local live = trainId and GetTrain(trainId)
+    if not live then return nil end
+    local pos, yaw = GetTrainCarPosition(trainId, driverCar(live, RailsState.trains[trainId]) or 1)
+    if not pos then return nil end
+    local y = pos.y - D8Rails.RailTop
+    for _, side in ipairs({ 2.4, -2.4 }) do
+        local x, z = D8Rails.RotateXZ(pos.x, pos.z, side, 0, yaw or 0)
+        local free = true
+        for up = 0, 1 do
+            local b = GetBlock(math.floor(x), math.floor(y + 0.05) + up, math.floor(z))
+            if not b or not D8Rails.IsNonSolidBlockName(b.name) then free = false end
+        end
+        if free then return { x = x, y = y, z = z } end
+    end
+    return nil
+end
+
+-- A driver who goes down or dies lets go: the train brakes, and a downed driver lies beside it, where a medic can
+-- reach them. (Without this the train ran on, and the cab seat pulled the player back in after a respawn.)
+AddEventHandler('playerDowned', function(player)
+    if player and player.source then unseatDriver(player.source, besideCab(player.source), 'went down') end
+end)
+
+AddEventHandler('playerDied', function(player)
+    if player and player.source then unseatDriver(player.source, nil, 'died') end
 end)
 
 AddEventHandler('playerDropped', function(player)
