@@ -48,6 +48,9 @@ RegisterNetEvent('d8-rails:lookInfo', {
     local source = source
     local p = GetPlayer(source)
     if not p or not p.position then return end
+    -- The train may just have been picked up: GetTrainCarPosition raises an error for one that is gone.
+    local live = GetTrain(trainId)
+    if not live or not live.cars or not live.cars[carIndex] then return end
     local cp = GetTrainCarPosition(trainId, carIndex)
     if not cp or RailsDist3(cp, p.position) > 12.0 then return end
     local info = RailsLookInfo(source, trainId, carIndex)
