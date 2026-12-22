@@ -48,6 +48,17 @@ Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed
 
 Then `F` at the cab enters the locomotive, `Space` releases the handbrake and `W`/`S` drive. Cars that bump into each other at walking pace (up to `Physics.AutoCoupleKmh`, 8 km/h) couple by themselves; `/railcouple` (or `K`) couples them by hand. Stand at a coupling and press `K` to take the train apart there; the part nobody drives gets the handbrake. Coupled locomotives share their fuel, and each takes an equal share along when they part. A train cannot run off the end of the line: it stops at the last bit of track ("End of the track").
 
+### In the cab
+
+`V` switches between the camera outside, which turns around the locomotive, and first person at the driver's place. In a bend the view turns along with the train and you can look around freely. The driver stands at the controls with both hands on the levers, for everyone near, so there is nothing in hand and no crosshair while driving. `Config.CabView` sets it:
+
+- `Eye` (`{ x = 0.24, y = 0.05, z = 0.26, pitch = 2 }`): the eyes in first person, in metres right, up and forward of the driver's place, and how many degrees down they look at the start.
+- `Camera` (`{ distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' }`): the camera outside. `false`: the game's own third person camera.
+- `Hands` (`false`): `true` lets the driver keep and use what they hold.
+- `DriverPose` (`true`): the driver's hands on the levers.
+
+A `config.lua` without this section uses these values, and so does one with a value that cannot be used (the player's log says which). A Day8Core from before these views (up to 0.7.216) keeps its own camera in the cab, and without the clip `day8:train.json#train_drive` the driver just stands there.
+
 ### Looking at a train
 
 Look at a locomotive or mine cart within about 5 m and the game's own interaction prompt says what you can do with it, with your keys: `[F] Enter cab`, `[E] Refuel (40%)` when the tank is not full (`out of fuel` when empty), `[E] Open storage` on a mine cart, `[K] Uncouple` when you stand at the coupling between two cars, `[K] Couple` when another car stands close enough, `[E] Put back on the track` at a derailed train, `[RMB] Pick up` when it may be picked up and your hand can (empty, or a rail car item). When you cannot drive it, it says why: `occupied`, or the reason the drive check gives.

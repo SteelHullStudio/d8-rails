@@ -147,6 +147,25 @@ Config = {
     -- =========================================================================
     DriveCheck = { resource = 'orp-railways', export = 'CanDriveTrain' },
 
+    -- =========================================================================
+    -- The driver's view in the cab (V switches between outside and first person). Without this section, or with a value
+    -- Day8 does not take, the values below are used. A Day8Core older than these views ignores Eye, Camera and Hands.
+    -- =========================================================================
+    CabView = {
+        -- First person: where the eyes are, in metres right (x), up (y) and forward (z) of the driver's place, and how
+        -- many degrees down they look at the start. These look out over the engine, past the window frame.
+        Eye = { x = 0.24, y = 0.05, z = 0.26, pitch = 2 },
+        -- From outside: a camera that turns around the locomotive. distance and height (above the middle) in metres,
+        -- pitch in degrees down, child = the point of the model it turns around. false: the game's own third person.
+        Camera = { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' },
+        -- false: the driver's hands are on the controls, so nothing in hand, no crosshair and no attacks. true: they
+        -- keep what they hold.
+        Hands = false,
+        -- The driver stands at the controls with both hands on the levers, for everyone who looks (Day8Core with the
+        -- clip day8:train.json#train_drive; without it the driver just stands there).
+        DriverPose = true,
+    },
+
     -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
     Effects = { Sounds = true, Volume = 1, Smoke = true },
 
