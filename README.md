@@ -1,5 +1,9 @@
 # d8-rails
 
+Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.nl/): track and switches you build yourself, crossing barriers, a diesel locomotive to drive and mine carts that carry cargo.
+
+**More about it:** https://day8.steelhullstudio.nl/resources/r/6-d8-rails-railways
+
 Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.152+)**.
 
 Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, a drivable diesel shunting locomotive, a side-tipping mine cart with persistent cargo storage, and repairable locomotive wrecks.
