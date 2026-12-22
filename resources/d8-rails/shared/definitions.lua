@@ -539,6 +539,9 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
     local parts, use = {}, nil
     keys = keys or {}
     local function add(s) parts[#parts + 1] = s end
+    if info.derailed then
+        return 'Derailed  ·  [{key}] Put back on the track', 'rerail'
+    end
     if info.loco then
         local label = D8Rails.Cars.shunter.label
         if info.occupied then
@@ -563,6 +566,7 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
         add('[{key}] Open storage')
         use = 'storage'
     end
+    if info.canUncouple then add('[' .. (keys.couple or 'K') .. '] Uncouple') end
     if info.canCouple then add('[' .. (keys.couple or 'K') .. '] Couple') end
     if info.canPickup and canPickupHere then add('[' .. (keys.pickup or 'RMB') .. '] Pick up') end
     return table.concat(parts, '  ·  '), use

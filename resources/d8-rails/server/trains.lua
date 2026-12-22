@@ -79,6 +79,22 @@ end
 
 -- Spawns a train, or finds the same train already standing there and returns that one: trainId, nil, true.
 -- options.reuse = false always spawns a new one.
+-- How many locomotives a consist ({ 'shunter' } or { { type = 'shunter' } }) or the cars of GetTrain hold.
+local function locoCount(cars)
+    local n = 0
+    for _, c in ipairs(type(cars) == 'table' and cars or {}) do
+        local ty = type(c) == 'table' and c.type or c
+        local def = RailsState.registeredCars[ty] or D8Rails.Cars[ty]
+        if def and def.loco then n = n + 1 end
+    end
+    return n
+end
+
+-- The tanks of a train together: one of Config.Locomotive.MaxFuel in each locomotive.
+local function tankSize(cars)
+    return math.max(1, locoCount(cars)) * ((Config.Locomotive and Config.Locomotive.MaxFuel) or 1000)
+end
+
 function RailsSpawnTrainInternal(consist, trackPos, options)
     options = options or {}
     if type(consist) ~= 'table' or #consist == 0 then
@@ -96,7 +112,8 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     end
 
     local locoCfg = Config.Locomotive or {}
-    local maxFuel = tonumber(options.maxFuel) or locoCfg.MaxFuel or 1000
+    -- never more than its locomotives hold: a depot may have stored it while it was coupled to another one
+    local maxFuel = math.min(tonumber(options.maxFuel) or math.huge, tankSize(consist))
     local startFuel = tonumber(options.fuel)
     if startFuel == nil then
         startFuel = hasLocoInConsist(consist) and (locoCfg.StartFuel or 250) or 0
@@ -487,9 +504,57 @@ function RailsCoupleCandidate(trainA)
     return trainB
 end
 
+-- The coupling between two cars nearest to a point, within range: train id, the car before it, or nil.
+function RailsCouplingAt(pos, range)
+    local bestT, bestI, bestD = nil, nil, range or 2.0
+    for _, tid in ipairs(GetTrains() or {}) do
+        local t = GetTrain(tid)
+        for i = 1, #(t and t.cars or {}) - 1 do
+            local a, b = GetTrainCarPosition(tid, i), GetTrainCarPosition(tid, i + 1)
+            local function length(c) return (RailsState.registeredCars[c.type] or D8Rails.Cars[c.type] or {}).length or 1 end
+            local la, lb = length(t.cars[i]), length(t.cars[i + 1])
+            if a and b then
+                local k = la / (la + lb)
+                local dx, dz = a.x + (b.x - a.x) * k - pos.x, a.z + (b.z - a.z) * k - pos.z
+                local d = math.sqrt(dx * dx + dz * dz)
+                if d < bestD and math.abs(a.y + (b.y - a.y) * k - pos.y) <= 2.5 then bestT, bestI, bestD = tid, i, d end
+            end
+        end
+    end
+    return bestT, bestI
+end
+
+-- Splits a train behind car splitAt. Parts nobody drives get the handbrake, so they do not roll away.
+local function split(source, trainId, splitAt)
+    local newId, err = UncoupleCars(trainId, splitAt)
+    if not newId then
+        Notify(source, 'Uncouple failed: ' .. tostring(err), { type = 'error' })
+        return false
+    end
+    for _, tid in ipairs({ trainId, newId }) do
+        local st = RailsState.trains[tid]
+        if not (st and st.driver) then SetTrainControl(tid, { throttle = 0, brake = 1, handbrake = true, cruiseKmh = false }) end
+    end
+    return newId
+end
+
+-- On foot at a coupling: K takes it apart.
+local function uncoupleHere(source, trainId, splitAt)
+    local live = GetTrain(trainId)
+    if live and math.abs(tonumber(live.speed) or 0) > 0.3 then
+        Notify(source, 'Stop the train before you uncouple it.', { type = 'error' })
+        return
+    end
+    if split(source, trainId, splitAt) then Notify(source, 'Uncoupled.', { type = 'success', seconds = 2 }) end
+end
+
 local function doCouple(source)
     local p = GetPlayer(source)
     if not p or not p.position then return end
+    if not RailsState.driverToTrain[source] then
+        local at, behind = RailsCouplingAt(p.position)
+        if at then return uncoupleHere(source, at, behind) end
+    end
 
     local trainA = RailsState.driverToTrain[source]
     local allTrains = GetTrains() or {}
@@ -551,11 +616,8 @@ local function doUncouple(source, afterCar)
     end
     local splitAt = tonumber(afterCar) or (#live.cars - 1)
     splitAt = math.max(1, math.min(#live.cars - 1, math.floor(splitAt)))
-    local newId, err = UncoupleCars(trainId, splitAt)
-    if not newId then
-        Notify(source, 'Uncouple failed: ' .. tostring(err))
-        return
-    end
+    local newId = split(source, trainId, splitAt)
+    if not newId then return end
     Notify(source, ('Uncoupled car(s) behind position %d (new train #%d).'):format(splitAt, newId))
 end
 
@@ -603,7 +665,10 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
         end
     end
     if stA and stB then
-        stA.fuel = math.min(stA.maxFuel or 1000, (stA.fuel or 0) + (stB.fuel or 0))
+        -- the tanks count together from now on: nothing is lost
+        local whole = GetTrain(trainId)
+        stA.maxFuel = math.max(stA.maxFuel or 0, stB.maxFuel or 0, tankSize(whole and whole.cars))
+        stA.fuel = math.min(stA.maxFuel, (stA.fuel or 0) + (stB.fuel or 0))
     end
     -- Re-sync storage mappings for the combined consist.
     local mapA = RailsState.carStorageMap[trainId] or {}
@@ -648,11 +713,18 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
     local liveB = GetTrain(newTrainId)
     local countA = (liveA and liveA.cars and #liveA.cars) or 1
 
-    local locoCfg = Config.Locomotive or {}
+    -- every locomotive takes an equal share of the fuel along; carts take none
+    local locosA, locosB = locoCount(liveA and liveA.cars), locoCount(liveB and liveB.cars)
+    local fuelB = 0
+    if stA and locosA + locosB > 0 then
+        fuelB = (stA.fuel or 0) * locosB / (locosA + locosB)
+        stA.fuel = (stA.fuel or 0) - fuelB
+        if locosB > 0 then stA.maxFuel = math.max(stA.fuel, tankSize(liveA and liveA.cars)) end
+    end
     RailsState.trains[newTrainId] = {
         id = newTrainId,
-        fuel = (findLocoIndex(liveB) and (locoCfg.StartFuel or 250)) or 0,
-        maxFuel = locoCfg.MaxFuel or 1000,
+        fuel = fuelB,
+        maxFuel = math.max(fuelB, tankSize(liveB and liveB.cars)),
         lights = false,
         driver = nil,
         persist = stA and stA.persist ~= false or true,
@@ -864,7 +936,7 @@ function RailsCanPickUp(tid, idx)
     if not D8Rails.ItemByCar[carType] then return false, 'That rail car cannot be picked up.' end
     if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
-    if #live.cars > 1 then return false, 'Uncouple it first (/railuncouple).' end
+    if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end
     if carType == 'minecart' and RailsGetCartStorageItems then
         local items = RailsGetCartStorageItems(tid, idx)
         if type(items) == 'table' and next(items) ~= nil then return false, 'Empty the mine cart first.' end
@@ -936,9 +1008,9 @@ AddEventHandler('trainCollided', function(trainId, other, kmh)
     end
 end)
 
--- Rerail a derailed locomotive.
-RegisterCommand('rerail', function(source)
-    local trainId = RailsState.driverToTrain[source]
+-- Puts a derailed train back on the rails: the one asked for (the look prompt), the player's own, or the nearest.
+local function doRerail(source, wanted)
+    local trainId = wanted or RailsState.driverToTrain[source]
     if not trainId then
         local p = GetPlayer(source)
         if p and p.position then
@@ -956,10 +1028,29 @@ RegisterCommand('rerail', function(source)
         Notify(source, 'No derailed train nearby.')
         return
     end
-    if RerailTrain(trainId) then
-        Notify(source, 'Train #' .. trainId .. ' rerailed.')
+    local live = GetTrain(trainId)
+    if not live or not live.derailed then
+        Notify(source, 'This train is on the track.')
+        return
     end
-end, false)
+    if RerailTrain(trainId) then
+        Notify(source, 'Back on the track.', { type = 'success', seconds = 3 })
+    end
+end
+
+RegisterCommand('rerail', function(source) doRerail(source) end, false)
+
+RegisterNetEvent('d8-rails:rerail', { rate = 2, burst = 4, maxBytes = 64, args = { 'integer' } }, function(trainId)
+    local source = source
+    local p = GetPlayer(source)
+    local live = GetTrain(trainId)
+    if not p or not p.position or not live or not live.cars then return end
+    for i = 1, #live.cars do
+        local cp = GetTrainCarPosition(trainId, i)
+        if cp and RailsDist3(cp, p.position) <= 12.0 then return doRerail(source, trainId) end
+    end
+    Notify(source, 'Stand next to the derailed train.', { type = 'error' })
+end)
 
 -- Admin command to spawn a train on the nearest track.
 RegisterCommand('railspawn', function(source, args)
@@ -1012,7 +1103,7 @@ end)
 AddEventHandler('trainDerailed', function(trainId, kmh)
     local st = RailsState.trains[trainId]
     if st and st.driver then
-        Notify(st.driver, ('Derailed at %d km/h! Use /rerail to put the train back on the rails.'):format(math.floor(kmh or 0)))
+        Notify(st.driver, ('Derailed at %d km/h! Get out and press the use key at the train (or /rerail) to put it back on the track.'):format(math.floor(kmh or 0)))
     end
 end)
 

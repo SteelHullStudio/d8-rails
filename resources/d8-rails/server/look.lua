@@ -35,7 +35,11 @@ function RailsLookInfo(source, trainId, carIndex)
     end
     info.storage = car.type == 'minecart'
     info.canPickup = RailsCanPickUp(trainId, carIndex) == true
-    info.canCouple = RailsCoupleCandidate(trainId) ~= nil
+    info.derailed = live.derailed == true or nil
+    local p = GetPlayer(source)
+    -- at a coupling K takes it apart; next to a gap it joins the cars
+    info.canUncouple = (p and p.position and RailsCouplingAt(p.position) ~= nil) or nil
+    info.canCouple = not info.canUncouple and RailsCoupleCandidate(trainId) ~= nil
     return info
 end
 
