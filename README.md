@@ -27,6 +27,16 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
 
+- `Ownership` (`{ Drive = 'owner', PickUp = 'owner' }`): who may drive a player's locomotive and take up their locomotives and carts. See *Whose train is it*. `'everyone'` turns a check off.
+
+## Whose train is it
+
+A locomotive or cart belongs to the player who put it on the track. Only the owner, the friends they share with and staff (admins, and the ace `d8-rails.staff`) can drive it or pick it up; the prompt at the cab door and at the cart says whose it is.
+
+- `/railshare <player>`: that friend may use all your trains and carts, also when you are away. `/railshare` alone lists them, `/railunshare <player>` ends it.
+- `/railfree`: the train next to you belongs to nobody from now on (staff: anybody's train). `/railspawn free [cars]` spawns one that is everybody's.
+- `Config.OwnerCheck = { resource, export }` lets a framework let more people in: `exports[resource][export](source, car, 'drive' or 'pickup')` returns `true` or `nil`, and the owner's name to show. The default points at `orp-railways`: railway staff on duty, and whoever the owner lent a depot train to with `/raillend <player>` (`/railunlend` takes it back).
+
 ## Building track
 
 Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
@@ -79,6 +89,8 @@ After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a v
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
 
+Cargo in a mine cart survives a restart or a crash and is never doubled by one. The game saves what players carry only every 30 seconds, so what was loaded in the last half minute before a crash is not in the cart afterwards, and unloading takes two seconds: the cargo leaves the save before the player gets it.
+
 ## What you hear and see
 
 Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
@@ -113,6 +125,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 - **Track pieces, switches, crossing barrier, buffer stop, station post, switch box, mine cart, and repair kits** are crafted at the **Workbench** in progression order (forged iron + wood -> mechanical/electrical parts -> forged steel).
 - **Locomotive wrecks** (`Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed`) can be placed via `Config.Wrecks` or `/railwreck`. Hold Use (`E`) at a wreck while carrying both a **Locomotive Engine Repair Kit** (`d8railKitEngine`) and a **Locomotive Running-Gear Repair Kit** (`d8railKitRunningGear`) to restore it into a drivable diesel shunter.
+- **Fuel**: `Locomotive.TankMinutes` (`90`) is how many minutes a full tank lasts at normal speed; the starting fuel of a new locomotive (a quarter tank) is about 22 minutes. The panel in the cab shows the time left at your pace. A `config.lua` from before this setting gets it by itself.
 - **Refueling**: Use `/railrefuel` in the cab or beside a locomotive with `ammoGasCan` in your inventory.
 - **Mine cart storage**: Walk up to a mine cart and press Use (`E`) or run `/railstorage` to deposit/withdraw items. Stored cargo weight is applied to the train physics via `SetTrainCargo`.
 
@@ -132,6 +145,7 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
 | `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
 | `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). When the same piece already lies there (or, with `attach`, is already joined to that end), returns that one: `pieceId, nil, true`. `options.persist = false` keeps the piece out of the save (track laid for a while, gone after a restart). |
+| `GetStorageByKey(key)` | What is in the storage a cart got with `options.storageKeys` of `SpawnManagedTrain` (`{ false, 'my-resource:7:2' }`: a fixed name per car, `false` for a car without one). The cargo waits under that name while the train is away, also over a restart: spawn the train again with the same names and it is in the carts. Items with `save = false` (`SetCartStorage`) are not kept over a restart and players cannot unload them. |
 | `CloseTrackGap(pos, options)` | Closes the gap at the open track end nearest to `pos` (within 1 m) with pieces made to measure, as a player does with a straight piece. `options`: `persist` (`false`: not saved), `owner`, `checkGround` (`false`: do not look for blocks in the way). Returns the piece ids, or `nil, reason`. |
 | `CompleteTrack(from, to, options)` | Lays the whole way from the open end nearest to `from` to the one nearest to `to` (within 1.5 m; `nil`: the best open end within reach): curves, straights, ramps. No player, no items. `options`: as above, plus `maxLength` (metres, `AutoComplete.MaxLength`) and `takeUp` (`true`: may take up overlapping pieces at `from`). Returns the piece ids and `{ length }`, or `nil, reason`; nothing stays when it fails. Take the pieces of both exports up again with `RemoveManagedTrack(id)` for each id. |
 | `GetTrainCars(trainId)` | The cars front to rear: `{ id, index, type, loco, owner, persist, managed, meta }`. The `id` stays with the car when trains join and split; `meta` is what it was spawned with. |

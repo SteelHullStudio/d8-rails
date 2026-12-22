@@ -79,9 +79,12 @@ Config = {
         MaxFuel = 1000,
         -- Starting fuel for newly spawned or repaired locomotives.
         StartFuel = 250,
-        -- Fuel consumed per second while idling with a driver in the cab.
+        -- How many minutes a full tank (MaxFuel) lasts at normal speed: rolling along at top speed, or on cruise
+        -- control. 90 gives the StartFuel of a new locomotive about 22 minutes. Pulling away at full throttle burns
+        -- 1.6 times as much, idling a tenth. 0: use the two values below instead.
+        TankMinutes = 90,
+        -- Only with TankMinutes = 0: units per second while idling, and on top of that at full throttle.
         FuelIdlePerSec = 0.05,
-        -- Additional fuel consumed per second at full throttle (scaled by throttle 0..1).
         FuelThrottlePerSec = 0.85,
         -- Vanilla item used to refuel the locomotive.
         FuelItem = 'ammoGasCan',
@@ -146,6 +149,14 @@ Config = {
     -- reason shown in the look prompt and when entering the cab. Not running or no such export: everyone may drive.
     -- =========================================================================
     DriveCheck = { resource = 'orp-railways', export = 'CanDriveTrain' },
+
+    -- Whose it is: who may drive a player's locomotive and take up their locomotives and carts.
+    -- 'owner': the owner, the friends they named with /railshare, and staff (admins and the ace d8-rails.staff).
+    -- 'everyone': anybody. Trains without an owner (/railspawn free, /railfree) are always everybody's.
+    Ownership = { Drive = 'owner', PickUp = 'owner' },
+    -- An export of a framework resource that can let more people in: (source, car, 'drive' | 'pickup') -> true or nil,
+    -- and the owner's name to show. car = { id, type, owner, managed, meta }.
+    OwnerCheck = { resource = 'orp-railways', export = 'CanUseRailCar' },
 
     -- =========================================================================
     -- The driver's view in the cab (V switches between outside and first person). Without this section, or with a value
