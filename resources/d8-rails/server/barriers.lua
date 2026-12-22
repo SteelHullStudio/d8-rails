@@ -52,6 +52,13 @@ function RailsFindExistingBarrier(pos, tol)
     return bestId
 end
 
+-- While the start puts all barriers back: the objects that were there before it, instead of all of them every time.
+local loose = nil
+function RailsLooseBarriers(on)
+    local getObjects = rawget(_G, 'GetObjects')
+    loose = on and getObjects and getObjects(GetCurrentResourceName()) or nil
+end
+
 -- Find unclaimed barrier objects already in the world near pos.
 -- When deleteAll is true, deletes all matching unclaimed objects; otherwise reuses the closest one
 -- and deletes any extra duplicates within tolerance.
@@ -61,7 +68,7 @@ local function claimOrCleanWorldBarrierObject(pos, yaw, tol, deleteAll)
     if not getObjects or not getObject then return nil, 0 end
 
     -- only this resource's objects: never touch props another resource placed
-    local handles = getObjects(GetCurrentResourceName())
+    local handles = loose or getObjects(GetCurrentResourceName())
     if type(handles) ~= 'table' or #handles == 0 then return nil, 0 end
 
     local limit = tol or getDedupTolerance()
@@ -70,7 +77,7 @@ local function claimOrCleanWorldBarrierObject(pos, yaw, tol, deleteAll)
 
     for _, h in ipairs(handles) do
         if not claimed[h] then
-            local obj = getObject(h)
+            local obj = getObject(h) -- nil: taken away in the meantime
             if obj and isBarrierModel(obj.model) and obj.position then
                 local d = RailsDist3(obj.position, pos)
                 if d <= limit then
@@ -146,7 +153,7 @@ local function applyBarrierVisuals(barrier, state)
         local prompt = (state == 'closed' or state == 'closing')
             and 'Press {key} to raise crossing barrier'
             or 'Press {key} to lower crossing barrier'
-        SetInteractionText('d8rails:bar:' .. tostring(barrier.id), prompt)
+        RailsSetPointText('d8rails:bar:' .. tostring(barrier.id), prompt)
     end
 end
 
@@ -224,7 +231,7 @@ function RailsSpawnBarrier(pos, yaw, options)
     RailsState.barrierByMarker[markerId] = id
 
     local initialState = closed and 'closed' or 'open'
-    AddInteraction('d8rails:bar:' .. tostring(id), {
+    RailsAddPoint('d8rails:bar:' .. tostring(id), {
         pos = { x = p.x, y = p.y + 1.0, z = p.z },
         radius = 3.0,
         text = closed and 'Press {key} to raise crossing barrier' or 'Press {key} to lower crossing barrier',
@@ -232,9 +239,7 @@ function RailsSpawnBarrier(pos, yaw, options)
     })
     applyBarrierVisuals(barrier, initialState)
 
-    if not options.skipSave then
-        RailsMarkDirty('barriers')
-    end
+    if not options.skipSave then RailsSaveAdd('barriers', barrier) end
     return id
 end
 
@@ -248,9 +253,9 @@ function RailsRemoveBarrier(barrierId)
     if b.objectHandle and DoesObjectExist(b.objectHandle) then
         DeleteObject(b.objectHandle)
     end
-    RemoveInteraction('d8rails:bar:' .. tostring(barrierId))
+    RailsRemovePoint('d8rails:bar:' .. tostring(barrierId))
     RailsState.barriers[barrierId] = nil
-    RailsMarkDirty('barriers')
+    RailsSaveDrop('barriers', b)
     return true
 end
 
@@ -265,7 +270,7 @@ function RailsToggleBarrier(barrierId, closed)
     local ok = SetRailBarrier(b.markerId, wantClosed)
     if ok then
         b.closed = wantClosed
-        RailsMarkDirty('barriers')
+        RailsSaveTouch('barriers', b)
     end
     return ok
 end
@@ -278,7 +283,8 @@ AddEventHandler('railBarrierChanged', function(markerId, state)
     if not b then return end
     b.closed = (state == 'closed' or state == 'closing')
     applyBarrierVisuals(b, state)
-    RailsMarkDirty('barriers')
+    -- a road crossing follows the trains by itself: nothing to remember
+    if b.kind ~= 'road' then RailsSaveTouch('barriers', b) end
 end)
 
 -- On-foot interaction at the barrier post.

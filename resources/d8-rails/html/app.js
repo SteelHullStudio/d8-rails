@@ -146,6 +146,12 @@
         return row;
     }
 
+    // 'gunPistol · Q3'; of several qualities the first is the one that goes into the cart next
+    function withQuality(it) {
+        const list = Array.isArray(it.qualities) && it.qualities.length ? it.qualities : (it.quality > 0 ? [it.quality] : []);
+        return list.length ? `${it.name} · ${list.map((q) => `Q${q}`).join(', ')}` : it.name;
+    }
+
     function renderStorage(visible, data) {
         if (!visible || !data) {
             storageOverlay.classList.add('hidden');
@@ -162,7 +168,7 @@
         } else {
             cartItems.forEach((it, idx) => {
                 const slot = idx + 1;
-                cartList.appendChild(makeItemRow(it.name, it.count, [
+                cartList.appendChild(makeItemRow(withQuality(it), it.count, [
                     { label: '-1', onClick: () => postNui('withdraw', { slot, count: 1 }) },
                     { label: '-5', onClick: () => postNui('withdraw', { slot, count: Math.min(5, it.count) }) },
                     { label: 'All', onClick: () => postNui('withdraw', { slot, count: it.count }) },
@@ -175,7 +181,7 @@
             playerList.innerHTML = '<div class="empty-note">No items in inventory.</div>';
         } else {
             playerItems.forEach((it) => {
-                playerList.appendChild(makeItemRow(it.name, it.count, [
+                playerList.appendChild(makeItemRow(withQuality(it), it.count, [
                     { label: '+1', onClick: () => postNui('deposit', { item: it.name, count: 1 }) },
                     { label: '+5', onClick: () => postNui('deposit', { item: it.name, count: Math.min(5, it.count) }) },
                     { label: 'All', onClick: () => postNui('deposit', { item: it.name, count: it.count }) },

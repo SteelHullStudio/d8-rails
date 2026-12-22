@@ -16,7 +16,8 @@ local function tail(e, count)
     local out, at, used = {}, e, {}
     for _ = 1, count do
         local hit = nil
-        for id, rec in pairs(RailsState.tracks) do
+        for _, rec in ipairs(RailsTracksNear(at.x, at.z, 10 + D8Rails.Reuse.MaxPieceReach)) do
+            local id = rec.id
             if rec.pos and RailsDist3(rec.pos, at) <= 10 and not used[id] then
                 local live = GetTrackPiece(id)
                 local cs = live and live.connectors or {}
@@ -246,19 +247,18 @@ function RailsLayComplete(o, owner, options)
     options = options or {}
     local ids, taken = {}, {}
     local function undo(why)
-        for i = #ids, 1, -1 do RemoveTrack(ids[i]) RailsState.tracks[ids[i]] = nil end
+        for i = #ids, 1, -1 do RemoveTrack(ids[i]) RailsDropTrack(ids[i]) end
         for i = #taken, 1, -1 do -- put back what was taken up, exactly where it lay
             local rec = taken[i]
             local id = PlaceTrack(rec.prefab, vector3(rec.pos.x, rec.pos.y, rec.pos.z), rec.yaw, { snap = false })
-            if id then rec.id = id RailsState.tracks[id] = rec end
+            if id then rec.id = id RailsAddTrack(rec) end
         end
-        RailsMarkDirty('tracks')
         return nil, why
     end
     for _, t in ipairs(o.take) do
         local rec = RailsState.tracks[t.id]
         if not rec or not RemoveTrack(t.id) then return undo('a train stands on a piece that has to be taken up') end
-        RailsState.tracks[t.id] = nil
+        RailsDropTrack(t.id)
         taken[#taken + 1] = rec
     end
     local ends = {}
@@ -271,9 +271,8 @@ function RailsLayComplete(o, owner, options)
             ids[#ids + 1] = id
             local live = GetTrackPiece(id)
             local fit = pc.prefab ~= pc.pay and not options.script
-            RailsState.tracks[id] = { id = id, prefab = pc.prefab, pos = RailsVecTable(live.position), yaw = live.yaw, branch = 1, owner = owner,
-                gap = fit and ('auto-%d-%.2f-%.2f'):format(id, live.position.x, live.position.z) or nil, gapPrefab = fit and pc.pay or nil }
-            if options.persist == false then RailsState.tracks[id].persist = false end
+            RailsAddTrack({ id = id, prefab = pc.prefab, pos = RailsVecTable(live.position), yaw = live.yaw, branch = 1, owner = owner,
+                gap = fit and ('auto-%d-%.2f-%.2f'):format(id, live.position.x, live.position.z) or nil, gapPrefab = fit and pc.pay or nil }, options.persist)
             for _, c in ipairs(live.connectors) do
                 if c.name ~= pc.connector then at = { x = c.position.x, y = c.position.y, z = c.position.z, yaw = (c.yaw + 180) % 360 } end
             end
@@ -285,7 +284,6 @@ function RailsLayComplete(o, owner, options)
     local closing, err = RailsCloseGap(plan, ends[1], ends[2], not options.script and o.last or nil, owner, options)
     if not closing then return undo(err) end
     for _, id in ipairs(closing) do ids[#ids + 1] = id end
-    RailsMarkDirty('tracks')
     return ids, taken
 end
 

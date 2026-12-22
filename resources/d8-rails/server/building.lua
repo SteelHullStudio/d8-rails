@@ -78,7 +78,7 @@ function RailsRegisterTrackInteraction(pieceId)
     local pos = (live and live.position) or rec.pos
     local branch = GetSwitch(pieceId) or rec.branch or 1
     local label = switchBranchLabel(rec.prefab, branch)
-    AddInteraction('d8rails:sw:' .. tostring(pieceId), {
+    RailsAddPoint('d8rails:sw:' .. tostring(pieceId), {
         pos = { x = pos.x, y = pos.y + 0.5, z = pos.z },
         radius = 3.0,
         text = ('Press {key} to throw switch (%s)'):format(label),
@@ -109,10 +109,10 @@ function RailsSetSwitchInternal(pieceId, branch)
 
     if rec then
         rec.branch = target
-        SetInteractionText('d8rails:sw:' .. tostring(pieceId),
+        RailsSetPointText('d8rails:sw:' .. tostring(pieceId),
             ('Press {key} to throw switch (%s)'):format(switchBranchLabel(rec.prefab, target)))
     end
-    RailsMarkDirty('tracks')
+    if rec then RailsSaveTouch('tracks', rec) end
     return true, target
 end
 
@@ -156,10 +156,12 @@ end
 -- round): its id, or nil.
 function RailsFindTrackPiece(prefab, pos, yaw)
     local want = { prefab = prefab, pos = pos, yaw = yaw }
-    local reach = D8Rails.Reuse.MaxPieceReach + 1.0
-    for id, rec in pairs(RailsState.tracks) do
-        if rec.prefab == prefab and rec.pos and RailsDist3(rec.pos, pos) <= reach and D8Rails.Reuse.SameTrack(rec, want) then
-            return id
+    local tol = D8Rails.Reuse.TrackTolerance
+    local _, mid = D8Rails.Reuse.TrackEnds(prefab, pos, yaw) -- ends on the same spots: the same middle
+    if not mid then return nil end
+    for _, rec in ipairs(RailsTracksNear(mid.x, mid.z, tol)) do
+        if rec.prefab == prefab and RailsDist3(rec.mid, mid) <= tol and D8Rails.Reuse.SameTrack(rec, want) then
+            return rec.id
         end
     end
     return nil
@@ -180,7 +182,8 @@ local function joinedPieceAt(prefab, pos, connector, yaw)
     local want = connector or (conns and conns[1] and conns[1].name) or 'Conn_A'
     local reach = D8Rails.Reuse.MaxPieceReach + 1.0
     local found = {}
-    for id, rec in pairs(RailsState.tracks) do
+    for _, rec in ipairs(RailsTracksNear(pos.x, pos.z, reach + D8Rails.Reuse.MaxPieceReach)) do
+        local id = rec.id
         if rec.prefab == prefab and rec.pos and RailsDist3(rec.pos, pos) <= reach then
             local live = GetTrackPiece(id)
             for _, c in ipairs(live and live.connectors or {}) do
@@ -262,17 +265,15 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     end
 
     local live = GetTrackPiece(pieceId)
-    RailsState.tracks[pieceId] = {
+    RailsAddTrack({
         id = pieceId,
         prefab = prefab,
         pos = RailsVecTable(live and live.position or vpos),
         yaw = (live and live.yaw) or checkYaw,
         branch = 1,
         owner = options.owner,
-    }
-    if options.persist == false then RailsState.tracks[pieceId].persist = false end
+    }, options.persist)
     RailsRegisterTrackInteraction(pieceId)
-    RailsMarkDirty('tracks')
     return pieceId
 end
 
@@ -335,13 +336,11 @@ local function closeGapOnce(plan, a, b, heldPrefab, owner, options)
     local key = ('%d-%d'):format(ids[1], math.floor(plan.length * 1000) + math.floor(a.x * 10) + math.floor(a.z * 10) * 7)
     for i, id in ipairs(ids) do
         local live = GetTrackPiece(id)
-        RailsState.tracks[id] = {
+        RailsAddTrack({
             id = id, prefab = live.name or plan.poses[i].prefab, pos = RailsVecTable(live.position), yaw = live.yaw, branch = 1,
             owner = owner, gap = heldPrefab and key or nil, gapPrefab = heldPrefab,
-        }
-        if options and options.persist == false then RailsState.tracks[id].persist = false end
+        }, options and options.persist)
     end
-    RailsMarkDirty('tracks')
     return ids
 end
 
@@ -378,7 +377,7 @@ local function removeGap(rec)
     for id, other in pairs(RailsState.tracks) do
         if other.gap == rec.gap then
             if not RemoveTrack(id) then return nil end -- a train stands on it: it stays, and gives the item back later
-            RailsState.tracks[id] = nil
+            RailsDropTrack(id)
         end
     end
     return rec.gapPrefab
@@ -390,11 +389,10 @@ function RailsRemoveTrackInternal(pieceId)
     if not ok then
         return false, err or 'cannot remove track piece'
     end
-    RemoveInteraction('d8rails:sw:' .. tostring(pieceId))
+    RailsRemovePoint('d8rails:sw:' .. tostring(pieceId))
     local prefab = rec and rec.prefab or nil
-    RailsState.tracks[pieceId] = nil
+    RailsDropTrack(pieceId)
     if rec and rec.gap then prefab = removeGap(rec) end
-    RailsMarkDirty('tracks')
     return true, prefab
 end
 
@@ -422,12 +420,9 @@ AddEventHandler('blockActivated', function(player, block)
     if block.name == 'd8railSwitchControlBox' then
         local bpos = vector3(block.x, block.y, block.z)
         local bestId, bestD = nil, 20.0
-        for id, rec in pairs(RailsState.tracks) do
-            local meta = D8Rails.TrackByPrefab[rec.prefab]
-            if meta and (meta.branches or 1) >= 2 then
-                local d = RailsDist3(rec.pos, bpos)
-                if d < bestD then bestId, bestD = id, d end
-            end
+        for id, rec in pairs(RailsState.switches) do
+            local d = RailsDist3(rec.pos, bpos)
+            if d < bestD then bestId, bestD = id, d end
         end
         if not bestId then
             Notify(source, 'No railway switch within 20 m.')
@@ -688,12 +683,9 @@ RegisterNetEvent('d8-rails:toggleSwitch', {
             end
         end
         local bestD = maxRange
-        for id, rec in pairs(RailsState.tracks) do
-            local meta = D8Rails.TrackByPrefab[rec.prefab]
-            if meta and (meta.branches or 1) >= 2 then
-                local d = RailsDist3(rec.pos, refPos)
-                if d < bestD then targetId, bestD = id, d end
-            end
+        for id, rec in pairs(RailsState.switches) do
+            local d = RailsDist3(rec.pos, refPos)
+            if d < bestD then targetId, bestD = id, d end
         end
     end
 

@@ -22,6 +22,8 @@ content_scripts { 'content/*.lua' }
 shared_scripts { 'shared/*.lua' }
 server_scripts {
     'server/main.lua',
+    'server/save.lua',
+    'server/points.lua',
     'server/economy.lua',
     'server/building.lua',
     'server/autocomplete.lua',

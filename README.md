@@ -21,6 +21,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `EnableWrecks` (`true`): spawns configured locomotive wrecks from `Config.Wrecks`.
 - `EnableBuilding` (`true`): allows players to place/remove tracks, barriers, and mine carts using items.
 - `EnablePersistence` (`true`): saves placed tracks, switches, barriers, trains, fuel, cart storage, and repaired wrecks to Day8 KVP storage. Day8Core keeps none of the railway over a restart, so after a crash the start builds it again from this save. Nothing is placed twice: a track piece, train or barrier the save holds twice, or that is already there (laid again through the exports, such as a showcase railway over the one a crash left behind), is used once, and the save is written again without the doubles (the server log says how many). A saved train whose carts hold items is always kept.
+  The railway is saved in groups of pieces, each in a value of its own, so its length is not limited by Day8's 64 KB per value: 5,000 pieces take about 120 KB. A save from an older version is taken over at the first start. A piece or train that cannot be put back stays in the save and is tried again at the next start. A long railway comes back over a few seconds; `exports['d8-rails']:IsReady()` is `true` when all of it is there.
 - `RequireLevelGround` (`true`): enforces solid, level ground underneath placed track pieces.
 - `AllowRaisedTrack` (`true`): pieces that continue the end of existing track need no ground below, so ramps stack and lines run over bridges and viaducts. A block in the way still refuses the piece. `false`: they need solid ground too.
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
@@ -88,6 +89,8 @@ After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a v
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
+
+Weapons, tools and other items with quality keep it in a mine cart: each quality has its own slot, and the list shows it (`Q3`). Items with mods on them are never loaded. Wear is not kept: Day8 cannot read or give it, so an item comes out undamaged.
 
 Cargo in a mine cart survives a restart or a crash and is never doubled by one. The game saves what players carry only every 30 seconds, so what was loaded in the last half minute before a crash is not in the cart afterwards, and unloading takes two seconds: the cargo leaves the save before the player gets it.
 
