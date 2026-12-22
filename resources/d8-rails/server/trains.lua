@@ -1175,20 +1175,41 @@ AddEventHandler('playerDropped', function(player)
     end
 end)
 
+-- What the engine burns now, in units a second, and what it burns at normal speed (Config.Locomotive.TankMinutes).
+-- At top speed the throttle only keeps the train rolling, so that is normal speed too, like cruise control.
+function RailsFuelBurn(live)
+    local cfg = Config.Locomotive or {}
+    local minutes = tonumber(cfg.TankMinutes) or 90
+    local throttle = math.max(0, math.min(1, live.throttle or 0))
+    if minutes <= 0 then
+        local idle, full = cfg.FuelIdlePerSec or 0.05, cfg.FuelThrottlePerSec or 0.85
+        return idle + throttle * full, idle + full
+    end
+    local normal = (cfg.MaxFuel or 1000) / (minutes * 60)
+    local kmh, load = math.abs(live.speedKmh or 0), throttle
+    if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 40) * 0.95 then load = 0.6 end
+    local cruise = tonumber(live.cruiseKmh or 0) or 0
+    if cruise > 0 then load = math.max(load, kmh < cruise - 2 and 0.8 or 0.6) end
+    return normal * (0.1 + 0.9 * load / 0.6), normal
+end
+
+-- Minutes the tank lasts at the pace of the last while (standing still: at normal speed).
+function RailsFuelMinutes(live, st)
+    local _, normal = RailsFuelBurn(live)
+    return (st.fuel or 0) / math.max(st.burn or normal, normal * 0.25) / 60
+end
+
 -- Fuel consumption loop (1 Hz).
 CreateThread(function()
     while true do
         Wait(1000)
-        local locoCfg = Config.Locomotive or {}
-        local idleDrain = locoCfg.FuelIdlePerSec or 0.05
-        local throttleDrain = locoCfg.FuelThrottlePerSec or 0.85
-
         for trainId, st in pairs(RailsState.trains) do
             local live = GetTrain(trainId)
             if live and findLocoIndex(live) then
                 if RailsEngineRuns(live, st) then
-                    local throttle = math.max(0, math.min(1, live.throttle or 0))
-                    local burn = idleDrain + throttle * throttleDrain
+                    local burn, normal = RailsFuelBurn(live)
+                    -- over about half a minute, and only while it drives: the time left does not jump about
+                    if math.abs(live.speedKmh or 0) > 2 then st.burn = (st.burn or normal) + (burn - (st.burn or normal)) / 30 end
                     st.fuel = math.max(0, (st.fuel or 0) - burn)
                     if st.fuel <= 0 then
                         SetTrainControl(trainId, {
@@ -1228,6 +1249,7 @@ CreateThread(function()
                     cruiseKmh = live.cruiseKmh or false,
                     fuel = st.fuel or 0,
                     maxFuel = st.maxFuel or 1000,
+                    fuelMinutes = RailsFuelMinutes(live, st),
                     lights = st.lights == true,
                     derailed = live.derailed == true,
                     cars = live.cars and #live.cars or 1,

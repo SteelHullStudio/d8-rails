@@ -79,9 +79,12 @@ Config = {
         MaxFuel = 1000,
         -- Starting fuel for newly spawned or repaired locomotives.
         StartFuel = 250,
-        -- Fuel consumed per second while idling with a driver in the cab.
+        -- How many minutes a full tank (MaxFuel) lasts at normal speed: rolling along at top speed, or on cruise
+        -- control. 90 gives the StartFuel of a new locomotive about 22 minutes. Pulling away at full throttle burns
+        -- 1.6 times as much, idling a tenth. 0: use the two values below instead.
+        TankMinutes = 90,
+        -- Only with TankMinutes = 0: units per second while idling, and on top of that at full throttle.
         FuelIdlePerSec = 0.05,
-        -- Additional fuel consumed per second at full throttle (scaled by throttle 0..1).
         FuelThrottlePerSec = 0.85,
         -- Vanilla item used to refuel the locomotive.
         FuelItem = 'ammoGasCan',

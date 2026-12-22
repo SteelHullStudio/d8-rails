@@ -79,7 +79,8 @@
         barFuel.style.width = `${f}%`;
         valThrottle.textContent = `${t}%`;
         valBrake.textContent = `${b}%`;
-        valFuel.textContent = `${f}%`;
+        const left = Number(data.fuelMinutes);
+        valFuel.textContent = Number.isFinite(left) ? `${left < 1 ? '<1' : Math.round(left)} min` : `${f}%`;
 
         badgeDir.textContent = data.reverse ? 'REV' : 'FWD';
         badgeDir.classList.toggle('on', Boolean(data.reverse));

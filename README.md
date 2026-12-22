@@ -114,6 +114,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 - **Track pieces, switches, crossing barrier, buffer stop, station post, switch box, mine cart, and repair kits** are crafted at the **Workbench** in progression order (forged iron + wood -> mechanical/electrical parts -> forged steel).
 - **Locomotive wrecks** (`Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed`) can be placed via `Config.Wrecks` or `/railwreck`. Hold Use (`E`) at a wreck while carrying both a **Locomotive Engine Repair Kit** (`d8railKitEngine`) and a **Locomotive Running-Gear Repair Kit** (`d8railKitRunningGear`) to restore it into a drivable diesel shunter.
+- **Fuel**: `Locomotive.TankMinutes` (`90`) is how many minutes a full tank lasts at normal speed; the starting fuel of a new locomotive (a quarter tank) is about 22 minutes. The panel in the cab shows the time left at your pace. A `config.lua` from before this setting gets it by itself.
 - **Refueling**: Use `/railrefuel` in the cab or beside a locomotive with `ammoGasCan` in your inventory.
 - **Mine cart storage**: Walk up to a mine cart and press Use (`E`) or run `/railstorage` to deposit/withdraw items. Stored cargo weight is applied to the train physics via `SetTrainCargo`.
 
