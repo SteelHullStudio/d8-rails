@@ -4,6 +4,15 @@
 local seatedTrain = nil
 local seatedCarIdx = 1
 local thirdPerson = true
+
+-- Seats the player in the cab. Returns true, or false and why.
+-- Day8Core up to 0.7.213 seats the player and still answers false, 'no game'; a client script only runs in a game,
+-- so that answer means it worked. (seatCheck sees it when the player is not really held.)
+local function attachSeat(obj)
+    local ok, err = AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson })
+    if ok or err == 'no game' then return true end
+    return false, err
+end
 local ctl = { throttle = 0, brake = 0, reverse = false, handbrake = false, cruiseKmh = false }
 local held = { throttle = false, brake = false }
 
@@ -480,7 +489,7 @@ RegisterCommand('d8rail_camera', function()
     thirdPerson = not thirdPerson
     local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
     if obj then
-        AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson })
+        attachSeat(obj)
     end
     Notify(thirdPerson and 'Cab camera: Third-person' or 'Cab camera: First-person')
 end)
@@ -653,7 +662,7 @@ local function seatCheck()
         return
     end
     seatLog(reason .. '; seating again')
-    local ok, err = AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson })
+    local ok, err = attachSeat(obj)
     if ok then seatHandle = obj else seatLog('AttachPlayerToObject failed: ' .. tostring(err)) end
 end
 
@@ -662,7 +671,7 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
         seatedCarIdx = tonumber(carIdx) or 1
         local obj = GetTrainCarObject(trainId, seatedCarIdx)
         local attached, attachErr = false, 'the locomotive is not shown here yet'
-        if obj then attached, attachErr = AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson }) end
+        if obj then attached, attachErr = attachSeat(obj) end
         if attached then
             seatHandle = obj
             seatRetries, seatRetryWindow, seatMissingSince = 0, GetGameTimer(), nil

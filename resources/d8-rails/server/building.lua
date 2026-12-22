@@ -15,7 +15,8 @@ end
 
 -- Validates that every sampled point under a track piece rests on level solid ground
 -- and has clear space at track height.
-function RailsCheckLevelGround(prefab, pos, yaw)
+-- raised: the piece continues existing track, which carries it: no ground needed below, only free space.
+function RailsCheckLevelGround(prefab, pos, yaw, raised)
     if not Config.RequireLevelGround then return true end
     local meta = D8Rails.TrackByPrefab[prefab]
     if not meta then return false, 'unknown track piece' end
@@ -41,8 +42,8 @@ function RailsCheckLevelGround(prefab, pos, yaw)
                 if not below then
                     return false, 'the ground here is not loaded yet, try again in a moment'
                 end
-                if not isSolidGround(below) then
-                    return false, ('no solid ground under the track at %d %d %d (%s). Track needs flat, solid ground along the whole piece')
+                if not raised and not isSolidGround(below) then
+                    return false, ('no solid ground under the track at %d %d %d (%s). Start on flat, solid ground, or continue the end of existing track to build up')
                         :format(bx, by - 1, bz, (below.name and below.name ~= '') and below.name or 'air')
                 end
                 local at = GetBlock(bx, by, bz)
@@ -245,7 +246,7 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     end
 
     if options.checkGround ~= false then
-        local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
+        local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw, useAttach and options.raised == true)
         if not okGround then return nil, groundErr end
     end
 
@@ -411,7 +412,8 @@ RegisterNetEvent('d8-rails:placeTrack', {
             return
         end
     end
-    local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw)
+    local raised = attach == true and Config.AllowRaisedTrack ~= false
+    local okGround, groundErr = RailsCheckLevelGround(prefab, checkPos, checkYaw, raised)
     if not okGround then
         Notify(source, 'Cannot place ' .. meta.label .. ': ' .. tostring(groundErr), { type = 'error', seconds = 6 })
         return
@@ -428,6 +430,7 @@ RegisterNetEvent('d8-rails:placeTrack', {
             connector = attach and connector or nil,
             grid = true,
             checkGround = true,
+            raised = raised,
             owner = GetPlayerSteamId(source),
         })
         if not pieceId then

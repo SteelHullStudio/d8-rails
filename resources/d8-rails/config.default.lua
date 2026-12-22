@@ -25,6 +25,9 @@ Config = {
     -- =========================================================================
     -- Require solid, level ground underneath placed track pieces and clear space above them.
     RequireLevelGround = true,
+    -- Pieces that continue the end of existing track may go over air: stack ramps, build bridges and viaducts.
+    -- false: they need solid ground below as well.
+    AllowRaisedTrack = true,
     -- Maximum distance (metres) from the player at which a track piece or barrier may be placed or removed.
     BuildRange = 14.0,
     -- Snap radius (metres) when attaching a new track piece to an existing free track end.

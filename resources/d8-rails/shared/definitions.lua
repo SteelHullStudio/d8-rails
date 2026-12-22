@@ -553,14 +553,14 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
                 add('[' .. (keys.cab or 'F') .. '] Enter cab')
             end
             if fuel < maxFuel * 0.95 then
-                add('{key} Refuel (' .. math.floor(fuel / maxFuel * 100 + 0.5) .. '%)')
+                add('[{key}] Refuel (' .. math.floor(fuel / maxFuel * 100 + 0.5) .. '%)')
                 use = 'refuel'
             else
                 use = 'cab'
             end
         end
     elseif info.storage then
-        add('{key} Open storage')
+        add('[{key}] Open storage')
         use = 'storage'
     end
     if info.canCouple then add('[' .. (keys.couple or 'K') .. '] Couple') end

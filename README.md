@@ -22,6 +22,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `EnableBuilding` (`true`): allows players to place/remove tracks, barriers, and mine carts using items.
 - `EnablePersistence` (`true`): saves placed tracks, switches, barriers, trains, fuel, cart storage, and repaired wrecks to Day8 KVP storage. Day8Core keeps none of the railway over a restart, so after a crash the start builds it again from this save. Nothing is placed twice: a track piece, train or barrier the save holds twice, or that is already there (laid again through the exports, such as a showcase railway over the one a crash left behind), is used once, and the save is written again without the doubles (the server log says how many). A saved train whose carts hold items is always kept.
 - `RequireLevelGround` (`true`): enforces solid, level ground underneath placed track pieces.
+- `AllowRaisedTrack` (`true`): pieces that continue the end of existing track need no ground below, so ramps stack and lines run over bridges and viaducts. A block in the way still refuses the piece. `false`: they need solid ground too.
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 
@@ -34,6 +35,7 @@ Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 - **Left-click** places it and uses up one item. **R** rotates it 45°. **Right-click** takes up the piece you aim at and gives the item back (`RefundOnRemove`).
 - Switching to another item hides the preview. Nothing happens while a container, the pause menu or any NUI page is open, or while you sit in a cab. With Day8Core 0.7.192 or newer, clicks in the backpack, map, crafting or radial menu are ignored too.
 - A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).
+- Build up by continuing a line: a ramp on the end of a ramp climbs another block, and a straight or curve on its top end runs on at that height, also over air (`AllowRaisedTrack`).
 
 **While a piece sits on a track end, R turns it the other ways it can continue that end** (the build bar shows WAY 1/2): a right curve bends left, a ramp goes down instead of up, a switch is entered from its main line or its branch, a buffer stop faces either way. Straights, diagonals and crossings have one way. A diagonal is a straight piece for 45° headings; to turn 45° use a 45° curve.
 
