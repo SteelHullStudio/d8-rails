@@ -388,6 +388,7 @@ local function restorePersistence()
                         handbrake = t.handbrake == true,
                         owner = t.owner,
                         storageIds = t.storageIds,
+                        carInfo = t.carInfo,
                         meta = t.meta,
                         persist = true,
                         skipSave = true,
