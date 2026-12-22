@@ -5,13 +5,40 @@ local seatedTrain = nil
 local seatedCarIdx = 1
 local thirdPerson = true
 
+-- The view that is really on: true from outside, false in first person, nil when Day8Core cannot say (before 0.7.196).
+local function seenThirdPerson()
+    local view = type(GetCameraView) == 'function' and GetCameraView() or nil
+    if view == nil then return nil end
+    return view == 'third'
+end
+
+-- What the seat shows (Config.CabView). A config.lua from before that section gets the values of config.default.lua.
+local function seatOptions(builtIn)
+    local c = not builtIn and type(Config.CabView) == 'table' and Config.CabView or {}
+    local eye, camera = c.Eye, c.Camera
+    if eye == nil then eye = { x = 0.24, y = 0.05, z = 0.26, pitch = 2 } end
+    if camera == nil then camera = { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' } end
+    return { thirdPerson = thirdPerson, eye = eye or nil, camera = camera or nil, hands = c.Hands == true }
+end
+
 -- Seats the player in the cab. Returns true, or false and why.
 -- Day8Core up to 0.7.213 seats the player and still answers false, 'no game'; a client script only runs in a game,
 -- so that answer means it worked. (seatCheck sees it when the player is not really held.)
+local cabViewRefused = false
 local function attachSeat(obj)
-    local ok, err = AttachPlayerToObject(obj, D8Rails.Cars.shunter.seatChild, { thirdPerson = thirdPerson })
-    if ok or err == 'no game' then return true end
-    return false, err
+    local seat = D8Rails.Cars.shunter.seatChild
+    local called, ok, err = pcall(AttachPlayerToObject, obj, seat, seatOptions(cabViewRefused))
+    if not called and not cabViewRefused then
+        -- a wrong value in config.lua must not keep anyone out of the cab
+        cabViewRefused = true
+        print('[d8-rails] Config.CabView is not used, the built-in view is: ' .. tostring(ok))
+        called, ok, err = pcall(AttachPlayerToObject, obj, seat, seatOptions(true))
+    end
+    if not called then return false, ok end
+    if not (ok or err == 'no game') then return false, err end
+    -- Day8Core up to 0.7.216 goes to third person here, but never back to first
+    if not thirdPerson and seenThirdPerson() and type(SetCameraView) == 'function' then SetCameraView('first') end
+    return true
 end
 local ctl = { throttle = 0, brake = 0, reverse = false, handbrake = false, cruiseKmh = false }
 local held = { throttle = false, brake = false }
@@ -572,10 +599,19 @@ RegisterKeyMapping('d8rail_barrier', 'Railway: toggle crossing barrier', 'pad_di
 
 RegisterCommand('d8rail_camera', function()
     if not seatedTrain then return end
-    thirdPerson = not thirdPerson
-    local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
-    if obj then
-        attachSeat(obj)
+    local seen = seenThirdPerson()
+    if seen == nil then
+        thirdPerson = not thirdPerson
+        local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
+        if obj then attachSeat(obj) end
+    else
+        -- from the view that is on, whoever switched it: one press always changes it
+        local ok, why = SetCameraView(seen and 'first' or 'third')
+        if not ok then
+            Notify('The view stays as it is: ' .. tostring(why), { type = 'error' })
+            return
+        end
+        thirdPerson = not seen
     end
     Notify(thirdPerson and 'Cab camera: Third-person' or 'Cab camera: First-person')
 end)
@@ -762,7 +798,12 @@ local function seatCheck()
             if d > 3.0 then reason = ('the player is %.1f m from the seat'):format(d) end
         end
     end
-    if not reason then return end
+    if not reason then
+        -- the view can be switched without V (the game's own key): that is the one to come back to in another seat
+        local seen = seenThirdPerson()
+        if seen ~= nil then thirdPerson = seen end
+        return
+    end
     if now - seatRetryWindow > 10000 then seatRetryWindow, seatRetries = now, 0 end
     seatRetries = seatRetries + 1
     if seatRetries > 5 then
