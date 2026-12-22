@@ -29,6 +29,7 @@ server_scripts {
     'server/trains.lua',
     'server/storage.lua',
     'server/cars.lua',
+    'server/owners.lua',
     'server/wrecks.lua',
     'server/collision.lua',
     'server/look.lua',

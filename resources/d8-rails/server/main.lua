@@ -243,7 +243,7 @@ end
 local reported = {}
 function RailsSaveAll(force)
     if not Config.EnablePersistence then return end
-    for _, part in ipairs({ { 'tracks', saveTracks }, { 'barriers', saveBarriers }, { 'trains', saveTrains }, { 'storage', RailsSaveStorage }, { 'wrecks', saveWrecks } }) do
+    for _, part in ipairs({ { 'tracks', saveTracks }, { 'barriers', saveBarriers }, { 'trains', saveTrains }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks } }) do
         local name, save = part[1], part[2]
         if save and (force or RailsState.dirty[name]) then
             RailsState.dirty[name] = nil
@@ -274,6 +274,7 @@ local function restorePersistence()
 
     -- 1. Cart storage
     if RailsLoadStorage then RailsLoadStorage() end
+    if RailsLoadPeople then RailsLoadPeople() end
 
     -- 2. Track pieces & switches
     local savedTracks = GetResourceKvp('d8rails:tracks')

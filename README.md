@@ -27,6 +27,16 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
 
+- `Ownership` (`{ Drive = 'owner', PickUp = 'owner' }`): who may drive a player's locomotive and take up their locomotives and carts. See *Whose train is it*. `'everyone'` turns a check off.
+
+## Whose train is it
+
+A locomotive or cart belongs to the player who put it on the track. Only the owner, the friends they share with and staff (admins, and the ace `d8-rails.staff`) can drive it or pick it up; the prompt at the cab door and at the cart says whose it is.
+
+- `/railshare <player>`: that friend may use all your trains and carts, also when you are away. `/railshare` alone lists them, `/railunshare <player>` ends it.
+- `/railfree`: the train next to you belongs to nobody from now on (staff: anybody's train). `/railspawn free [cars]` spawns one that is everybody's.
+- `Config.OwnerCheck = { resource, export }` lets a framework let more people in: `exports[resource][export](source, car, 'drive' or 'pickup')` returns `true` or `nil`, and the owner's name to show. The default points at `orp-railways`: railway staff on duty, and whoever the owner lent a depot train to with `/raillend <player>` (`/railunlend` takes it back).
+
 ## Building track
 
 Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:

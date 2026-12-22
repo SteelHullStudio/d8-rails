@@ -256,7 +256,7 @@ RegisterNetEvent('d8-rails:enterCab', {
     end
     if type(IsPlayerDowned) == 'function' and IsPlayerDowned(source) then return end
     if RailsDriveCheck then
-        local okDrive, why = RailsDriveCheck(source, trainId)
+        local okDrive, why = RailsDriveCheck(source, trainId, locoIdx)
         if not okDrive then
             Notify(source, why or 'You may not drive this train.', { type = 'error', seconds = 6 })
             return
@@ -936,7 +936,8 @@ local function carNear(pos, range)
 end
 
 -- Whether a car can be picked up now: true, or false and why.
-function RailsCanPickUp(tid, idx)
+-- For this player (source), or for anyone when it is left out.
+function RailsCanPickUp(tid, idx, source)
     local live = GetTrain(tid)
     if not live or type(live.cars) ~= 'table' or not live.cars[idx] then return false, 'That rail car is gone.' end
     local carType = live.cars[idx].type
@@ -946,6 +947,10 @@ function RailsCanPickUp(tid, idx)
     if rec and rec.managed then
         local label = type(rec.meta) == 'table' and rec.meta.label
         return false, label and ('This belongs to ' .. tostring(label) .. ': bring it back to its depot.') or 'This rail car is not yours to take.'
+    end
+    if source and RailsMayUse then
+        local may, owner = RailsMayUse(source, live.cars[idx], 'pickup')
+        if not may then return false, ('This %s belongs to %s.'):format((D8Rails.Cars[carType] or {}).label or 'rail car', owner) end
     end
     if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
@@ -974,7 +979,7 @@ function RailsPickUpCar(source, pos, quiet, tid, idx)
     end
     local item = D8Rails.ItemByCar[carType]
     local label = (D8Rails.Cars[carType] and D8Rails.Cars[carType].label) or 'rail car'
-    local can, why = RailsCanPickUp(tid, idx)
+    local can, why = RailsCanPickUp(tid, idx, source)
     if not can then
         Notify(source, why, { type = 'error' })
         return false
@@ -1075,6 +1080,8 @@ RegisterCommand('railspawn', function(source, args)
         return
     end
     local consist = {}
+    local free = args[1] == 'free' -- a train for everybody
+    if free then table.remove(args, 1) end
     if #args == 0 then
         consist = { 'shunter', 'minecart' }
     else
@@ -1089,7 +1096,7 @@ RegisterCommand('railspawn', function(source, args)
         return
     end
     local tid, err, reused = RailsSpawnTrainInternal(consist, tp, {
-        owner = GetPlayerSteamId(source),
+        owner = not free and GetPlayerSteamId(source) or nil,
         persist = true,
     })
     if not tid then

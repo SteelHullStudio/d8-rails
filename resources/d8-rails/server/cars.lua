@@ -28,6 +28,7 @@ function RailsTagCars(trainId, options)
             rec.persist = options.persist ~= false
             rec.managed = own.managed == true or nil
             rec.storage = smap[i]
+            if rec.owner and RailsOwnerName then RailsOwnerName(rec.owner) end -- known by name from now on
         end
     end
 end
@@ -86,17 +87,17 @@ function RailsSavedParts(trainId, st)
                 local c = live.cars[k]
                 part.consist[#part.consist + 1] = c.flipped and { type = c.type, flipped = true } or c.type
                 part.storageIds[#part.storageIds + 1] = smap[k] or false
-                local mine = RailsState.cars[c.id or 0] or {}
-                part.carInfo[#part.carInfo + 1] = { owner = mine.owner or st.owner, managed = mine.managed, meta = mine.meta }
+                local mine = RailsState.cars[c.id or 0] or { owner = st.owner }
+                part.carInfo[#part.carInfo + 1] = { owner = mine.owner, managed = mine.managed, meta = mine.meta }
                 if c.loco then own = own + 1 end
             end
             local whole = i == 1 and last == #live.cars
-            local rec = RailsState.cars[live.cars[i].id or 0] or {}
+            local rec = RailsState.cars[live.cars[i].id or 0] or { owner = st.owner }
             part.fuel = whole and st.fuel or (locos > 0 and (st.fuel or 0) * own / locos or 0)
             part.maxFuel = whole and st.maxFuel or nil
             part.lights = st.lights == true
             part.handbrake = live.handbrake == true
-            part.owner = rec.owner or st.owner
+            part.owner = rec.owner
             part.meta = rec.meta or (whole and st.meta or nil)
             if part.front then parts[#parts + 1] = part end
             i = last + 1

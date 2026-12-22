@@ -147,6 +147,14 @@ Config = {
     -- =========================================================================
     DriveCheck = { resource = 'orp-railways', export = 'CanDriveTrain' },
 
+    -- Whose it is: who may drive a player's locomotive and take up their locomotives and carts.
+    -- 'owner': the owner, the friends they named with /railshare, and staff (admins and the ace d8-rails.staff).
+    -- 'everyone': anybody. Trains without an owner (/railspawn free, /railfree) are always everybody's.
+    Ownership = { Drive = 'owner', PickUp = 'owner' },
+    -- An export of a framework resource that can let more people in: (source, car, 'drive' | 'pickup') -> true or nil,
+    -- and the owner's name to show. car = { id, type, owner, managed, meta }.
+    OwnerCheck = { resource = 'orp-railways', export = 'CanUseRailCar' },
+
     -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
     Effects = { Sounds = true, Volume = 1, Smoke = true },
 
