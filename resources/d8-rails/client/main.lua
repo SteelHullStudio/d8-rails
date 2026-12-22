@@ -1164,6 +1164,8 @@ end)
 function RailsSeatOthers()
     if type(SeatPlayerOnObject) ~= 'function' then return end
     local me = PlayerPedId()
+    -- the same hands for everyone who watches as for the driver (Day8Core up to 0.7.217 shows the item)
+    local seat = { hands = type(Config.CabView) == 'table' and Config.CabView.Hands == true }
     for id in pairs(seatedOthers) do
         if not drivers[id] then
             SeatPlayerOnObject(id, nil)
@@ -1173,7 +1175,7 @@ function RailsSeatOthers()
     for id, d in pairs(drivers) do
         local obj = id ~= me and GetTrainCarObject(d.train, d.car) or nil
         -- said again every time: Day8Core lets go when the car object or the player was gone for a moment
-        if obj and SeatPlayerOnObject(id, obj, D8Rails.Cars.shunter.seatChild) then seatedOthers[id] = obj end
+        if obj and SeatPlayerOnObject(id, obj, D8Rails.Cars.shunter.seatChild, seat) then seatedOthers[id] = obj end
     end
 end
 

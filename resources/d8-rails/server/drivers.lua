@@ -27,7 +27,8 @@ end
 
 -- The driver's hands on the levers. It follows the list of drivers, so every way out of a cab ends it: F, down, dead,
 -- gone, the train removed. Day8Core shows it to players who join later, and stops it when the player leaves the game or
--- this resource stops.
+-- this resource stops. An emote takes the place of the pose; when it is over the pose comes back (Day8Core with
+-- GetPlayingAnimation; with an older one it is back the next time the player gets in).
 local POSE = 'day8:train.json#train_drive'
 local posing, noPose = {}, false -- entityId -> true; this Day8Core has no such clip
 
@@ -44,14 +45,14 @@ function RailsPoseDrivers()
         end
     end
     for id in pairs(driving) do
-        if not posing[id] then
+        if not posing[id] or (type(GetPlayingAnimation) == 'function' and GetPlayingAnimation(id) == nil) then
             local called, ok = pcall(PlayAnimation, id, POSE)
             if not called then
                 noPose = true
                 print('[d8-rails] drivers stand without a pose, this Day8Core has no clip for it: ' .. tostring(ok))
                 return
             end
-            if ok then posing[id] = true end -- false: just went down or left; the next pass sees it
+            posing[id] = ok and true or nil -- false: just went down or left; the next pass sees it
         end
     end
 end
