@@ -77,8 +77,6 @@ function RailsFindTrain(consist, trackPos)
     return nil
 end
 
--- Spawns a train, or finds the same train already standing there and returns that one: trainId, nil, true.
--- options.reuse = false always spawns a new one.
 -- How many locomotives a consist ({ 'shunter' } or { { type = 'shunter' } }) or the cars of GetTrain hold.
 local function locoCount(cars)
     local n = 0
@@ -95,6 +93,8 @@ local function tankSize(cars)
     return math.max(1, locoCount(cars)) * ((Config.Locomotive and Config.Locomotive.MaxFuel) or 1000)
 end
 
+-- Spawns a train, or finds the same train already standing there and returns that one: trainId, nil, true.
+-- options.reuse = false always spawns a new one.
 function RailsSpawnTrainInternal(consist, trackPos, options)
     options = options or {}
     if type(consist) ~= 'table' or #consist == 0 then
