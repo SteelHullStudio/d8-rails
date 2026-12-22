@@ -184,7 +184,7 @@ html, body {
 .build-hud {
     position: fixed;
     left: 50%;
-    bottom: 140px; /* above the toolbelt and its item name */
+    bottom: 13vh; /* above the toolbelt and its item name, which grow with the height of the screen */
     transform: translateX(-50%);
     padding: 10px 14px 8px;
     min-width: 440px;
