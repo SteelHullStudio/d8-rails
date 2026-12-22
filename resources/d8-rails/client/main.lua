@@ -894,6 +894,8 @@ AddEventHandler('interactionPressed', function(id)
         TriggerServerEvent('d8-rails:refuel')
     elseif look.use == 'cab' then
         TriggerServerEvent('d8-rails:enterCab', look.trainId, look.carIndex)
+    elseif look.use == 'rerail' then
+        TriggerServerEvent('d8-rails:rerail', look.trainId)
     end
 end)
 
@@ -1028,6 +1030,7 @@ end)
 -- Look prompt: looking at a locomotive or mine cart shows what can be done with it (the game's own prompt)
 -- =============================================================================
 -- The car in the line of sight within 5.5 m (its cab seat or storage point), or the one right next to the player.
+-- At a coupling, up to 2 m from it, the car it belongs to: the seat of a locomotive is too far away there.
 function RailsFindLookedCar()
     local me = GetEntityCoords(PlayerPedId())
     if not me then return nil end
@@ -1055,6 +1058,18 @@ function RailsFindLookedCar()
                             if not bestScore or score < bestScore then
                                 best, bestScore = { trainId = t, carIndex = c, pos = p, kind = kind }, score
                             end
+                        end
+                    end
+                end
+                for _, child in ipairs({ 'Coupler_F', 'Coupler_R' }) do
+                    local q = GetObjectChildPosition(obj, child)
+                    if q and math.abs(q.y - me.y) <= 2.5 then
+                        local dx, dz = q.x - me.x, q.z - me.z
+                        local d = math.sqrt(dx * dx + dz * dz)
+                        local angle = d > 0.3 and math.deg(math.acos(math.max(-1, math.min(1, (dx * hx + dz * hz) / d)))) or 0
+                        -- behind a car seen as well as this one: the car's own point is the better place for the prompt
+                        if d <= 2.0 and angle <= 60 and (not bestScore or 40 + angle + d * 4 < bestScore) then
+                            best, bestScore = { trainId = t, carIndex = c, pos = q, kind = kind }, 40 + angle + d * 4
                         end
                     end
                 end
