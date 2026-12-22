@@ -14,7 +14,7 @@ RailsState = {
     barrierByMarker = {},  -- markerId -> barrierId
     trains = {},           -- trainId -> { id, consist, fuel, maxFuel, lights, driver, persist, owner, meta }
     driverToTrain = {},    -- source -> trainId
-    cartStorage = {},      -- storageId -> { items = { { name, count, quality }, ... } }
+    cartStorage = {},      -- storageId -> { items = { { name, count, quality, durability?, maxDurability? }, ... } }
     carStorageMap = {},    -- trainId -> { [carIndex] = storageId }
     wrecks = {},           -- wreckId -> { id, model, pos = {x,y,z}, yaw, handle, repairedAt }
     stationBlocks = {},    -- "x,y,z" -> { markerId, name }

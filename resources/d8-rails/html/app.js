@@ -146,10 +146,13 @@
         return row;
     }
 
-    // 'gunPistol · Q3'; of several qualities the first is the one that goes into the cart next
+    // 'gunPistol · Q3 · 41%' (what is left before it breaks); of several qualities the first is the one that goes into the cart next
     function withQuality(it) {
         const list = Array.isArray(it.qualities) && it.qualities.length ? it.qualities : (it.quality > 0 ? [it.quality] : []);
-        return list.length ? `${it.name} · ${list.map((q) => `Q${q}`).join(', ')}` : it.name;
+        const parts = [it.name];
+        if (list.length) parts.push(list.map((q) => `Q${q}`).join(', '));
+        if (typeof it.durability === 'number') parts.push(`${Math.round(it.durability * 100)}%`);
+        return parts.join(' · ');
     }
 
     function renderStorage(visible, data) {

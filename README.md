@@ -90,7 +90,7 @@ After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a v
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
 
-Weapons, tools and other items with quality keep it in a mine cart: each quality has its own slot, and the list shows it (`Q3`). Items with mods on them are never loaded. Wear is not kept: Day8 cannot read or give it, so an item comes out undamaged.
+Weapons, tools and other items with quality keep it in a mine cart: each quality has its own slot, and the list shows it (`Q3`). Items with mods on them are never loaded. With Day8Core 0.7.219 or newer (server and player) wear is kept as well, what repairs took of the maximum included: the list shows what is left (`Q3 · 41%`), and items with different wear do not share a slot. With an older one an item comes out undamaged.
 
 Cargo in a mine cart survives a restart or a crash and is never doubled by one. The game saves what players carry only every 30 seconds, so what was loaded in the last half minute before a crash is not in the cart afterwards, and unloading takes two seconds: the cargo leaves the save before the player gets it.
 
