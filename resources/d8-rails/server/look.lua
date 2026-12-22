@@ -3,8 +3,8 @@
 
 -- A framework can decide who may drive (a licence, a job): Config.DriveCheck = { resource, export } names an export
 -- called as exports[resource][export](exports[resource], source, trainId) -> true, or false and the reason to show.
--- When that resource or export is not there, everyone may drive.
-function RailsDriveCheck(source, trainId)
+-- When that resource or export is not there, only the owner counts (owners.lua).
+local function framework(source, trainId)
     local dc = Config.DriveCheck
     if type(dc) ~= 'table' or type(dc.resource) ~= 'string' or type(dc.export) ~= 'string' then return true end
     if type(GetResourceState) == 'function' and GetResourceState(dc.resource) ~= 'started' then return true end
@@ -15,6 +15,19 @@ function RailsDriveCheck(source, trainId)
     if not ok or allowed == nil then return true end
     if allowed == false then return false, why or dc.reason or 'You may not drive this train.' end
     return true
+end
+
+-- May this player drive the locomotive (carIndex; nil: the first) of a train? True, or false and why; then whose it is
+-- (nil: nobody's) and whether it is the player's own.
+function RailsDriveCheck(source, trainId, carIndex)
+    local ok, why = framework(source, trainId)
+    local live = GetTrain(trainId)
+    local car = live and live.cars and carIndex and live.cars[carIndex]
+    for _, c in ipairs(not car and live and live.cars or {}) do if c.loco then car = c break end end
+    if not car or not RailsMayUse then return ok, why end
+    local may, owner, mine = RailsMayUse(source, car, 'drive')
+    if ok and not may then ok, why = false, 'This locomotive belongs to ' .. owner .. ': ask them to share it' end
+    return ok, why, owner, mine
 end
 
 -- Everything the prompt needs for one car, for this player.
@@ -29,12 +42,17 @@ function RailsLookInfo(source, trainId, carIndex)
         info.occupied = driver ~= nil and driver ~= source
         info.fuel = st and st.fuel or 0
         info.maxFuel = st and st.maxFuel or ((Config.Locomotive and Config.Locomotive.MaxFuel) or 1000)
-        local okDrive, why = RailsDriveCheck(source, trainId)
+        local okDrive, why, owner, mine = RailsDriveCheck(source, trainId, carIndex)
+        info.owner, info.mine = owner, mine or nil
         info.canDrive = okDrive and not info.occupied
         info.driveReason = (not okDrive) and why or nil
     end
     info.storage = car.type == 'minecart'
-    info.canPickup = RailsCanPickUp(trainId, carIndex) == true
+    info.canPickup = RailsCanPickUp(trainId, carIndex, source) == true
+    if not info.loco and RailsMayUse then
+        local _, owner, mine = RailsMayUse(source, car, 'pickup')
+        info.owner, info.mine = owner, mine or nil
+    end
     info.derailed = live.derailed == true or nil
     local p = GetPlayer(source)
     -- at a coupling K takes it apart; next to a gap it joins the cars

@@ -15,6 +15,13 @@ function RailsEngineRuns(live, st)
     return st.driver ~= nil or (live.throttle or 0) > 0.01 or (tonumber(live.cruiseKmh or 0) or 0) > 0
 end
 
+-- How hard the engine works, 0..1. Cruise control drives without the throttle: the engine still works for it.
+function RailsEnginePower(live)
+    local power, cruise = live.throttle or 0, tonumber(live.cruiseKmh or 0) or 0
+    if cruise > 0 then power = math.max(power, math.abs(live.speedKmh or 0) < cruise - 2 and 0.8 or 0.3) end
+    return math.max(0, math.min(1, power))
+end
+
 local function stateOf(trainId, st)
     local live = GetTrain(trainId)
     if not live or not live.cars then return nil end
@@ -22,10 +29,7 @@ local function stateOf(trainId, st)
     for i, car in ipairs(live.cars) do ids[i] = car.id or -(trainId * 100 + i) end
     local run = RailsEngineRuns(live, st)
     local kmh = math.abs(live.speedKmh or 0)
-    local power = live.throttle or 0
-    local cruise = tonumber(live.cruiseKmh or 0) or 0
-    -- cruise control drives without the throttle: the engine still works for it
-    if cruise > 0 then power = math.max(power, kmh < cruise - 2 and 0.8 or 0.3) end
+    local power = RailsEnginePower(live)
     local moving = kmh > 0.7 and not live.derailed
     return {
         cars = ids,

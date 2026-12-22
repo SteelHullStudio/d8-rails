@@ -131,8 +131,9 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     if live and type(live.cars) == 'table' then
         for i, car in ipairs(live.cars) do
             if car.type == 'minecart' and RailsBindCartStorage then
-                local existingId = type(options.storageIds) == 'table' and options.storageIds[i] or nil
-                RailsBindCartStorage(trainId, i, existingId)
+                local key = type(options.storageKeys) == 'table' and RailsStorageKey(options.storageKeys[i]) or nil
+                local existingId = key or type(options.storageIds) == 'table' and options.storageIds[i] or nil
+                RailsBindCartStorage(trainId, i, existingId, key ~= nil)
             end
         end
     end
@@ -170,7 +171,11 @@ function RailsDeleteTrainInternal(trainId)
     RailsState.trains[trainId] = nil
     RailsState.carStorageMap[trainId] = nil
     for _, c in ipairs(ok and live and live.cars or {}) do
-        if c.id and RailsState.cars then RailsState.cars[c.id] = nil end
+        if c.id and RailsState.cars then
+            local rec = RailsState.cars[c.id]
+            RailsState.cars[c.id] = nil
+            if rec and rec.storage and RailsDropStore then RailsDropStore(rec.storage) end
+        end
     end
     if ok then
         RailsMarkDirty('trains')
@@ -251,7 +256,7 @@ RegisterNetEvent('d8-rails:enterCab', {
     end
     if type(IsPlayerDowned) == 'function' and IsPlayerDowned(source) then return end
     if RailsDriveCheck then
-        local okDrive, why = RailsDriveCheck(source, trainId)
+        local okDrive, why = RailsDriveCheck(source, trainId, locoIdx)
         if not okDrive then
             Notify(source, why or 'You may not drive this train.', { type = 'error', seconds = 6 })
             return
@@ -931,7 +936,8 @@ local function carNear(pos, range)
 end
 
 -- Whether a car can be picked up now: true, or false and why.
-function RailsCanPickUp(tid, idx)
+-- For this player (source), or for anyone when it is left out.
+function RailsCanPickUp(tid, idx, source)
     local live = GetTrain(tid)
     if not live or type(live.cars) ~= 'table' or not live.cars[idx] then return false, 'That rail car is gone.' end
     local carType = live.cars[idx].type
@@ -941,6 +947,10 @@ function RailsCanPickUp(tid, idx)
     if rec and rec.managed then
         local label = type(rec.meta) == 'table' and rec.meta.label
         return false, label and ('This belongs to ' .. tostring(label) .. ': bring it back to its depot.') or 'This rail car is not yours to take.'
+    end
+    if source and RailsMayUse then
+        local may, owner = RailsMayUse(source, live.cars[idx], 'pickup')
+        if not may then return false, ('This %s belongs to %s.'):format((D8Rails.Cars[carType] or {}).label or 'rail car', owner) end
     end
     if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
@@ -969,7 +979,7 @@ function RailsPickUpCar(source, pos, quiet, tid, idx)
     end
     local item = D8Rails.ItemByCar[carType]
     local label = (D8Rails.Cars[carType] and D8Rails.Cars[carType].label) or 'rail car'
-    local can, why = RailsCanPickUp(tid, idx)
+    local can, why = RailsCanPickUp(tid, idx, source)
     if not can then
         Notify(source, why, { type = 'error' })
         return false
@@ -1070,6 +1080,8 @@ RegisterCommand('railspawn', function(source, args)
         return
     end
     local consist = {}
+    local free = args[1] == 'free' -- a train for everybody
+    if free then table.remove(args, 1) end
     if #args == 0 then
         consist = { 'shunter', 'minecart' }
     else
@@ -1084,7 +1096,7 @@ RegisterCommand('railspawn', function(source, args)
         return
     end
     local tid, err, reused = RailsSpawnTrainInternal(consist, tp, {
-        owner = GetPlayerSteamId(source),
+        owner = not free and GetPlayerSteamId(source) or nil,
         persist = true,
     })
     if not tid then
@@ -1163,20 +1175,41 @@ AddEventHandler('playerDropped', function(player)
     end
 end)
 
+-- What the engine burns now, in units a second, and what it burns at normal speed (Config.Locomotive.TankMinutes).
+-- At top speed the throttle only keeps the train rolling, so that is normal speed too, like cruise control.
+function RailsFuelBurn(live)
+    local cfg = Config.Locomotive or {}
+    local minutes = tonumber(cfg.TankMinutes) or 90
+    local throttle = math.max(0, math.min(1, live.throttle or 0))
+    if minutes <= 0 then
+        local idle, full = cfg.FuelIdlePerSec or 0.05, cfg.FuelThrottlePerSec or 0.85
+        return idle + throttle * full, idle + full
+    end
+    local normal = (cfg.MaxFuel or 1000) / (minutes * 60)
+    local kmh, load = math.abs(live.speedKmh or 0), throttle
+    if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 40) * 0.95 then load = 0.6 end
+    local cruise = tonumber(live.cruiseKmh or 0) or 0
+    if cruise > 0 then load = math.max(load, kmh < cruise - 2 and 0.8 or 0.6) end
+    return normal * (0.1 + 0.9 * load / 0.6), normal
+end
+
+-- Minutes the tank lasts at the pace of the last while (standing still: at normal speed).
+function RailsFuelMinutes(live, st)
+    local _, normal = RailsFuelBurn(live)
+    return (st.fuel or 0) / math.max(st.burn or normal, normal * 0.25) / 60
+end
+
 -- Fuel consumption loop (1 Hz).
 CreateThread(function()
     while true do
         Wait(1000)
-        local locoCfg = Config.Locomotive or {}
-        local idleDrain = locoCfg.FuelIdlePerSec or 0.05
-        local throttleDrain = locoCfg.FuelThrottlePerSec or 0.85
-
         for trainId, st in pairs(RailsState.trains) do
             local live = GetTrain(trainId)
             if live and findLocoIndex(live) then
                 if RailsEngineRuns(live, st) then
-                    local throttle = math.max(0, math.min(1, live.throttle or 0))
-                    local burn = idleDrain + throttle * throttleDrain
+                    local burn, normal = RailsFuelBurn(live)
+                    -- over about half a minute, and only while it drives: the time left does not jump about
+                    if math.abs(live.speedKmh or 0) > 2 then st.burn = (st.burn or normal) + (burn - (st.burn or normal)) / 30 end
                     st.fuel = math.max(0, (st.fuel or 0) - burn)
                     if st.fuel <= 0 then
                         SetTrainControl(trainId, {
@@ -1216,6 +1249,7 @@ CreateThread(function()
                     cruiseKmh = live.cruiseKmh or false,
                     fuel = st.fuel or 0,
                     maxFuel = st.maxFuel or 1000,
+                    fuelMinutes = RailsFuelMinutes(live, st),
                     lights = st.lights == true,
                     derailed = live.derailed == true,
                     cars = live.cars and #live.cars or 1,
