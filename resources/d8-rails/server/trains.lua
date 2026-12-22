@@ -131,8 +131,9 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     if live and type(live.cars) == 'table' then
         for i, car in ipairs(live.cars) do
             if car.type == 'minecart' and RailsBindCartStorage then
-                local existingId = type(options.storageIds) == 'table' and options.storageIds[i] or nil
-                RailsBindCartStorage(trainId, i, existingId)
+                local key = type(options.storageKeys) == 'table' and RailsStorageKey(options.storageKeys[i]) or nil
+                local existingId = key or type(options.storageIds) == 'table' and options.storageIds[i] or nil
+                RailsBindCartStorage(trainId, i, existingId, key ~= nil)
             end
         end
     end
@@ -170,7 +171,11 @@ function RailsDeleteTrainInternal(trainId)
     RailsState.trains[trainId] = nil
     RailsState.carStorageMap[trainId] = nil
     for _, c in ipairs(ok and live and live.cars or {}) do
-        if c.id and RailsState.cars then RailsState.cars[c.id] = nil end
+        if c.id and RailsState.cars then
+            local rec = RailsState.cars[c.id]
+            RailsState.cars[c.id] = nil
+            if rec and rec.storage and RailsDropStore then RailsDropStore(rec.storage) end
+        end
     end
     if ok then
         RailsMarkDirty('trains')

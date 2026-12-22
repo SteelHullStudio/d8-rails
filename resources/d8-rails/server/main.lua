@@ -228,13 +228,6 @@ local function saveTrains()
     SetResourceKvp('d8rails:trains', list)
 end
 
-local function saveStorage()
-    SetResourceKvp('d8rails:storage', {
-        nextId = RailsState.nextStorageId,
-        carts = RailsState.cartStorage,
-    })
-end
-
 local function saveWrecks()
     local repaired = {}
     for id, w in pairs(RailsState.wrecks) do
@@ -245,13 +238,22 @@ local function saveWrecks()
     SetResourceKvp('d8rails:wrecks', repaired)
 end
 
+-- Each part by itself: one that cannot be saved (Day8Core refuses a value over 64 KB) is reported and does not keep the
+-- others from being saved, now and later.
+local reported = {}
 function RailsSaveAll(force)
     if not Config.EnablePersistence then return end
-    if force or RailsState.dirty.tracks then saveTracks(); RailsState.dirty.tracks = nil end
-    if force or RailsState.dirty.barriers then saveBarriers(); RailsState.dirty.barriers = nil end
-    if force or RailsState.dirty.trains then saveTrains(); RailsState.dirty.trains = nil end
-    if force or RailsState.dirty.storage then saveStorage(); RailsState.dirty.storage = nil end
-    if force or RailsState.dirty.wrecks then saveWrecks(); RailsState.dirty.wrecks = nil end
+    for _, part in ipairs({ { 'tracks', saveTracks }, { 'barriers', saveBarriers }, { 'trains', saveTrains }, { 'storage', RailsSaveStorage }, { 'wrecks', saveWrecks } }) do
+        local name, save = part[1], part[2]
+        if save and (force or RailsState.dirty[name]) then
+            RailsState.dirty[name] = nil
+            local ok, why = pcall(save)
+            if not ok and not reported[name] then
+                reported[name] = true
+                RailsLog(('WARNING: the %s could not be saved: %s. The last save stays.'):format(name, tostring(why)))
+            end
+        end
+    end
 end
 
 -- A saved train whose carts hold items is never taken for a double: nobody loses what is in a cart.
@@ -271,13 +273,7 @@ local function restorePersistence()
     local Reuse = D8Rails.Reuse
 
     -- 1. Cart storage
-    local stored = GetResourceKvp('d8rails:storage')
-    if type(stored) == 'table' then
-        RailsState.nextStorageId = tonumber(stored.nextId) or 1
-        if type(stored.carts) == 'table' then
-            RailsState.cartStorage = stored.carts
-        end
-    end
+    if RailsLoadStorage then RailsLoadStorage() end
 
     -- 2. Track pieces & switches
     local savedTracks = GetResourceKvp('d8rails:tracks')
@@ -439,12 +435,14 @@ CreateThread(function()
 
     while true do
         Wait(5000)
+        if RailsSettleStorage then RailsSettleStorage() end
         RailsSaveAll(false)
     end
 end)
 
 AddEventHandler('onResourceStop', function(name)
     if name ~= RES_NAME then return end
+    if RailsReturnLeaving then RailsReturnLeaving() end
     RailsSaveAll(true)
 end)
 
@@ -516,6 +514,12 @@ end)
 exports('GetCartStorage', function(trainId, carIndex)
     if not RailsGetCartStorageItems then return nil end
     return RailsGetCartStorageItems(trainId, carIndex)
+end)
+
+-- The storage a train gets with options.storageKeys, also while that train is away.
+exports('GetStorageByKey', function(key)
+    local store = RailsState.cartStorage['key:' .. tostring(key)]
+    return store and store.items or {}
 end)
 
 exports('SetCartStorage', function(trainId, carIndex, items)

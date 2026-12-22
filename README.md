@@ -68,6 +68,8 @@ After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a v
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
 
+Cargo in a mine cart survives a restart or a crash and is never doubled by one. The game saves what players carry only every 30 seconds, so what was loaded in the last half minute before a crash is not in the cart afterwards, and unloading takes two seconds: the cargo leaves the save before the player gets it.
+
 ## What you hear and see
 
 Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
@@ -121,6 +123,7 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
 | `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
 | `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). When the same piece already lies there (or, with `attach`, is already joined to that end), returns that one: `pieceId, nil, true`. `options.persist = false` keeps the piece out of the save (track laid for a while, gone after a restart). |
+| `GetStorageByKey(key)` | What is in the storage a cart got with `options.storageKeys` of `SpawnManagedTrain` (`{ false, 'my-resource:7:2' }`: a fixed name per car, `false` for a car without one). The cargo waits under that name while the train is away, also over a restart: spawn the train again with the same names and it is in the carts. Items with `save = false` (`SetCartStorage`) are not kept over a restart and players cannot unload them. |
 | `CloseTrackGap(pos, options)` | Closes the gap at the open track end nearest to `pos` (within 1 m) with pieces made to measure, as a player does with a straight piece. `options`: `persist` (`false`: not saved), `owner`, `checkGround` (`false`: do not look for blocks in the way). Returns the piece ids, or `nil, reason`. |
 | `CompleteTrack(from, to, options)` | Lays the whole way from the open end nearest to `from` to the one nearest to `to` (within 1.5 m; `nil`: the best open end within reach): curves, straights, ramps. No player, no items. `options`: as above, plus `maxLength` (metres, `AutoComplete.MaxLength`) and `takeUp` (`true`: may take up overlapping pieces at `from`). Returns the piece ids and `{ length }`, or `nil, reason`; nothing stays when it fails. Take the pieces of both exports up again with `RemoveManagedTrack(id)` for each id. |
 | `GetTrainCars(trainId)` | The cars front to rear: `{ id, index, type, loco, owner, persist, managed, meta }`. The `id` stays with the car when trains join and split; `meta` is what it was spawned with. |

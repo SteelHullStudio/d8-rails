@@ -121,7 +121,10 @@ function RailsTrainCars(trainId)
     return out
 end
 
-local function findCar(carId)
+local findCar
+function RailsCarExists(carId) return findCar(carId) ~= nil end
+
+function findCar(carId)
     for _, tid in ipairs(GetTrains() or {}) do
         local live = GetTrain(tid)
         for i, c in ipairs(live and live.cars or {}) do
