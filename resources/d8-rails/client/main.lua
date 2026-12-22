@@ -103,24 +103,38 @@ local function applyLocoLights(obj, on)
     appliedLights[obj] = (on == true)
 end
 
-local function findNearestLoco()
+-- The lights of a train burn on every locomotive in it.
+local function applyTrainLights(trainId, on)
+    for c = 1, 100 do
+        local obj = GetTrainCarObject(trainId, c)
+        if not obj then return end
+        if appliedLights[obj] ~= on and GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild) then
+            applyLocoLights(obj, on)
+        end
+    end
+end
+
+-- The locomotive whose cab seat is nearest to the player, wherever it is in its train: train, car number, object;
+-- nil when none is within maxRange (default Config.Locomotive.EnterRange).
+local function findNearestLoco(maxRange)
     local me = GetEntityCoords(PlayerPedId())
     if not me then return nil end
-    local maxRange = (Config.Locomotive and Config.Locomotive.EnterRange) or 6.0
-    local bestTrain, bestDist = nil, maxRange
+    local bestT, bestC, bestObj = nil, nil, nil
+    local bestDist = maxRange or (Config.Locomotive and Config.Locomotive.EnterRange) or 6.0
     for t = 1, 512 do
-        local obj = GetTrainCarObject(t, 1)
-        if obj then
+        for c = 1, 100 do
+            local obj = GetTrainCarObject(t, c)
+            if not obj then break end
             local seatPos = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
             if seatPos then
                 local d = #(seatPos - me)
                 if d < bestDist then
-                    bestTrain, bestDist = t, d
+                    bestT, bestC, bestObj, bestDist = t, c, obj, d
                 end
             end
         end
     end
-    return bestTrain
+    return bestT, bestC, bestObj
 end
 
 local function findNearestMineCart()
@@ -400,10 +414,12 @@ RegisterCommand('d8rail_cab', function()
         TriggerServerEvent('d8-rails:leaveCab', exitPos)
         return
     end
-    local t = findNearestLoco()
+    -- The locomotive the prompt is about, else the nearest one. In a coupled train that can be any car.
+    local t, c
+    if look and look.kind == 'shunter' then t, c = look.trainId, look.carIndex else t, c = findNearestLoco() end
     if t then
         if buildActive then toggleBuildMode(true) end
-        TriggerServerEvent('d8-rails:enterCab', t)
+        TriggerServerEvent('d8-rails:enterCab', t, c)
     end
 end)
 RegisterKeyMapping('d8rail_cab', 'Railway: enter or leave locomotive cab', 'keyboard', keys.EnterCab or 'F')
@@ -622,6 +638,9 @@ end)
 -- The cab seat: Day8's AttachPlayerToObject keeps the player at Seat_Driver. A watchdog (seatCheck, 10 Hz) seats
 -- the player again when the seat is lost (the car object was made again, or the player drifted off it) and writes why
 -- to Player.log, so a lost seat never leaves a driver walking around while the server still thinks they drive.
+-- Coupling and uncoupling make every car again and give cars other numbers, or put them in another train: the driver
+-- stays in the cab they sit in, which is the seat nearest to where they are (the next cab is metres away).
+local SEAT_RANGE = 4.0
 local seatHandle = nil
 local seatRetries, seatRetryWindow, seatMissingSince = 0, 0, nil
 
@@ -631,20 +650,34 @@ local function seatCheck()
     if not seatedTrain then return end
     local now = GetGameTimer()
     local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
-    if not obj then
-        seatMissingSince = seatMissingSince or now
-        if now - seatMissingSince > 3000 then
-            seatLog(('train %d car %d is not shown here any more; leaving the cab'):format(seatedTrain, seatedCarIdx))
-            seatMissingSince = nil
-            TriggerServerEvent('d8-rails:leaveCab', nil, 'train not shown')
+    local reason
+    if not obj or obj ~= seatHandle then
+        local t, c, here = findNearestLoco(SEAT_RANGE)
+        if here then
+            if t ~= seatedTrain or c ~= seatedCarIdx then
+                seatLog(('cars were coupled or uncoupled: train %d car %d is train %d car %d now'):format(seatedTrain, seatedCarIdx, t, c))
+                seatedTrain, seatedCarIdx = t, c
+                TriggerServerEvent('d8-rails:seatCar', t, c)
+                sendControl()
+            end
+            obj = here
+        else
+            -- not shown (yet): a car that was just made again takes a moment
+            seatMissingSince = seatMissingSince or now
+            if not obj then
+                if now - seatMissingSince > 3000 then
+                    seatLog(('train %d car %d is not shown here any more; leaving the cab'):format(seatedTrain, seatedCarIdx))
+                    seatMissingSince = nil
+                    TriggerServerEvent('d8-rails:leaveCab', nil, 'train not shown')
+                end
+                return
+            end
+            if now - seatMissingSince < 500 then return end
         end
-        return
+        reason = ('the car object changed (%s -> %s)'):format(tostring(seatHandle), tostring(obj))
     end
     seatMissingSince = nil
-    local reason
-    if obj ~= seatHandle then
-        reason = ('the car object changed (%s -> %s)'):format(tostring(seatHandle), tostring(obj))
-    else
+    if not reason then
         local seat = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
         local me = GetEntityCoords(PlayerPedId())
         if seat and me then
@@ -686,7 +719,7 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
             ctl.cruiseKmh = initial and initial.cruiseKmh or false
             if initial and initial.lights ~= nil then
                 trainLights[trainId] = initial.lights == true
-                applyLocoLights(obj, trainLights[trainId])
+                applyTrainLights(trainId, trainLights[trainId])
             end
             Notify('Entered locomotive cab. W/S: throttle/brake, R: reverse, Space: handbrake, C: cruise, L: lights, H: horn, G: barrier, V: camera, F: exit.')
         else
@@ -715,14 +748,11 @@ end)
 
 RegisterNetEvent('d8-rails:lights', function(trainId, on)
     trainLights[trainId] = (on == true)
-    local obj = GetTrainCarObject(trainId, 1)
-    if obj then
-        applyLocoLights(obj, trainLights[trainId])
-    end
+    applyTrainLights(trainId, trainLights[trainId])
 end)
 
-RegisterNetEvent('d8-rails:cabAnim', function(trainId, mode)
-    local obj = GetTrainCarObject(trainId, 1)
+RegisterNetEvent('d8-rails:cabAnim', function(trainId, mode, carIdx)
+    local obj = GetTrainCarObject(trainId, carIdx or 1)
     if not obj then return end
     if mode == 'start' then
         PlayModelAnimation(obj, 'EngineStart', { layer = 0 })
@@ -766,7 +796,7 @@ AddEventHandler('interactionPressed', function(id)
     elseif look.use == 'refuel' then
         TriggerServerEvent('d8-rails:refuel')
     elseif look.use == 'cab' then
-        TriggerServerEvent('d8-rails:enterCab', look.trainId)
+        TriggerServerEvent('d8-rails:enterCab', look.trainId, look.carIndex)
     end
 end)
 
@@ -878,10 +908,7 @@ CreateThread(function()
     while true do
         Wait(500)
         for trainId, on in pairs(trainLights) do
-            local obj = GetTrainCarObject(trainId, 1)
-            if obj and appliedLights[obj] ~= on then
-                applyLocoLights(obj, on)
-            end
+            applyTrainLights(trainId, on)
         end
 
         -- Fallback for the held item (the activeItemChanged event is the fast path): once a second.

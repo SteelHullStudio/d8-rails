@@ -18,6 +18,47 @@ local function findLocoIndex(liveTrain)
     return nil
 end
 
+-- The locomotive the driver sits in. Coupling and uncoupling give cars other numbers; the driver's game then tells the
+-- new one (d8-rails:seatCar). Until it has, and for a train nobody drives: the first locomotive.
+local function driverCar(live, st)
+    local i = st and st.driverCar
+    local car = i and live and type(live.cars) == 'table' and live.cars[i]
+    if car and car.loco then return i end
+    return findLocoIndex(live)
+end
+
+-- Day8Core drives a train the way its first locomotive faces. True when locomotive carIndex faces the other way: for
+-- the driver in that one forward and reverse are swapped.
+local function facesOtherWay(live, carIndex)
+    local first = findLocoIndex(live)
+    local a, b = first and live.cars[first], carIndex and live.cars[carIndex]
+    return a ~= nil and b ~= nil and (a.flipped == true) ~= (b.flipped == true)
+end
+
+-- The locomotive nearest to a position, wherever it is in its train: trainId, car number; nil when none is within range.
+local function nearestLoco(pos, range)
+    local bestT, bestC, bestD = nil, nil, range
+    for _, tid in ipairs(GetTrains() or {}) do
+        local live = GetTrain(tid)
+        for i, c in ipairs(live and live.cars or {}) do
+            local at = c.loco and GetTrainCarPosition(tid, i) or nil
+            local d = at and RailsDist3(at, pos)
+            if d and d < bestD then bestT, bestC, bestD = tid, i, d end
+        end
+    end
+    return bestT, bestC
+end
+
+-- A train that lost its driver: no throttle, brakes on.
+local function brakeTrain(trainId, live)
+    SetTrainControl(trainId, {
+        throttle = 0,
+        brake = 1,
+        handbrake = live.handbrake == true,
+        cruiseKmh = false,
+    })
+end
+
 -- A train with the same cars, in the same order, whose front already stands where this one would go (spawned again
 -- after a restart, the showcase train over the one a crash left behind): its id, or nil. trackPos is a FindTrack
 -- result or a position.
@@ -132,23 +173,18 @@ local function unseatDriver(source, exitPos, why)
     RailsState.driverToTrain[source] = nil
     local st = RailsState.trains[trainId]
     local live = GetTrain(trainId)
+    local locoIdx = driverCar(live, st) or 1
     if st then
-        st.driver = nil
+        st.driver, st.driverCar, st.lastCar = nil, nil, locoIdx
     end
     if live then
-        SetTrainControl(trainId, {
-            throttle = 0,
-            brake = 1,
-            handbrake = live.handbrake == true,
-            cruiseKmh = false,
-        })
-        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop')
+        brakeTrain(trainId, live)
+        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop', locoIdx)
     end
     TriggerClientEvent('d8-rails:seat', source, false)
 
     -- Move player cleanly to Exit_L / Exit_R if the client supplied a valid nearby exit position.
     if type(exitPos) == 'table' and exitPos.x and exitPos.y and exitPos.z and live and live.front then
-        local locoIdx = findLocoIndex(live) or 1
         local carPos = GetTrainCarPosition(trainId, locoIdx)
         local ref = carPos or live.front
         if RailsDist3(ref, exitPos) <= 7.0 then
@@ -167,12 +203,14 @@ RegisterNetEvent('d8-rails:enterCab', {
     rate = 3,
     burst = 5,
     maxBytes = 128,
-    args = { 'integer' },
-}, function(trainId)
+    args = { 'integer', 'integer?' },
+}, function(trainId, carIndex)
     local source = source
     local live = GetTrain(trainId)
     if not live then return end
-    local locoIdx = findLocoIndex(live)
+    -- the locomotive the player stands at (a coupled train can have more than one); without a number the first
+    local asked = carIndex and type(live.cars) == 'table' and live.cars[carIndex]
+    local locoIdx = asked and asked.loco and carIndex or findLocoIndex(live)
     if not locoIdx then
         Notify(source, 'This train has no locomotive.')
         return
@@ -218,17 +256,23 @@ RegisterNetEvent('d8-rails:enterCab', {
         unseatDriver(source, nil, 'entered another cab')
     end
 
-    st.driver = source
+    st.driver, st.driverCar = source, locoIdx
     st.outOfFuelNotified = false
     RailsState.driverToTrain[source] = trainId
+    -- The reverser is as it was left in this cab; in a cab nobody drove from yet, forward is where it faces.
+    local reverse = false
+    if st.lastCar == locoIdx or (not st.lastCar and not facesOtherWay(live, locoIdx)) then
+        reverse = (live.reverse == true) ~= facesOtherWay(live, locoIdx)
+    end
     TriggerClientEvent('d8-rails:seat', source, trainId, locoIdx, {
-        reverse = live.reverse == true,
+        reverse = reverse,
         handbrake = live.handbrake == true,
         cruiseKmh = live.cruiseKmh or false,
         lights = st.lights == true,
     })
-    TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start')
-    RailsLog(('%s entered the cab of train #%d.'):format(p.name or ('player ' .. tostring(source)), trainId))
+    TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', locoIdx)
+    RailsLog(('%s entered the cab of train #%d%s.'):format(p.name or ('player ' .. tostring(source)), trainId,
+        #live.cars > 1 and (' (car %d of %d)'):format(locoIdx, #live.cars) or ''))
     TriggerEvent('d8-rails:driverEntered', source, trainId)
 end)
 
@@ -240,6 +284,48 @@ RegisterNetEvent('d8-rails:leaveCab', {
 }, function(exitPos, why)
     local source = source
     unseatDriver(source, exitPos, why and ('client: ' .. why:sub(1, 120)) or 'pressed F')
+end)
+
+-- The driver's locomotive got another number, or came into another train (cars were coupled or uncoupled). The driver's
+-- game keeps them in the cab they sit in and tells which car that is now.
+RegisterNetEvent('d8-rails:seatCar', {
+    rate = 5,
+    burst = 10,
+    maxBytes = 64,
+    args = { 'integer', 'integer' },
+}, function(trainId, carIndex)
+    local source = source
+    local oldId = RailsState.driverToTrain[source]
+    if not oldId then return end
+    local live = GetTrain(trainId)
+    local car = live and type(live.cars) == 'table' and live.cars[carIndex]
+    local st = RailsState.trains[trainId]
+    if not car or not car.loco or not st then return end
+    local p = GetPlayer(source)
+    local at = GetTrainCarPosition(trainId, carIndex)
+    if not p or not p.position or not at or RailsDist3(p.position, at) > 12.0 then return end
+    if st.driver and st.driver ~= source then
+        unseatDriver(source, nil, 'the train has another driver')
+        return
+    end
+    if trainId ~= oldId then
+        -- uncoupled: the driver left with this part, the other part stays behind and brakes
+        local old, oldLive = RailsState.trains[oldId], GetTrain(oldId)
+        if old and old.driver == source then
+            old.driver, old.driverCar = nil, nil
+            if oldLive then brakeTrain(oldId, oldLive) end
+        end
+        RailsState.driverToTrain[source] = trainId
+        st.driver = source
+        st.outOfFuelNotified = false
+        TriggerEvent('d8-rails:driverExited', source, oldId)
+        TriggerEvent('d8-rails:driverEntered', source, trainId)
+    end
+    st.driverCar = carIndex
+    -- the car objects were made again: engine and door as they were
+    TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', carIndex)
+    RailsLog(('%s drives train #%d from car %d of %d now (cars were coupled or uncoupled).')
+        :format(p.name or ('player ' .. tostring(source)), trainId, carIndex, #live.cars))
 end)
 
 RegisterNetEvent('d8-rails:control', {
@@ -284,7 +370,7 @@ RegisterNetEvent('d8-rails:control', {
     SetTrainControl(trainId, {
         throttle = throttle,
         brake = brake,
-        reverse = reverse,
+        reverse = reverse ~= facesOtherWay(live, driverCar(live, st)),
         handbrake = handbrake,
         cruiseKmh = cruiseKmh,
     })
@@ -300,8 +386,7 @@ RegisterNetEvent('d8-rails:horn', {
     if not trainId then return end
     local live = GetTrain(trainId)
     if not live then return end
-    local locoIdx = findLocoIndex(live) or 1
-    TriggerClientEvent('d8-rails:horn', -1, trainId, locoIdx)
+    TriggerClientEvent('d8-rails:horn', -1, trainId, driverCar(live, RailsState.trains[trainId]) or 1)
 end)
 
 RegisterNetEvent('d8-rails:toggleLights', {
@@ -323,21 +408,7 @@ local function doRefuel(source)
     local p = GetPlayer(source)
     if not p or not p.position then return end
 
-    local targetId = RailsState.driverToTrain[source]
-    if not targetId then
-        local bestD = 7.0
-        for _, tid in ipairs(GetTrains() or {}) do
-            local live = GetTrain(tid)
-            local locoIdx = findLocoIndex(live)
-            if locoIdx then
-                local pos = GetTrainCarPosition(tid, locoIdx)
-                if pos then
-                    local d = RailsDist3(pos, p.position)
-                    if d < bestD then targetId, bestD = tid, d end
-                end
-            end
-        end
-    end
+    local targetId = RailsState.driverToTrain[source] or nearestLoco(p.position, 7.0)
 
     if not targetId then
         Notify(source, 'Stand next to a locomotive (or sit in the cab) to refuel.')
@@ -518,10 +589,17 @@ end, false)
 AddEventHandler('trainCoupled', function(trainId, joinedId)
     local stA = RailsState.trains[trainId]
     local stB = RailsState.trains[joinedId]
+    if stA then stA.lastCar = nil end -- the cars have other numbers now
     if stB and stB.driver then
         local drv = stB.driver
-        RailsState.driverToTrain[drv] = nil
-        TriggerClientEvent('d8-rails:seat', drv, false)
+        if stA and not stA.driver then
+            -- the driver of the joined part drives the whole train now, from the same cab
+            stA.driver, stA.driverCar = drv, nil
+            RailsState.driverToTrain[drv] = trainId
+        else
+            RailsState.driverToTrain[drv] = nil
+            TriggerClientEvent('d8-rails:seat', drv, false)
+        end
     end
     if stA and stB then
         stA.fuel = math.min(stA.maxFuel or 1000, (stA.fuel or 0) + (stB.fuel or 0))
@@ -564,6 +642,7 @@ end)
 
 AddEventHandler('trainUncoupled', function(trainId, newTrainId)
     local stA = RailsState.trains[trainId]
+    if stA then stA.lastCar = nil end
     local liveA = GetTrain(trainId)
     local liveB = GetTrain(newTrainId)
     local countA = (liveA and liveA.cars and #liveA.cars) or 1
@@ -987,7 +1066,7 @@ CreateThread(function()
                             handbrake = live.handbrake == true,
                             cruiseKmh = false,
                         })
-                        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop')
+                        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop', driverCar(live, st) or 1)
                         if st.driver and not st.outOfFuelNotified then
                             st.outOfFuelNotified = true
                             Notify(st.driver, 'Locomotive ran out of fuel! Use /railrefuel with gasoline cans.')
@@ -1013,7 +1092,7 @@ CreateThread(function()
                     speedKmh = math.abs(live.speedKmh or 0),
                     throttle = live.throttle or 0,
                     brake = live.brake or 0,
-                    reverse = live.reverse == true,
+                    reverse = (live.reverse == true) ~= facesOtherWay(live, driverCar(live, st)),
                     handbrake = live.handbrake == true,
                     cruiseKmh = live.cruiseKmh or false,
                     fuel = st.fuel or 0,
