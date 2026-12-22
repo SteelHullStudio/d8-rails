@@ -30,6 +30,9 @@ function RailsBindCartStorage(trainId, carIndex, existingStorageId)
     local sid = ensureStorage(existingStorageId)
     RailsState.carStorageMap[trainId] = RailsState.carStorageMap[trainId] or {}
     RailsState.carStorageMap[trainId][carIndex] = sid
+    local live = RailsCar and GetTrain(trainId)
+    local rec = live and live.cars and RailsCar(live.cars[carIndex])
+    if rec then rec.storage = sid end
     RailsUpdateCartWeight(trainId, carIndex)
     return sid
 end

@@ -306,7 +306,7 @@ function RailsGapAt(pos)
 end
 
 -- Lays the pieces of a plan from both ends. Nothing stays when they do not join. Returns the ids, or nil and why.
-local function closeGapOnce(plan, a, b, heldPrefab, owner)
+local function closeGapOnce(plan, a, b, heldPrefab, owner, options)
     local ids = {}
     local function undo(why)
         for i = #ids, 1, -1 do RemoveTrack(ids[i]) end
@@ -337,19 +337,40 @@ local function closeGapOnce(plan, a, b, heldPrefab, owner)
         local live = GetTrackPiece(id)
         RailsState.tracks[id] = {
             id = id, prefab = live.name or plan.poses[i].prefab, pos = RailsVecTable(live.position), yaw = live.yaw, branch = 1,
-            owner = owner, gap = key, gapPrefab = heldPrefab,
+            owner = owner, gap = heldPrefab and key or nil, gapPrefab = heldPrefab,
         }
+        if options and options.persist == false then RailsState.tracks[id].persist = false end
     end
     RailsMarkDirty('tracks')
     return ids
 end
 
-function RailsCloseGap(plan, a, b, heldPrefab, owner)
-    local ids, why = closeGapOnce(plan, a, b, heldPrefab, owner)
+-- heldPrefab: the piece whose item it cost, given back when any part of it is taken up (then all of it goes).
+-- nil: laid by a script; every piece is taken up by itself. options.persist = false keeps it out of the save.
+function RailsCloseGap(plan, a, b, heldPrefab, owner, options)
+    local ids, why = closeGapOnce(plan, a, b, heldPrefab, owner, options)
     if ids then return ids end
     local again = D8Rails.Gap.Plan(a, b, 2)
     if not again then return nil, why end
-    return closeGapOnce(again, a, b, heldPrefab, owner)
+    return closeGapOnce(again, a, b, heldPrefab, owner, options)
+end
+
+-- The export: closes the gap at the open end nearest to pos. options: persist, owner, checkGround.
+-- Returns the piece ids, or nil and why.
+function RailsCloseGapAt(pos, options)
+    options = type(options) == 'table' and options or {}
+    local x, y, z = D8Rails.Reuse.XYZ(pos)
+    if not x then return nil, 'give a position' end
+    local plan, a, b = RailsGapAt({ x = x, y = y, z = z })
+    if not plan then return nil, a end
+    if options.checkGround ~= false then
+        for _, o in ipairs(plan.poses) do
+            D8Rails.Gap.Piece(o.prefab)
+            local ok, why = RailsCheckLevelGround(o.prefab, o, o.yaw, true)
+            if not ok then return nil, why end
+        end
+    end
+    return RailsCloseGap(plan, a, b, nil, options.owner, options)
 end
 
 -- The other pieces that close the same gap go with one of them. The item comes back once, with the last of them.
@@ -604,7 +625,7 @@ RegisterNetEvent('d8-rails:removeTrack', {
         return
     end
     local meta = prefabOrErr and D8Rails.TrackByPrefab[prefabOrErr]
-    if Config.RefundOnRemove and meta then
+    if Config.RefundOnRemove and meta and meta.item then
         GiveItem(source, meta.item, 1)
     end
     TriggerEvent('d8-rails:trackRemoved', source, pieceId, prefabOrErr)
@@ -636,7 +657,7 @@ RegisterNetEvent('d8-rails:removeNearestTrack', {
         return
     end
     local meta = prefabOrErr and D8Rails.TrackByPrefab[prefabOrErr]
-    if Config.RefundOnRemove and meta then
+    if Config.RefundOnRemove and meta and meta.item then
         GiveItem(source, meta.item, 1)
     end
     TriggerEvent('d8-rails:trackRemoved', source, tp.piece, prefabOrErr)

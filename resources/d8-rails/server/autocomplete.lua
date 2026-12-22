@@ -94,7 +94,10 @@ end
 
 -- Every way from the free end nearest to pos, best first (one per other end, at most 6). nil and why when none.
 -- pause: called between ends, to spread the work over ticks.
-function RailsAutoComplete(pos, stock, pause)
+-- limits: to (only towards the open end nearest to that point), takeUp = false (never take up a piece),
+-- maxLength, ends (how many other ends are tried, 8), checkGround = false.
+function RailsAutoComplete(pos, stock, pause, limits)
+    limits = limits or {}
     local best = nil
     for _, e in ipairs(GetFreeTrackEnds(vector3(pos.x, pos.y + D8Rails.RailTop, pos.z), 1.0) or {}) do
         local d = RailsDist3(e.position, { x = pos.x, y = pos.y + D8Rails.RailTop, z = pos.z })
@@ -102,24 +105,33 @@ function RailsAutoComplete(pos, stock, pause)
     end
     if not best then return nil, 'aim at an open end of a track' end
     local a = clientEnd(best.e)
-    local maxLength = cfg().MaxLength or 60
+    local maxLength = tonumber(limits.maxLength) or cfg().MaxLength or 60
     local others = {}
     for _, e in ipairs(GetFreeTrackEnds(best.e.position, maxLength) or {}) do
         local b = clientEnd(e)
         if flatDist(a, b) + math.abs(a.y - b.y) > 0.001 then others[#others + 1] = b end
     end
+    if limits.to then
+        local only, onlyD = nil, 1.5
+        for _, b in ipairs(others) do
+            local d = RailsDist3(b, limits.to)
+            if d < onlyD then only, onlyD = b, d end
+        end
+        others = { only }
+        if not only then return nil, 'no open track end at the place to go to' end
+    end
     if #others == 0 then return nil, ('no other open track end within %d m'):format(maxLength) end
     table.sort(others, function(p, q) return flatDist(p, a) < flatDist(q, a) end)
     local options, reason = {}, nil
     local line = tail(a, 4)
-    for i = 1, math.min(#others, 8) do
+    for i = 1, math.min(#others, limits.ends or 8) do
         local b, found = others[i], nil
         if pause then pause() end
         local function accept(o)
             if not o then return false end
             local taken = {}
             for _, t in ipairs(o.take) do taken[t.id] = true end
-            local why = blocked(o.poses, o.a, o.b, taken)
+            local why = limits.checkGround ~= false and blocked(o.poses, o.a, o.b, taken) or nil
             if why then reason = reason or why return false end
             found = o
             return true
@@ -127,7 +139,7 @@ function RailsAutoComplete(pos, stock, pause)
         if not accept(withGap(a, b, {}, stock)) then
             -- the ends overlap or lie too close for the bend: take up the last piece or pieces first
             local len, side = D8Rails.Gap.Measure(a, b)
-            if len and len > -6 and len < 5 and math.abs(side) < 1.5 and math.abs(side) > 0.003 then
+            if limits.takeUp ~= false and len and len > -6 and len < 5 and math.abs(side) < 1.5 and math.abs(side) > 0.003 then
                 local taken = {}
                 for _, t in ipairs(line) do
                     taken[#taken + 1] = t
@@ -228,7 +240,10 @@ local function takeAll(source, need, done)
 end
 
 -- Lays an option. Nothing stays when a part fails. Returns the ids, or nil and why.
-function RailsLayComplete(o, owner)
+-- options: persist = false keeps it out of the save; script = true: no items were paid, so no piece gives any back
+-- and every piece is taken up by itself.
+function RailsLayComplete(o, owner, options)
+    options = options or {}
     local ids, taken = {}, {}
     local function undo(why)
         for i = #ids, 1, -1 do RemoveTrack(ids[i]) RailsState.tracks[ids[i]] = nil end
@@ -255,9 +270,10 @@ function RailsLayComplete(o, owner)
             if not id then return undo(err) end
             ids[#ids + 1] = id
             local live = GetTrackPiece(id)
-            local fit = pc.prefab ~= pc.pay
+            local fit = pc.prefab ~= pc.pay and not options.script
             RailsState.tracks[id] = { id = id, prefab = pc.prefab, pos = RailsVecTable(live.position), yaw = live.yaw, branch = 1, owner = owner,
                 gap = fit and ('auto-%d-%.2f-%.2f'):format(id, live.position.x, live.position.z) or nil, gapPrefab = fit and pc.pay or nil }
+            if options.persist == false then RailsState.tracks[id].persist = false end
             for _, c in ipairs(live.connectors) do
                 if c.name ~= pc.connector then at = { x = c.position.x, y = c.position.y, z = c.position.z, yaw = (c.yaw + 180) % 360 } end
             end
@@ -266,11 +282,33 @@ function RailsLayComplete(o, owner)
     end
     local plan = D8Rails.Gap.Plan(ends[1], ends[2])
     if not plan then return undo('the ends do not meet') end
-    local closing, err = RailsCloseGap(plan, ends[1], ends[2], o.last, owner)
+    local closing, err = RailsCloseGap(plan, ends[1], ends[2], not options.script and o.last or nil, owner, options)
     if not closing then return undo(err) end
     for _, id in ipairs(closing) do ids[#ids + 1] = id end
     RailsMarkDirty('tracks')
     return ids, taken
+end
+
+-- The export: lays the way from the open end nearest to `from` to the one nearest to `to` (nil: the best one within
+-- reach), without a player and without items. options: persist, owner, maxLength, takeUp, checkGround.
+-- Returns the piece ids and { length = metres }, or nil and why.
+function RailsCompleteBetween(from, to, options)
+    options = type(options) == 'table' and options or {}
+    local x, y, z = D8Rails.Reuse.XYZ(from)
+    if not x then return nil, 'give a position' end
+    local tx, ty, tz = nil, nil, nil
+    if to ~= nil then
+        tx, ty, tz = D8Rails.Reuse.XYZ(to)
+        if not tx then return nil, 'the place to go to is not a position' end
+    end
+    local stock = {}
+    for _, prefab in ipairs(D8Rails.Route.Prefabs) do stock[prefab] = 1000 end
+    local found, why = RailsAutoComplete({ x = x, y = y, z = z }, stock, nil, { to = tx and { x = tx, y = ty, z = tz } or nil,
+        takeUp = options.takeUp == true, maxLength = options.maxLength, ends = 3, checkGround = options.checkGround })
+    if not found then return nil, why end
+    local ids, err = RailsLayComplete(found[1], options.owner, { persist = options.persist, script = true })
+    if not ids then return nil, err end
+    return ids, { length = found[1].length }
 end
 
 RegisterNetEvent('d8-rails:complete', { rate = 1, burst = 3, maxBytes = 128, args = { 'number', 'number', 'number' } }, function(x, y, z)

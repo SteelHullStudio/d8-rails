@@ -1,15 +1,6 @@
 -- d8-rails trains: locomotive driving, fuel consumption, lights, horn, doors,
 -- coupling/uncoupling, mine cart spawning and driver HUD telemetry.
 
-local function hasLocoInConsist(consist)
-    if type(consist) ~= 'table' then return false end
-    for _, carType in ipairs(consist) do
-        local def = RailsState.registeredCars[carType]
-        if def and def.loco then return true end
-    end
-    return false
-end
-
 local function findLocoIndex(liveTrain)
     if not liveTrain or type(liveTrain.cars) ~= 'table' then return nil end
     for i, c in ipairs(liveTrain.cars) do
@@ -116,7 +107,7 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     local maxFuel = math.min(tonumber(options.maxFuel) or math.huge, tankSize(consist))
     local startFuel = tonumber(options.fuel)
     if startFuel == nil then
-        startFuel = hasLocoInConsist(consist) and (locoCfg.StartFuel or 250) or 0
+        startFuel = locoCount(consist) > 0 and (locoCfg.StartFuel or 250) or 0
     end
     startFuel = math.max(0, math.min(maxFuel, startFuel))
 
@@ -146,6 +137,8 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
         end
     end
 
+    if RailsTagCars then RailsTagCars(trainId, options) end
+
     if options.handbrake then
         SetTrainControl(trainId, { throttle = 0, brake = 1, handbrake = true })
     end
@@ -172,9 +165,13 @@ function RailsDeleteTrainInternal(trainId)
         TriggerEvent('d8-rails:driverExited', drv, trainId)
     end
 
+    local live = GetTrain(trainId)
     local ok = DeleteTrain(trainId)
     RailsState.trains[trainId] = nil
     RailsState.carStorageMap[trainId] = nil
+    for _, c in ipairs(ok and live and live.cars or {}) do
+        if c.id and RailsState.cars then RailsState.cars[c.id] = nil end
+    end
     if ok then
         RailsMarkDirty('trains')
         TriggerEvent('d8-rails:trainDeleted', trainId)
@@ -670,11 +667,12 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
         stA.maxFuel = math.max(stA.maxFuel or 0, stB.maxFuel or 0, tankSize(whole and whole.cars))
         stA.fuel = math.min(stA.maxFuel, (stA.fuel or 0) + (stB.fuel or 0))
     end
-    -- Re-sync storage mappings for the combined consist.
+    -- Every mine cart keeps its own storage: by the car's id, or by number when the game gives no ids.
+    local synced = RailsSyncStorage and RailsSyncStorage(trainId)
     local mapA = RailsState.carStorageMap[trainId] or {}
     local mapB = RailsState.carStorageMap[joinedId] or {}
     local live = GetTrain(trainId)
-    if live and live.cars then
+    if not synced and live and live.cars then
         local combined = {}
         local bOffset = #live.cars
         local bCount = 0
@@ -731,6 +729,10 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
         owner = stA and stA.owner or nil,
     }
 
+    if RailsSyncStorage and RailsSyncStorage(trainId) and RailsSyncStorage(newTrainId) then
+        RailsMarkDirty('trains')
+        return
+    end
     local oldMap = RailsState.carStorageMap[trainId] or {}
     local newMapA, newMapB = {}, {}
     for idx, sid in pairs(oldMap) do
@@ -934,6 +936,11 @@ function RailsCanPickUp(tid, idx)
     local carType = live.cars[idx].type
     local st = RailsState.trains[tid]
     if not D8Rails.ItemByCar[carType] then return false, 'That rail car cannot be picked up.' end
+    local rec = RailsState.cars and RailsState.cars[live.cars[idx].id or 0]
+    if rec and rec.managed then
+        local label = type(rec.meta) == 'table' and rec.meta.label
+        return false, label and ('This belongs to ' .. tostring(label) .. ': bring it back to its depot.') or 'This rail car is not yours to take.'
+    end
     if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
     if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end

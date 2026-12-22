@@ -223,29 +223,7 @@ end
 local function saveTrains()
     local list = {}
     for id, st in pairs(RailsState.trains) do
-        if st.persist ~= false then
-            local live = GetTrain(id)
-            if live and live.front then
-                local consist = {}
-                local storageIds = {}
-                local smap = RailsState.carStorageMap[id] or {}
-                for i, c in ipairs(live.cars or {}) do
-                    consist[i] = c.type
-                    storageIds[i] = smap[i] or false
-                end
-                list[#list + 1] = {
-                    consist = consist,
-                    front = RailsVecTable(live.front),
-                    fuel = st.fuel,
-                    maxFuel = st.maxFuel,
-                    lights = st.lights == true,
-                    handbrake = live.handbrake == true,
-                    owner = st.owner,
-                    storageIds = storageIds,
-                    meta = st.meta,
-                }
-            end
-        end
+        for _, part in ipairs(RailsSavedParts(id, st)) do list[#list + 1] = part end
     end
     SetResourceKvp('d8rails:trains', list)
 end
@@ -392,6 +370,12 @@ local function restorePersistence()
             if type(t.consist) == 'table' and #t.consist > 0 and t.front then
                 local tp = FindTrack(vector3(t.front.x, t.front.y, t.front.z), 4.0)
                 if tp then
+                    -- the way it faced: FindTrack gives the direction of the track, not of the train
+                    if t.rear and tp.heading then
+                        local h = math.rad(tp.heading)
+                        local along = (t.front.x - t.rear.x) * math.sin(h) + (t.front.z - t.rear.z) * math.cos(h)
+                        tp.dir = along < 0 and -1 or 1
+                    end
                     local keep = holdsItems(t)
                     if keep and RailsFindTrain and RailsFindTrain(t.consist, tp) then
                         RailsLog(('A saved train (%s) stands on another one at %.1f %.1f %.1f; kept because its carts hold items.')
@@ -480,8 +464,16 @@ end)
 
 exports('SpawnManagedTrain', function(consist, trackPos, options)
     if not RailsSpawnTrainInternal then return nil, 'train system not initialized' end
-    return RailsSpawnTrainInternal(consist, trackPos, options)
+    -- it belongs to the resource that spawns it: players cannot take it up as an item (managed = false: they can)
+    local o = {}
+    for k, v in pairs(type(options) == 'table' and options or {}) do o[k] = v end
+    o.managed = o.managed ~= false
+    return RailsSpawnTrainInternal(consist, trackPos, o)
 end)
+
+exports('GetTrainCars', function(trainId) return RailsTrainCars(trainId) end)
+exports('SetCarInfo', function(carId, info) return RailsSetCarInfo(carId, info) end)
+exports('RemoveManagedCars', function(carIds) return RailsRemoveCars(carIds) end)
 
 exports('DeleteManagedTrain', function(trainId)
     if not RailsDeleteTrainInternal then return false end
@@ -538,6 +530,14 @@ end)
 exports('RemoveManagedTrack', function(pieceId)
     if not RailsRemoveTrackInternal then return false, 'building system not initialized' end
     return RailsRemoveTrackInternal(pieceId)
+end)
+
+exports('CloseTrackGap', function(pos, options)
+    return RailsCloseGapAt(pos, options)
+end)
+
+exports('CompleteTrack', function(from, to, options)
+    return RailsCompleteBetween(from, to, options)
 end)
 
 exports('SetManagedSwitch', function(pieceId, branch)

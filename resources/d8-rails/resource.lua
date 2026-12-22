@@ -27,6 +27,7 @@ server_scripts {
     'server/barriers.lua',
     'server/trains.lua',
     'server/storage.lua',
+    'server/cars.lua',
     'server/wrecks.lua',
     'server/collision.lua',
     'server/look.lua',
