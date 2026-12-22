@@ -13,23 +13,32 @@ local SETTLE_S = 35
 local WRITE_MS = 2200 -- Day8Core writes stored values at most every 2 s
 local KEY = 'd8rails:cart:'
 local leaving = {} -- { sid, item }: on the way to a player
-local arriving = {} -- { sid, items }: taken from a player, not in the cart yet
+local arriving = {} -- { sid, kinds }: taken from a player, not in the cart yet
 
 local function bootTime() return os.time() - math.floor((GetGameTimer() or 0) / 1000) end
 
--- Items with quality are kept apart by it (quality 0: an item that has none).
-local function same(e, name, quality) return e.name == name and (e.quality or 0) == (quality or 0) and e.save ~= false end
+-- Items are kept apart by quality (0: an item that has none) and by wear: durability is what is left before it breaks,
+-- maxDurability what repairs left of the maximum, both 0-1 as Day8 tells them; nil: not known, or it does not wear.
+local function kindKey(e)
+    return ('%s|%d|%s|%s'):format(e.name, e.quality or 0, tostring(e.durability), tostring(e.maxDurability))
+end
 
-local function countOf(store, name, quality)
+local function same(e, item) return e.save ~= false and e.name == item.name and kindKey(e) == kindKey(item) end
+
+local function newItem(name, count, like)
+    return { name = name, count = count, quality = like.quality or 0, durability = like.durability, maxDurability = like.maxDurability }
+end
+
+local function countOf(store, item)
     local n = 0
-    for _, e in ipairs(store.items) do if same(e, name, quality) then n = n + (tonumber(e.count) or 0) end end
+    for _, e in ipairs(store.items) do if same(e, item) then n = n + (tonumber(e.count) or 0) end end
     return n
 end
 
-local function takeOut(items, name, quality, count)
+local function takeOut(items, item, count)
     for i = #items, 1, -1 do
         local e = items[i]
-        if count > 0 and same(e, name, quality) then
+        if count > 0 and same(e, item) then
             local n = math.min(count, tonumber(e.count) or 0)
             e.count, count = e.count - n, count - n
             if e.count <= 0 then table.remove(items, i) end
@@ -37,16 +46,14 @@ local function takeOut(items, name, quality, count)
     end
 end
 
-local function pendingKey(name, quality) return name .. '|' .. (quality or 0) end
-
 local function putIn(store, item)
     for _, e in ipairs(store.items) do
-        if same(e, item.name, item.quality) then
+        if same(e, item) then
             e.count = e.count + item.count
             return
         end
     end
-    store.items[#store.items + 1] = { name = item.name, count = item.count, quality = item.quality or 0 }
+    store.items[#store.items + 1] = newItem(item.name, item.count, item)
 end
 
 -- Writes one storage now (Day8Core puts it on the disk within 2 s). Items marked save = false are left out.
@@ -61,7 +68,7 @@ function RailsSaveStore(sid)
     for _, e in ipairs(store.items) do if e.save ~= false then items[#items + 1] = e end end
     for _, p in pairs(store.pending or {}) do
         pending = pending or {}
-        pending[#pending + 1] = { name = p.name, quality = p.quality, count = math.min(p.count, countOf(store, p.name, p.quality)) }
+        pending[#pending + 1] = newItem(p.name, math.min(p.count, countOf(store, p)), p)
     end
     if #items == 0 then DeleteResourceKvp(KEY .. sid) return end
     SetResourceKvp(KEY .. sid, { items = items, pending = pending, boot = pending and bootTime() or nil })
@@ -90,10 +97,12 @@ function RailsLoadStorage()
                 local restarted = math.abs((tonumber(saved.boot) or 0) - bootTime()) > 10
                 for _, p in ipairs(saved.pending) do
                     if restarted then
-                        takeOut(store.items, p.name, p.quality, tonumber(p.count) or 0)
+                        takeOut(store.items, p, tonumber(p.count) or 0)
                     else
                         store.pending = store.pending or {}
-                        store.pending[pendingKey(p.name, p.quality)] = { name = p.name, quality = p.quality, count = p.count, at = GetGameTimer() }
+                        local again = newItem(p.name, p.count, p)
+                        again.at = GetGameTimer()
+                        store.pending[kindKey(p)] = again
                     end
                 end
             end
@@ -129,7 +138,7 @@ function RailsReturnLeaving()
         l.done = true
     end
     leaving = {}
-    for _, a in ipairs(arriving) do a.arrive(a.items) end
+    for _, a in ipairs(arriving) do a.arrive(a.kinds) end
     arriving = {}
 end
 
@@ -252,14 +261,14 @@ end
 local function firstQualities(inv, name, count)
     local out = {}
     for _, it in ipairs(stacksOf(inv, name)) do
-        if (it.quality or 0) > 0 then
+        if (it.quality or 0) > 0 and not it.mods then
             for _ = 1, it.count do if #out < count then out[#out + 1] = it.quality end end
         end
     end
     return out
 end
 
--- TakeItem does not tell which ones it took: what is missing afterwards are those. (Not simply the first ones: the game
+-- For a Day8Core whose TakeItem does not tell which ones it took: what is missing afterwards are those. (Not simply the first ones: the game
 -- skips items with mods on them, and the list does not say which have them.) When it does not add up, because the player
 -- dropped or picked one up meanwhile, the lower quality counts, so that nobody gets a better one out than went in.
 local function takenQualities(before, after, name, count)
@@ -281,6 +290,17 @@ local function takenQualities(before, after, name, count)
     return out
 end
 
+-- What `count` of an item will probably be, to see whether it fits: one entry for each that has quality or wear.
+local function firstKinds(inv, name, count)
+    local out = {}
+    for _, it in ipairs(stacksOf(inv, name)) do
+        if not it.mods and ((it.quality or 0) > 0 or it.durability) then
+            for _ = 1, it.count do if #out < count then out[#out + 1] = newItem(name, 1, it) end end
+        end
+    end
+    return out
+end
+
 local function sendCartState(source, trainId, carIndex, store)
     GetInventory(source, function(inv)
         -- Aggregate player inventory by item name for clean deposit selection.
@@ -298,8 +318,10 @@ local function sendCartState(source, trainId, carIndex, store)
                         end
                         byName[it.name].quality, byName[it.name].qualities = shown[1], shown
                     end
+                    byName[it.name].durability = it.durability
                 else
                     byName[it.name].count = byName[it.name].count + it.count
+                    byName[it.name].durability = nil -- several: not one number
                 end
             end
         end
@@ -351,36 +373,39 @@ local function deposit(source, trainId, carIndex, itemName, count, sid)
     GetInventory(source, function(before)
         if type(before) ~= 'table' then return fail('Deposit failed: your game did not answer, try again.') end
         local store = RailsState.cartStorage[sid] or { items = {} }
-        -- a slot for each quality that is not in the cart yet
+        -- a slot for each quality and wear that is not in the cart yet
         local new, seen = 0, {}
-        local qualities = firstQualities(before, itemName, count)
-        for _, q in ipairs(#qualities > 0 and qualities or { 0 }) do
-            if not seen[q] then
-                seen[q] = true
+        local kinds = firstKinds(before, itemName, count)
+        for _, k in ipairs(#kinds > 0 and kinds or { newItem(itemName, 1, {}) }) do
+            if not seen[kindKey(k)] then
+                seen[kindKey(k)] = true
                 local there = false
-                for _, e in ipairs(store.items) do if same(e, itemName, q) then there = true break end end
+                for _, e in ipairs(store.items) do if same(e, k) then there = true break end end
                 if not there then new = new + 1 end
             end
         end
         if new > 0 and #store.items + new > ((Config.MineCart and Config.MineCart.MaxSlots) or 16) then
             return fail('Mine cart storage is full.')
         end
-        TakeItem(source, itemName, count, function(ok, reason)
+        TakeItem(source, itemName, count, function(ok, reason, taken)
             if not ok then return fail('Deposit failed: ' .. tostring(reason)) end
-            local one = { sid = sid, items = qualities }
+            local one = { sid = sid, kinds = kinds }
             function one.arrive(list)
                 -- the cart may have changed while the player's game answered
                 local cart = RailsState.cartStorage[sid] or { items = {} }
                 RailsState.cartStorage[sid] = cart
                 cart.pending = cart.pending or {}
-                local function add(quality, n)
-                    putIn(cart, { name = itemName, count = n, quality = quality })
-                    local key = pendingKey(itemName, quality)
-                    local p = cart.pending[key]
-                    cart.pending[key] = { name = itemName, quality = quality, count = (p and p.count or 0) + n, at = GetGameTimer() }
+                local rest = count
+                local function add(item)
+                    putIn(cart, item)
+                    local p = cart.pending[kindKey(item)]
+                    local waiting = newItem(itemName, (p and p.count or 0) + item.count, item)
+                    waiting.at = GetGameTimer()
+                    cart.pending[kindKey(item)] = waiting
+                    rest = rest - item.count
                 end
-                for _, q in ipairs(list) do add(q, 1) end
-                if count > #list then add(0, count - #list) end
+                for _, k in ipairs(list) do add(newItem(itemName, k.count, k)) end
+                if rest > 0 then add(newItem(itemName, rest, {})) end
                 RailsSaveStore(sid)
             end
             local function arrived(list)
@@ -396,8 +421,13 @@ local function deposit(source, trainId, carIndex, itemName, count, sid)
                 depositDone(source)
             end
             arriving[#arriving + 1] = one
-            if #qualities == 0 or not GetPlayer(source) then return arrived(qualities) end
-            GetInventory(source, function(after) arrived(takenQualities(before, after, itemName, count)) end)
+            if type(taken) == 'table' then return arrived(taken) end -- Day8Core told what it took
+            if #kinds == 0 or not GetPlayer(source) then return arrived(kinds) end
+            GetInventory(source, function(after)
+                local list = {}
+                for i, q in ipairs(takenQualities(before, after, itemName, count)) do list[i] = newItem(itemName, 1, { quality = q }) end
+                arrived(list)
+            end)
         end)
     end)
 end
@@ -448,13 +478,13 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
 
     -- out of the cart and out of the save first, then to the player
     local take = math.min(count, entry.count)
-    local out = { sid = sid, item = { name = entry.name, count = take, quality = entry.quality or 0 } }
+    local out = { sid = sid, item = newItem(entry.name, take, entry) }
     entry.count = entry.count - take
     if entry.count <= 0 then
         table.remove(store.items, slotIndex)
     end
-    local p = store.pending and store.pending[pendingKey(entry.name, entry.quality)]
-    if p then p.count = math.min(p.count, countOf(store, entry.name, entry.quality)) end
+    local p = store.pending and store.pending[kindKey(entry)]
+    if p then p.count = math.min(p.count, countOf(store, entry)) end
     leaving[#leaving + 1] = out
     RailsSaveStore(sid)
     RailsUpdateCartWeight(trainId, carIndex)
@@ -467,10 +497,14 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
         for i, l in ipairs(leaving) do if l == out then table.remove(leaving, i) break end end
         local quality = out.item.quality > 0 and out.item.quality or nil
         local ok, giveErr = false, 'you left'
-        -- items with quality do not stack: one by one
-        local each = quality and 1 or out.item.count
+        local wear = nil
+        if out.item.durability or out.item.maxDurability then
+            wear = { durability = out.item.durability, maxDurability = out.item.maxDurability }
+        end
+        -- items with quality or wear do not stack: one by one
+        local each = (quality or wear) and 1 or out.item.count
         while out.item.count > 0 and GetPlayer(source) do
-            ok, giveErr = GiveItem(source, out.item.name, each, quality)
+            ok, giveErr = GiveItem(source, out.item.name, each, quality, wear)
             if not ok then break end
             out.item.count = out.item.count - each
         end
