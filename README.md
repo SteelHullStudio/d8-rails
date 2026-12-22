@@ -54,10 +54,10 @@ Then `F` at the cab enters the locomotive, `Space` releases the handbrake and `W
 
 - `Eye` (`{ x = 0.24, y = 0.05, z = 0.26, pitch = 2 }`): the eyes in first person, in metres right, up and forward of the driver's place, and how many degrees down they look at the start.
 - `Camera` (`{ distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' }`): the camera outside. `false`: the game's own third person camera.
-- `Hands` (`false`): `true` lets the driver keep and use what they hold.
-- `DriverPose` (`true`): the driver's hands on the levers.
+- `Hands` (`false`): `true` lets the driver keep and use what they hold. The players around see the same: nothing in hand, or the item.
+- `DriverPose` (`true`): the driver's hands on the levers. An emote takes its place, and when that is over the hands go back.
 
-A `config.lua` without this section uses these values, and so does one with a value that cannot be used (the player's log says which). A Day8Core from before these views (up to 0.7.216) keeps its own camera in the cab, and without the clip `day8:train.json#train_drive` the driver just stands there.
+A `config.lua` without this section uses these values, and so does one with a value that cannot be used (the player's log says which). A Day8Core from before these views (up to 0.7.216) keeps its own camera in the cab, and without the clip `day8:train.json#train_drive` the driver just stands there. With Day8Core 0.7.217 other players still see the item in the driver's hand, and after an emote the pose comes back the next time the driver gets in.
 
 ### Looking at a train
 
