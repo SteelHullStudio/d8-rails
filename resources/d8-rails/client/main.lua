@@ -38,6 +38,7 @@ local lastSnapQuery = 0
 local snapKey, snapChoice, snapCount = nil, 1, 0
 local lastSnapped = false
 local hudSnapSig = nil
+local closingGap, gapHint = false, nil -- the piece in hand closes a gap; or what to do first
 -- Rolling stock preview: the server works out where the car would stand on the track.
 local carPlacement = nil -- { ok, carType, x, y, z, yaw, reason }
 local lastCarQuery, lastCarAim = 0, nil
@@ -175,6 +176,32 @@ local function clearGhost()
     end
 end
 
+-- Auto-complete preview: the ways the server found, the one shown, and its pieces in the world.
+local complete = nil -- { options, choice, ghosts, atMs, pos }
+
+local function clearCompleteGhosts()
+    for _, h in ipairs(complete and complete.ghosts or {}) do DeleteObject(h) end
+    if complete then complete.ghosts = {} end
+end
+
+local function showComplete()
+    clearCompleteGhosts()
+    local o = complete.options[complete.choice]
+    for _, p in ipairs(o.poses) do
+        complete.ghosts[#complete.ghosts + 1] = CreateObject(D8Rails.Bundles.Track .. '?' .. p.m, vector3(p.x, p.y, p.z), p.yaw, { collision = false })
+    end
+    clearGhost()
+    RailsHudSetBuild({ mode = 'complete', length = o.length, cost = o.cost, missing = o.missing, take = o.take,
+        way = complete.choice, ways = #complete.options })
+end
+
+local function endComplete(tellServer)
+    if not complete then return end
+    clearCompleteGhosts()
+    complete = nil
+    if tellServer then TriggerServerEvent('d8-rails:completeCancel') end
+end
+
 local function currentBuildEntry()
     return buildList[buildIndex] or buildList[1]
 end
@@ -189,6 +216,7 @@ local function activeEntry()
 end
 
 local function updateBuildHud()
+    if complete then return end -- the bar shows the auto-complete preview
     local entry = activeEntry()
     if not entry then
         RailsHudSetBuild(nil)
@@ -206,6 +234,8 @@ local function updateBuildHud()
         mode = held and 'held' or 'build',
         count = held and heldCount or nil,
         snapped = lastSnapped and entry.kind == 'track' or nil,
+        closes = (closingGap and entry.kind == 'track') or nil,
+        hint = entry.kind == 'track' and gapHint or nil,
         way = (lastSnapped and snapCount > 1) and snapChoice or nil,
         ways = (lastSnapped and snapCount > 1) and snapCount or nil,
         reason = (entry.kind == 'car' and carPlacement and not carPlacement.ok) and carPlacement.reason or nil,
@@ -255,6 +285,17 @@ local function getBuildTargetPos(entry)
             math.min((Config.BuildRange or 14.0) - 1.0, 13.0))
         if best then
             local opts = D8Rails.AttachOptions(entry.prefab, best)
+            gapHint = nil
+            if D8Rails.Gap.Fits(entry.prefab) then
+                local plan, hint = D8Rails.Gap.Find(best, lastSnapEnds)
+                if plan then
+                    -- a small gap: closing it comes first; a long one: after the normal way
+                    local o = { connector = D8Rails.Gap.Connector, x = best.x, y = best.y, z = best.z, yaw = plan.yaw }
+                    if plan.length <= 4.3 then table.insert(opts, 1, o) else opts[#opts + 1] = o end
+                else
+                    gapHint = hint
+                end
+            end
             if #opts > 0 then
                 local key = ('%.2f,%.2f,%.2f,%s'):format(best.x, best.y, best.z, entry.prefab)
                 if key ~= snapKey then snapKey, snapChoice = key, 1 end
@@ -269,6 +310,8 @@ local function getBuildTargetPos(entry)
         end
     end
     lastSnapped = snapped
+    closingGap = snapped and connector == D8Rails.Gap.Connector
+    if not snapped then gapHint = nil end
 
     return vector3(tx, ty, tz), yaw, aimed, snapped, connector, endPos
 end
@@ -435,7 +478,54 @@ RegisterCommand('-d8rail_brake', function() held.brake = false end)
 RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'keyboard', keys.Brake or 'S')
 RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'pad_analogbutton', 'lt')
 
+local pauseOpen, containerOpen = false, false
+AddEventHandler('pauseMenuOpened', function() pauseOpen = true end)
+AddEventHandler('pauseMenuClosed', function() pauseOpen = false end)
+AddEventHandler('containerOpened', function() containerOpen = true end)
+AddEventHandler('containerClosed', function() containerOpen = false end)
+local function nuiFocused()
+    if pauseOpen or containerOpen then return true end
+    if type(IsNuiFocused) == 'function' and IsNuiFocused() == true then return true end
+    -- Day8Core 0.7.192+: the backpack, map, crafting or radial menu is open
+    return type(IsGameMenuOpen) == 'function' and IsGameMenuOpen() == true
+end
+RegisterNetEvent('d8-rails:completePreview', function(options)
+    if type(options) ~= 'table' or #options == 0 or seatedTrain then return end
+    endComplete(false)
+    complete = { options = options, choice = 1, ghosts = {}, atMs = GetGameTimer(), pos = GetEntityCoords(PlayerPedId()) }
+    showComplete()
+end)
+
+local function startComplete()
+    if seatedTrain or complete then return end
+    local entry = activeEntry()
+    if not entry or entry.kind ~= 'track' then
+        Notify('Hold a track piece and aim at an open end of a track to auto-complete.')
+        return
+    end
+    local _, _, _, snapped, _, endPos = getBuildTargetPos(entry)
+    if not snapped or not endPos then
+        Notify('Auto-complete: aim at an open end of a track.', { type = 'error' })
+        return
+    end
+    TriggerServerEvent('d8-rails:complete', endPos.x, endPos.y, endPos.z)
+end
+
+RegisterCommand('d8rail_complete', function()
+    if RailsHudIsStorageOpen() or nuiFocused() or not activeEntry() then return end
+    startComplete()
+end)
+RegisterKeyMapping('d8rail_complete', 'Railway: auto-complete the track from the end aimed at', 'mouse_button', keys.Complete or 'MOUSE_MIDDLE')
+RegisterCommand('railcomplete', startComplete)
+
 RegisterCommand('d8rail_reverse', function()
+    if complete then
+        if #complete.options > 1 then
+            complete.choice = complete.choice % #complete.options + 1
+            showComplete()
+        end
+        return
+    end
     local entry = activeEntry()
     if entry then
         if lastSnapped and entry.kind == 'track' then
@@ -529,25 +619,32 @@ RegisterKeyMapping('d8rail_build', 'Railway: toggle track build mode', 'keyboard
 
 -- Left mouse: place the previewed piece (held track item or build mode). Right mouse: remove the piece aimed at
 -- (only while a track item is in hand). Key mappings already skip text input and focused NUI pages.
-local pauseOpen, containerOpen = false, false
-AddEventHandler('pauseMenuOpened', function() pauseOpen = true end)
-AddEventHandler('pauseMenuClosed', function() pauseOpen = false end)
-AddEventHandler('containerOpened', function() containerOpen = true end)
-AddEventHandler('containerClosed', function() containerOpen = false end)
-local function nuiFocused()
-    if pauseOpen or containerOpen then return true end
-    if type(IsNuiFocused) == 'function' and IsNuiFocused() == true then return true end
-    -- Day8Core 0.7.192+: the backpack, map, crafting or radial menu is open
-    return type(IsGameMenuOpen) == 'function' and IsGameMenuOpen() == true
-end
 RegisterCommand('d8rail_place', function()
     if RailsHudIsStorageOpen() or nuiFocused() then return end
+    if complete then
+        local o = complete.options[complete.choice]
+        if o.missing then
+            Notify('Auto-complete: you still need ' .. o.missing .. '.', { type = 'error' })
+            return
+        end
+        TriggerServerEvent('d8-rails:completeConfirm', complete.choice)
+        lastPlaceMs = GetGameTimer()
+        endComplete(false)
+        updateBuildHud()
+        return
+    end
     confirmBuildPlacement()
 end)
 RegisterKeyMapping('d8rail_place', 'Railway: place the track piece in hand', 'mouse_button', keys.Place or 'MOUSE_LEFT')
 
 RegisterCommand('d8rail_remove', function()
     if RailsHudIsStorageOpen() or nuiFocused() then return end
+    if complete then
+        endComplete(true)
+        updateBuildHud()
+        lastPlaceMs = GetGameTimer()
+        return
+    end
     if heldEntry then
         removeAimedPiece()
         return
@@ -845,7 +942,13 @@ CreateThread(function()
 
         -- Ghost preview of the held track item or the build mode selection.
         local entry = activeEntry()
-        if not entry then
+        if complete then
+            local at = GetEntityCoords(PlayerPedId())
+            if not entry or GetGameTimer() - complete.atMs > 110000 or (at and #(at - complete.pos) > 60) then
+                endComplete(true)
+                updateBuildHud()
+            end
+        elseif not entry then
             if ghostHandle then clearGhost() end
         elseif entry.kind == 'car' then
             -- ask the server where the car would stand; show it there, or say why not
@@ -877,7 +980,7 @@ CreateThread(function()
         else
             local pos, yaw = getBuildTargetPos(entry)
             -- keep the build bar's ON END / WAY n of m current as the preview snaps and unsnaps
-            local sig = tostring(lastSnapped) .. ':' .. snapChoice .. ':' .. snapCount
+            local sig = tostring(lastSnapped) .. ':' .. snapChoice .. ':' .. snapCount .. ':' .. tostring(closingGap) .. ':' .. tostring(gapHint)
             if sig ~= hudSnapSig then
                 hudSnapSig = sig
                 updateBuildHud()
@@ -1027,5 +1130,38 @@ CreateThread(function()
     while true do
         Wait(200)
         RailsUpdateLook()
+    end
+end)
+
+-- =============================================================================
+-- Other drivers: held in their cab in this game too
+-- =============================================================================
+local drivers, seatedOthers = {}, {} -- entityId -> { train, car }; entityId -> the object they are held in
+
+RegisterNetEvent('d8-rails:drivers', function(list)
+    drivers = {}
+    for _, d in ipairs(type(list) == 'table' and list or {}) do drivers[d[1]] = { train = d[2], car = d[3] } end
+end)
+
+function RailsSeatOthers()
+    if type(SeatPlayerOnObject) ~= 'function' then return end
+    local me = PlayerPedId()
+    for id in pairs(seatedOthers) do
+        if not drivers[id] then
+            SeatPlayerOnObject(id, nil)
+            seatedOthers[id] = nil
+        end
+    end
+    for id, d in pairs(drivers) do
+        local obj = id ~= me and GetTrainCarObject(d.train, d.car) or nil
+        -- said again every time: Day8Core lets go when the car object or the player was gone for a moment
+        if obj and SeatPlayerOnObject(id, obj, D8Rails.Cars.shunter.seatChild) then seatedOthers[id] = obj end
+    end
+end
+
+CreateThread(function()
+    while true do
+        Wait(250)
+        RailsSeatOthers()
     end
 end)

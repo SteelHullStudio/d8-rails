@@ -171,7 +171,7 @@ local function applyPhysicsSettings()
     local ph = Config.Physics or {}
     SetRailSettings({
         derail = ph.Derail ~= false,
-        derailAccel = ph.DerailAccel or 6.0,
+        derailAccel = ph.DerailAccel or 25.0,
         coupleGap = ph.CoupleGap or 1.5,
         crashSpeedKmh = ph.CrashSpeedKmh or 10.8,
         rollingResistance = ph.RollingResistance or 0.002,
@@ -194,6 +194,8 @@ local function saveTracks()
                 yaw = live.yaw or rec.yaw or 0,
                 branch = GetSwitch(id) or rec.branch or 1,
                 owner = rec.owner,
+                gap = rec.gap,
+                gapPrefab = rec.gapPrefab,
             }
         end
     end
@@ -310,7 +312,8 @@ local function restorePersistence()
             if mid then placed:Add(mid, rec) end
         end
         for _, rec in ipairs(savedTracks) do
-            if rec.prefab and rec.pos then
+            -- a piece made to fit a gap is made again from its name
+            if rec.prefab and rec.pos and RailsEnsureFitPiece(rec.prefab) then
                 local want = { prefab = rec.prefab, pos = rec.pos, yaw = rec.yaw or 0 }
                 local _, mid = Reuse.TrackEnds(want.prefab, want.pos, want.yaw)
                 local twin = mid and placed:Find(mid, Reuse.TrackTolerance, function(other) return Reuse.SameTrack(other, want) end)
@@ -331,6 +334,8 @@ local function restorePersistence()
                             yaw = rec.yaw or 0,
                             branch = rec.branch or 1,
                             owner = rec.owner,
+                            gap = rec.gap,
+                            gapPrefab = rec.gapPrefab,
                         }
                         if mid then placed:Add(mid, RailsState.tracks[id]) end
                         if RailsRegisterTrackInteraction then

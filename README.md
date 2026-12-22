@@ -25,6 +25,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `AllowRaisedTrack` (`true`): pieces that continue the end of existing track need no ground below, so ramps stack and lines run over bridges and viaducts. A block in the way still refuses the piece. `false`: they need solid ground too.
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
+- `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
 
 ## Building track
 
@@ -35,6 +36,8 @@ Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 - **Left-click** places it and uses up one item. **R** rotates it 45°. **Right-click** takes up the piece you aim at and gives the item back (`RefundOnRemove`).
 - Switching to another item hides the preview. Nothing happens while a container, the pause menu or any NUI page is open, or while you sit in a cab. With Day8Core 0.7.192 or newer, clicks in the backpack, map, crafting or radial menu are ignored too.
 - A refused placement says why on screen (no solid ground, a named block in the way at its coordinates, too far, missing item).
+- **Close a gap** no piece fits (a loop that comes back a few centimetres beside itself): hold a straight or diagonal piece and aim at one of the two open ends. The build bar says CLOSES THE GAP and one piece fills it with a gentle S-bend that joins both ends, up to 9 m long (R switches to the normal way). When the ends overlap or the gap is too short for the sideways step, the bar says to take up a piece first. Taking up the closed gap gives that one piece back.
+- **Auto-complete**: aim at an open end with a track piece in hand and press the middle mouse button (or `/railcomplete`). The whole way to another open end within `AutoComplete.MaxLength` (60 m) appears in the world, with what it costs or what you still need. **Left-click confirms**, **right-click cancels**, **R** shows the other ways. It uses curves, straights (the last bit cut to measure) and ramps for a difference in height, goes round blocks and other track where it can, and takes up overlapping pieces at that end when the two ends run past each other. Nothing is laid or used before you confirm.
 - Build up by continuing a line: a ramp on the end of a ramp climbs another block, and a straight or curve on its top end runs on at that height, also over air (`AllowRaisedTrack`).
 
 **While a piece sits on a track end, R turns it the other ways it can continue that end** (the build bar shows WAY 1/2): a right curve bends left, a ramp goes down instead of up, a switch is entered from its main line or its branch, a buffer stop faces either way. Straights, diagonals and crossings have one way. A diagonal is a straight piece for 45° headings; to turn 45° use a 45° curve.

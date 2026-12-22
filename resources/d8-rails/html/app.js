@@ -20,7 +20,8 @@
     const buildHints = document.getElementById('build-hints');
     const HINTS = {
         held: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
-        snapped: [['LMB', 'Place'], ['R', 'Other way'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
+        snapped: [['LMB', 'Place'], ['R', 'Other way'], ['MMB', 'Auto-complete'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
+        complete: [['LMB', 'Confirm'], ['RMB', 'Cancel'], ['R', 'Other way']],
         car: [['LMB', 'Place on track'], ['RMB', 'Pick up'], ['F', 'Cab'], ['K', 'Couple']],
         build: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['/railnext', 'Next'], ['/railsnap', 'Snap'], ['/railremove', 'Remove'], ['B', 'Exit']],
     };
@@ -95,6 +96,14 @@
             return;
         }
         buildHud.classList.remove('hidden');
+        if (data.mode === 'complete') {
+            buildTag.textContent = 'AUTO-COMPLETE';
+            const take = data.take ? ` · takes up ${data.take}` : '';
+            buildLabel.textContent = data.missing ? `Still needed: ${data.missing}` : `Uses ${data.cost}`;
+            buildMeta.textContent = `${data.length.toFixed(1)} m${take} · WAY ${data.way}/${data.ways}`;
+            renderHints('complete');
+            return;
+        }
         buildLabel.textContent = data.label || data.prefab || '';
         const held = data.mode === 'held';
         buildTag.textContent = held ? 'PLACING' : 'BUILD MODE';
@@ -104,7 +113,7 @@
             renderHints('car');
             return;
         }
-        const snapText = data.snapped ? (data.ways ? `ON END · WAY ${data.way}/${data.ways}` : 'ON END') : `${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
+        const snapText = data.hint ? data.hint : data.snapped ? (data.closes ? `CLOSES THE GAP · WAY ${data.way || 1}/${data.ways || 1}` : data.ways ? `ON END · WAY ${data.way}/${data.ways}` : 'ON END') : `${data.yaw}° · ${data.snap ? 'SNAP' : 'FREE'}`;
         buildMeta.textContent = `${lead} · ${snapText}`;
         renderHints(data.snapped ? 'snapped' : held ? 'held' : 'build');
     }

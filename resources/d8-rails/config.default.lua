@@ -28,6 +28,9 @@ Config = {
     -- Pieces that continue the end of existing track may go over air: stack ramps, build bridges and viaducts.
     -- false: they need solid ground below as well.
     AllowRaisedTrack = true,
+    -- Auto-complete (middle mouse at an open track end, or /railcomplete): the whole way to another open end is shown
+    -- with what it costs, and laid when the player confirms. MaxLength in metres.
+    AutoComplete = { Enabled = true, MaxLength = 60, RequireItems = true },
     -- Maximum distance (metres) from the player at which a track piece or barrier may be placed or removed.
     BuildRange = 14.0,
     -- Snap radius (metres) when attaching a new track piece to an existing free track end.
@@ -42,7 +45,8 @@ Config = {
         -- Whether trains derail when taking curves faster than DerailAccel allows.
         Derail = true,
         -- Maximum lateral acceleration (m/s^2) before a train derails in a curve.
-        DerailAccel = 6.0,
+        -- In the 6 m curves: 6 = 21 km/h, 14 = 33 km/h, 25 = 44 km/h (a train at its top speed of 40 stays on).
+        DerailAccel = 25.0,
         -- Maximum distance (metres) between couplers when coupling two trains.
         CoupleGap = 1.5,
         -- Rail cars that bump into each other at or below AutoCoupleKmh couple by themselves.
@@ -199,6 +203,7 @@ Config = {
         Couple = 'K', -- only acts within 15 m of a rail car, so a phone or menu on the same key is unaffected
         -- Mouse buttons (mouse_button names: MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE, MOUSE_EXTRABTN1, MOUSE_EXTRABTN2)
         Place = 'MOUSE_LEFT', -- place the track item in hand (or the build mode piece)
+        Complete = 'MOUSE_MIDDLE', -- auto-complete from the track end aimed at
         Remove = 'MOUSE_RIGHT', -- remove the track piece aimed at while a track item is in hand
     },
 }

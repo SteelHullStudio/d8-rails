@@ -276,6 +276,93 @@ function RailsPlaceTrackInternal(prefab, pos, yaw, options)
     return pieceId
 end
 
+-- Registers a Fit_ piece (shared/closegap.lua) with Day8Core the first time it is needed. True for every other piece.
+local fitRegistered = {}
+function RailsEnsureFitPiece(prefab)
+    if type(prefab) ~= 'string' or prefab:sub(1, 4) ~= 'Fit_' or fitRegistered[prefab] then return true end
+    local meta = D8Rails.Gap.Piece(prefab)
+    if not meta then return false end
+    local conns = {}
+    for _, c in ipairs(D8Rails.Connectors[prefab]) do conns[c.name] = { x = c.x, y = c.y, z = c.z, yaw = c.yaw } end
+    RegisterTrackPiece(prefab, { kind = 'straight', model = D8Rails.Bundles.Track .. '?' .. meta.model, connectors = conns })
+    fitRegistered[prefab] = true
+    return true
+end
+
+local function clientEnd(e)
+    return { x = e.position.x, y = e.position.y - D8Rails.RailTop, z = e.position.z, yaw = e.yaw or 0 }
+end
+
+-- What closes the gap at the free end nearest to pos: plan, end, facing end; or nil and why.
+function RailsGapAt(pos)
+    local first = nearestFreeEnd(pos, 1.0)
+    if not first then return nil, 'that track end is no longer free' end
+    local ends = {}
+    for _, e in ipairs(GetFreeTrackEnds(first.position, D8Rails.Gap.MaxLength + 1.0) or {}) do ends[#ends + 1] = clientEnd(e) end
+    local e = clientEnd(first)
+    local plan, other = D8Rails.Gap.Find(e, ends)
+    if not plan then return nil, other or 'no open track end across from this one' end
+    return plan, e, other
+end
+
+-- Lays the pieces of a plan from both ends. Nothing stays when they do not join. Returns the ids, or nil and why.
+local function closeGapOnce(plan, a, b, heldPrefab, owner)
+    local ids = {}
+    local function undo(why)
+        for i = #ids, 1, -1 do RemoveTrack(ids[i]) end
+        return nil, why
+    end
+    local last = {}
+    for _, half in ipairs({ { list = plan.a, e = a }, { list = plan.b, e = b } }) do
+        local x, y, z = half.e.x, half.e.y + D8Rails.RailTop, half.e.z
+        for _, name in ipairs(half.list) do
+            if not RailsEnsureFitPiece(name) then return undo('unknown track piece') end
+            local id, err = AttachTrack(name, vector3(x, y, z), { radius = 0.1, connector = 'Conn_A' })
+            if not id then return undo(err) end
+            ids[#ids + 1] = id
+            last[#last + 1] = id
+            local live = GetTrackPiece(id)
+            for _, c in ipairs(live and live.connectors or {}) do
+                if c.name == 'Conn_B' then x, y, z = c.position.x, c.position.y, c.position.z end
+            end
+        end
+    end
+    for _, id in ipairs(ids) do
+        for _, c in ipairs((GetTrackPiece(id) or {}).connectors or {}) do
+            if c.free then return undo('the ends did not join') end
+        end
+    end
+    local key = ('%d-%d'):format(ids[1], math.floor(plan.length * 1000) + math.floor(a.x * 10) + math.floor(a.z * 10) * 7)
+    for i, id in ipairs(ids) do
+        local live = GetTrackPiece(id)
+        RailsState.tracks[id] = {
+            id = id, prefab = live.name or plan.poses[i].prefab, pos = RailsVecTable(live.position), yaw = live.yaw, branch = 1,
+            owner = owner, gap = key, gapPrefab = heldPrefab,
+        }
+    end
+    RailsMarkDirty('tracks')
+    return ids
+end
+
+function RailsCloseGap(plan, a, b, heldPrefab, owner)
+    local ids, why = closeGapOnce(plan, a, b, heldPrefab, owner)
+    if ids then return ids end
+    local again = D8Rails.Gap.Plan(a, b, 2)
+    if not again then return nil, why end
+    return closeGapOnce(again, a, b, heldPrefab, owner)
+end
+
+-- The other pieces that close the same gap go with one of them. The item comes back once, with the last of them.
+local function removeGap(rec)
+    for id, other in pairs(RailsState.tracks) do
+        if other.gap == rec.gap then
+            if not RemoveTrack(id) then return nil end -- a train stands on it: it stays, and gives the item back later
+            RailsState.tracks[id] = nil
+        end
+    end
+    return rec.gapPrefab
+end
+
 function RailsRemoveTrackInternal(pieceId)
     local rec = RailsState.tracks[pieceId]
     local ok, err = RemoveTrack(pieceId)
@@ -285,6 +372,7 @@ function RailsRemoveTrackInternal(pieceId)
     RemoveInteraction('d8rails:sw:' .. tostring(pieceId))
     local prefab = rec and rec.prefab or nil
     RailsState.tracks[pieceId] = nil
+    if rec and rec.gap then prefab = removeGap(rec) end
     RailsMarkDirty('tracks')
     return true, prefab
 end
@@ -363,6 +451,41 @@ end)
 -- =============================================================================
 -- Net events for player track building, removal and switch throwing
 -- =============================================================================
+-- Closes the gap at the end the player aims at, for one straight piece.
+local function placeGap(source, p, meta, pos)
+    local function refuse(why)
+        Notify(source, 'Cannot close the gap: ' .. tostring(why) .. '.', { type = 'error', seconds = 6 })
+    end
+    if not D8Rails.Gap.Fits(meta.prefab) then return refuse('hold a straight or diagonal piece') end
+    if RailsDist3(p.position, pos) > (Config.BuildRange or 14.0) then return refuse('too far away') end
+    local plan, a = RailsGapAt(pos)
+    if not plan then return refuse(a) end
+    for _, o in ipairs(plan.poses) do
+        D8Rails.Gap.Piece(o.prefab)
+        local ok, why = RailsCheckLevelGround(o.prefab, o, o.yaw, Config.AllowRaisedTrack ~= false)
+        if not ok then return refuse(why) end
+    end
+    TakeItem(source, meta.item, 1, function(taken, reason)
+        if not taken then
+            Notify(source, 'You need a ' .. meta.label .. ' in your inventory' .. (reason and (' (' .. tostring(reason) .. ')') or '') .. '.', { type = 'error' })
+            return
+        end
+        -- the ends may have changed while the item was taken
+        local now, from, to = RailsGapAt(pos)
+        local ids, err = nil, from
+        if now then ids, err = RailsCloseGap(now, from, to, meta.prefab, GetPlayerSteamId(source)) end
+        if not ids then
+            GiveItem(source, meta.item, 1)
+            return refuse(err)
+        end
+        for _, id in ipairs(ids) do
+            local rec = RailsState.tracks[id]
+            TriggerEvent('d8-rails:trackPlaced', source, id, rec.prefab, rec.pos, rec.yaw)
+        end
+        Notify(source, ('Gap closed: %.2f m, %d cm to the side.'):format(now.length, math.floor(math.abs(now.side) * 100 + 0.5)), { type = 'success', seconds = 3 })
+    end)
+end
+
 RegisterNetEvent('d8-rails:placeTrack', {
     rate = 4,
     burst = 8,
@@ -381,6 +504,10 @@ RegisterNetEvent('d8-rails:placeTrack', {
     end
     local p = GetPlayer(source)
     if not p or not p.position then return end
+    if attach and connector == D8Rails.Gap.Connector then
+        placeGap(source, p, meta, vector3(x, y, z))
+        return
+    end
     -- Continuing a free end: the exact end the preview snapped to. Otherwise the normal block grid:
     -- the middle of the block, standing on top of the block below.
     local targetPos
