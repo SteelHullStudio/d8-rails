@@ -12,6 +12,7 @@ files {
     'data/*.unity3d',
     'data/pieces.json',
     'icons/*.png',
+    'audio/*.ogg',
     'html/index.html',
     'html/style.css',
     'html/app.js',
@@ -32,8 +33,10 @@ server_scripts {
     'server/collision.lua',
     'server/look.lua',
     'server/drivers.lua',
+    'server/fx.lua',
 }
 client_scripts {
     'client/hud.lua',
+    'client/effects.lua',
     'client/main.lua',
 }

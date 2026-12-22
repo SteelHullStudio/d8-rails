@@ -12,6 +12,7 @@ Unity Standard (metallic) shader. Prefab name = asset name; names are unique acr
 | `data/pieces.json` | per prefab: kind, connectors, length, bogie, wheelRadius, bounds, tris, routes and more |
 | `data/validate_report.txt` | result of the bundle check (every prefab loaded back from the built bundles) |
 | `data/testloop_report.txt` | result of the test loop: joints of a snapped layout, locomotive and cart run over it on their bogies |
+| `audio/*.ogg` | sounds made for this resource from sines and noise: engine (start, idle, load, stop), wheels, brakes, horn, coupling, crash, derailment. The four loops join without a click |
 | `icons/<Prefab>.png`, `icons/<Prefab>_512.png` | 160 px item icon and 512 px preview, transparent background |
 
 Units are metres, Y up, +Z forward. All scales are 1. Every prefab has a `LODGroup` (LOD0, LOD1, LOD2, then culled)

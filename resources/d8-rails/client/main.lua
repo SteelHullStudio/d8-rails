@@ -16,9 +16,6 @@ end
 local ctl = { throttle = 0, brake = 0, reverse = false, handbrake = false, cruiseKmh = false }
 local held = { throttle = false, brake = false }
 
-local trainLights = {} -- trainId -> boolean
-local appliedLights = {} -- objHandle -> boolean
-
 -- Build state. Two ways in: holding a track item in the toolbelt (heldEntry) or B build mode (buildActive).
 local buildActive = false
 local heldEntry = nil -- buildList entry of the track item in hand, or nil
@@ -95,25 +92,8 @@ local function sendControl()
     TriggerServerEvent('d8-rails:control', ctl)
 end
 
-local function applyLocoLights(obj, on)
-    if not obj then return end
-    for _, child in ipairs(D8Rails.Cars.shunter.lights) do
-        SetObjectChildVisible(obj, child, on == true)
-    end
-    SetObjectEmission(obj, D8Rails.Cars.shunter.lampMaterial, on and 1.0 or 0.0)
-    appliedLights[obj] = (on == true)
-end
-
--- The lights of a train burn on every locomotive in it.
-local function applyTrainLights(trainId, on)
-    for c = 1, 100 do
-        local obj = GetTrainCarObject(trainId, c)
-        if not obj then return end
-        if appliedLights[obj] ~= on and GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild) then
-            applyLocoLights(obj, on)
-        end
-    end
-end
+-- The lamps are switched by client/effects.lua.
+local function applyTrainLights(trainId, on) RailsSetLights(trainId, on) end
 
 -- The locomotive whose cab seat is nearest to the player, wherever it is in its train: train, car number, object;
 -- nil when none is within maxRange (default Config.Locomotive.EnterRange).
@@ -815,8 +795,7 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
             ctl.handbrake = initial and initial.handbrake == true or false
             ctl.cruiseKmh = initial and initial.cruiseKmh or false
             if initial and initial.lights ~= nil then
-                trainLights[trainId] = initial.lights == true
-                applyTrainLights(trainId, trainLights[trainId])
+                applyTrainLights(trainId, initial.lights == true)
             end
             Notify('Entered locomotive cab. W/S: throttle/brake, R: reverse, Space: handbrake, C: cruise, L: lights, H: horn, G: barrier, V: camera, F: exit.')
         else
@@ -836,26 +815,13 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
     end
 end)
 
-RegisterNetEvent('d8-rails:horn', function(trainId, carIdx)
-    local obj = GetTrainCarObject(trainId, carIdx or 1)
-    if obj then
-        SetModelAnimParam(obj, 'Horn')
-    end
-end)
-
-RegisterNetEvent('d8-rails:lights', function(trainId, on)
-    trainLights[trainId] = (on == true)
-    applyTrainLights(trainId, trainLights[trainId])
-end)
-
+-- The driver's door; the engine follows the train's state (client/effects.lua).
 RegisterNetEvent('d8-rails:cabAnim', function(trainId, mode, carIdx)
     local obj = GetTrainCarObject(trainId, carIdx or 1)
     if not obj then return end
     if mode == 'start' then
-        PlayModelAnimation(obj, 'EngineStart', { layer = 0 })
         PlayModelAnimation(obj, 'DoorL_Close', { layer = 1 })
     elseif mode == 'stop' then
-        PlayModelAnimation(obj, 'EngineStop', { layer = 0 })
         PlayModelAnimation(obj, 'DoorL_Open', { layer = 1 })
     end
 end)
@@ -1007,15 +973,11 @@ CreateThread(function()
     end
 end)
 
--- Periodic check (2 Hz) for nearby mine cart storage prompt, streamed-in train lights and the held item.
+-- Periodic check (2 Hz) for nearby mine cart storage prompt and the held item.
 CreateThread(function()
     local heldPoll = 2
     while true do
         Wait(500)
-        for trainId, on in pairs(trainLights) do
-            applyTrainLights(trainId, on)
-        end
-
         -- Fallback for the held item (the activeItemChanged event is the fast path): once a second.
         heldPoll = heldPoll + 1
         if heldPoll >= 2 and type(GetActiveItemState) == 'function' then

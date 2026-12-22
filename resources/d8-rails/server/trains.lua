@@ -666,6 +666,7 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
         local whole = GetTrain(trainId)
         stA.maxFuel = math.max(stA.maxFuel or 0, stB.maxFuel or 0, tankSize(whole and whole.cars))
         stA.fuel = math.min(stA.maxFuel, (stA.fuel or 0) + (stB.fuel or 0))
+        stA.lights = stA.lights == true or stB.lights == true
     end
     -- Every mine cart keeps its own storage: by the car's id, or by number when the game gives no ids.
     local synced = RailsSyncStorage and RailsSyncStorage(trainId)
@@ -723,7 +724,7 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
         id = newTrainId,
         fuel = fuelB,
         maxFuel = math.max(fuelB, tankSize(liveB and liveB.cars)),
-        lights = false,
+        lights = stA and stA.lights == true and locosB > 0,
         driver = nil,
         persist = stA and stA.persist ~= false or true,
         owner = stA and stA.owner or nil,
@@ -1162,15 +1163,6 @@ AddEventHandler('playerDropped', function(player)
     end
 end)
 
-AddEventHandler('playerSpawned', function(player)
-    if not player or not player.source then return end
-    for trainId, st in pairs(RailsState.trains) do
-        if st.lights then
-            TriggerClientEvent('d8-rails:lights', player.source, trainId, true)
-        end
-    end
-end)
-
 -- Fuel consumption loop (1 Hz).
 CreateThread(function()
     while true do
@@ -1182,8 +1174,7 @@ CreateThread(function()
         for trainId, st in pairs(RailsState.trains) do
             local live = GetTrain(trainId)
             if live and findLocoIndex(live) then
-                local running = (st.driver ~= nil) or ((live.throttle or 0) > 0.01) or (live.cruiseKmh ~= nil and live.cruiseKmh ~= false and live.cruiseKmh > 0)
-                if running and (st.fuel or 0) > 0 then
+                if RailsEngineRuns(live, st) then
                     local throttle = math.max(0, math.min(1, live.throttle or 0))
                     local burn = idleDrain + throttle * throttleDrain
                     st.fuel = math.max(0, (st.fuel or 0) - burn)
@@ -1195,7 +1186,6 @@ CreateThread(function()
                             handbrake = live.handbrake == true,
                             cruiseKmh = false,
                         })
-                        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop', driverCar(live, st) or 1)
                         if st.driver and not st.outOfFuelNotified then
                             st.outOfFuelNotified = true
                             Notify(st.driver, 'Locomotive ran out of fuel! Use /railrefuel with gasoline cans.')

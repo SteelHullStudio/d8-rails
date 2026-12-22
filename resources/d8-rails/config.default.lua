@@ -147,6 +147,9 @@ Config = {
     -- =========================================================================
     DriveCheck = { resource = 'orp-railways', export = 'CanDriveTrain' },
 
+    -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
+    Effects = { Sounds = true, Volume = 1, Smoke = true },
+
     -- =========================================================================
     -- Collisions: a moving train or cart hits what stands on the track in front of it
     -- =========================================================================
