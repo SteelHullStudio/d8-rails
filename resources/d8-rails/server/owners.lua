@@ -43,11 +43,35 @@ function RailsIsStaff(source)
     return type(IsPlayerAceAllowed) == 'function' and IsPlayerAceAllowed(source, 'd8-rails.staff') == true
 end
 
+-- Config.Cargo.Access in one of its three words. A config.lua from before this setting has none: everybody, as it was.
+-- A word we do not know was meant as a lock, so it is one.
+function RailsCargoAccess()
+    local access = type(Config.Cargo) == 'table' and Config.Cargo.Access
+    if access == nil or access == false then return 'everyone' end
+    access = tostring(access):lower()
+    return (access == 'everyone' or access == 'party') and access or 'owner', access
+end
+
+do
+    local access, word = RailsCargoAccess()
+    if word and word ~= access then
+        print(("[d8-rails] Config.Cargo.Access = '%s' is not 'everyone', 'owner' or 'party': mine carts open for their owner only."):format(word))
+    elseif access == 'party' and type(GetPlayerRelation) ~= 'function' then
+        print("[d8-rails] Config.Cargo.Access = 'party' needs Day8Core 0.7.223 or newer: until then it works as 'owner' (with /railshare for friends).")
+    end
+end
+
+-- In the owner's party or an ally in the game's own player list.
+local function together(source, owner)
+    return type(GetPlayerRelation) == 'function' and GetPlayerRelation(source, owner) ~= nil
+end
+
 -- May this player use what that player owns: it is theirs, shared with them, or they are staff.
 function RailsSharesWith(source, owner, action)
     local me = GetPlayerSteamId(source)
-    local rule = (Config.Ownership or {})[action == 'drive' and 'Drive' or 'PickUp']
-    return me == owner or rule == 'everyone' or (people().friends[owner] or {})[me] == true or RailsIsStaff(source)
+    local rule
+    if action == 'cargo' then rule = RailsCargoAccess() else rule = (Config.Ownership or {})[action == 'drive' and 'Drive' or 'PickUp'] end
+    return me == owner or rule == 'everyone' or (rule == 'party' and together(source, owner)) or (people().friends[owner] or {})[me] == true or RailsIsStaff(source)
 end
 
 -- What a framework says of it: true (may), nil (its rules say nothing: ours count), and the owner's name as it knows it.
@@ -63,7 +87,7 @@ local function framework(source, car, action)
     return may == true or nil, type(name) == 'string' and name or nil
 end
 
--- May this player use this car ('drive' or 'pickup')? True or false, the owner's name (nil: nobody's), whether it is theirs.
+-- May this player use this car ('drive', 'pickup' or 'cargo')? True or false, the owner's name (nil: nobody's), whether it is theirs.
 function RailsMayUse(source, car, action)
     local rec = car and car.id and RailsState.cars[car.id] or nil
     local owner = rec and rec.owner
@@ -74,6 +98,14 @@ function RailsMayUse(source, car, action)
     if me == owner then return true, name, true end
     if may or RailsSharesWith(source, owner, action) then return true, name, false end
     return false, name, false
+end
+
+-- May this player open this mine cart? True, or false and what to tell them.
+function RailsCargoCheck(source, car)
+    if RailsCargoAccess() == 'everyone' then return true end
+    local may, owner = RailsMayUse(source, car, 'cargo')
+    if may then return true end
+    return false, 'This mine cart belongs to ' .. owner .. ': ask them to share it'
 end
 
 -- ---- friends ----
