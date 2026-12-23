@@ -9,8 +9,16 @@ local function findLocoIndex(liveTrain)
     return nil
 end
 
--- The locomotive the driver sits in. Coupling and uncoupling give cars other numbers; the driver's game then tells the
--- new one (d8-rails:seatCar). Until it has, and for a train nobody drives: the first locomotive.
+-- The number the car with this id has in a train now; nil: it is not in it.
+local function carWithId(live, id)
+    for i, c in ipairs(id and live and live.cars or {}) do
+        if c.id == id then return i end
+    end
+    return nil
+end
+
+-- The locomotive the driver sits in. Coupling and uncoupling give cars other numbers: the car keeps its id, and the
+-- driver's game tells the new number as well (d8-rails:seatCar). For a train nobody drives: the first locomotive.
 local function driverCar(live, st)
     local i = st and st.driverCar
     local car = i and live and type(live.cars) == 'table' and live.cars[i]
@@ -205,7 +213,7 @@ local function unseatDriver(source, exitPos, why)
     local live = GetTrain(trainId)
     local locoIdx = driverCar(live, st) or 1
     if st then
-        st.driver, st.driverCar, st.lastCar = nil, nil, locoIdx
+        st.driver, st.driverCar, st.driverCarId, st.lastCar = nil, nil, nil, locoIdx
     end
     changed(trainId)
     if live then
@@ -291,7 +299,7 @@ RegisterNetEvent('d8-rails:enterCab', {
         unseatDriver(source, nil, 'entered another cab')
     end
 
-    st.driver, st.driverCar = source, locoIdx
+    st.driver, st.driverCar, st.driverCarId = source, locoIdx, live.cars[locoIdx].id
     st.back = facesOtherWay(live, locoIdx)
     st.outOfFuelNotified = false
     RailsState.driverToTrain[source] = trainId
@@ -351,7 +359,7 @@ RegisterNetEvent('d8-rails:seatCar', {
         -- uncoupled: the driver left with this part, the other part stays behind and brakes
         local old, oldLive = RailsState.trains[oldId], GetTrain(oldId)
         if old and old.driver == source then
-            old.driver, old.driverCar = nil, nil
+            old.driver, old.driverCar, old.driverCarId = nil, nil, nil
             if oldLive then brakeTrain(oldId, oldLive) end
         end
         RailsState.driverToTrain[source] = trainId
@@ -361,7 +369,7 @@ RegisterNetEvent('d8-rails:seatCar', {
         TriggerEvent('d8-rails:driverExited', source, oldId)
         TriggerEvent('d8-rails:driverEntered', source, trainId)
     end
-    st.driverCar = carIndex
+    st.driverCar, st.driverCarId = carIndex, car.id
     st.back = facesOtherWay(live, carIndex)
     changed(trainId)
     -- the car objects were made again: engine and door as they were
@@ -681,7 +689,7 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
         local drv = stB.driver
         if stA and not stA.driver then
             -- the driver of the joined part drives the whole train now, from the same cab
-            stA.driver, stA.driverCar = drv, nil
+            stA.driver, stA.driverCar, stA.driverCarId = drv, nil, stB.driverCarId
             RailsState.driverToTrain[drv] = trainId
         else
             RailsState.driverToTrain[drv] = nil
@@ -689,7 +697,10 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
         end
     end
     local whole = stA and GetTrain(trainId)
-    if stA and stA.driver then stA.back = facesOtherWay(whole, driverCar(whole, stA)) end
+    if stA and stA.driver then
+        stA.driverCar = carWithId(whole, stA.driverCarId) or stA.driverCar
+        stA.back = facesOtherWay(whole, driverCar(whole, stA))
+    end
     if stA and stB then
         -- the tanks count together from now on: nothing is lost
         stA.maxFuel = math.max(stA.maxFuel or 0, stB.maxFuel or 0, tankSize(whole and whole.cars))
@@ -759,8 +770,27 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
         owner = stA and stA.owner or nil,
     }
 
-    if stA and stA.driver then stA.back = facesOtherWay(liveA, driverCar(liveA, stA)) end
+    -- the driver stays in the cab they sit in; when that went along with the new part, this one stays behind and brakes
+    local drv, went = stA and stA.driver, nil
+    if drv then
+        local at = carWithId(liveA, stA.driverCarId)
+        went = not at and carWithId(liveB, stA.driverCarId)
+        if went then
+            local stB = RailsState.trains[newTrainId]
+            stB.driver, stB.driverCar, stB.driverCarId, stB.back = drv, went, stA.driverCarId, facesOtherWay(liveB, went)
+            stA.driver, stA.driverCar, stA.driverCarId = nil, nil, nil
+            RailsState.driverToTrain[drv] = newTrainId
+            brakeTrain(trainId, liveA)
+        else
+            stA.driverCar = at or stA.driverCar
+            stA.back = facesOtherWay(liveA, driverCar(liveA, stA))
+        end
+    end
     changed(trainId, newTrainId)
+    if went then
+        TriggerEvent('d8-rails:driverExited', drv, trainId)
+        TriggerEvent('d8-rails:driverEntered', drv, newTrainId)
+    end
 
     if RailsSyncStorage and RailsSyncStorage(trainId) and RailsSyncStorage(newTrainId) then
         RailsMarkDirty('trains')
