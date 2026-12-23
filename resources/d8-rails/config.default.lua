@@ -164,7 +164,13 @@ Config = {
     -- AwayDays: the trains and carts of an owner who was not here for this many days become everybody's (0: never).
     -- One train in the way now: staff stand beside it and type /railtow; the owner gets the cars and the cargo back.
     Ownership = { Drive = 'owner', PickUp = 'owner', AwayDays = 0 },
-    -- An export of a framework resource that can let more people in: (source, car, 'drive' | 'pickup') -> true or nil,
+    -- Whose cargo it is: who may open a player's mine cart, load and unload it, and tip it.
+    -- 'everyone': anybody who stands beside it. 'owner': the owner, the friends they named with /railshare, and staff.
+    -- 'party': those, and whoever is in the owner's party or an ally of theirs in the game's own player list
+    --          (Day8Core 0.7.223 or newer; before that it works as 'owner').
+    -- On a public server we recommend 'owner' or 'party'. A cart without an owner is always everybody's.
+    Cargo = { Access = 'everyone' },
+    -- An export of a framework resource that can let more people in: (source, car, 'drive' | 'pickup' | 'cargo') -> true or nil,
     -- and the owner's name to show. car = { id, type, owner, managed, meta }.
     OwnerCheck = { resource = 'orp-railways', export = 'CanUseRailCar' },
 

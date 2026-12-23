@@ -242,6 +242,10 @@ local function validateCartAccess(source, trainId, carIndex)
     if not pos or RailsDist3(p.position, pos) > (range + 1.5) then
         return nil, 'move closer to the mine cart'
     end
+    if RailsCargoCheck then
+        local may, why = RailsCargoCheck(source, live.cars[carIndex])
+        if not may then return nil, why end
+    end
     local smap = RailsState.carStorageMap[trainId]
     local sid = smap and smap[carIndex]
     if not sid then
@@ -352,7 +356,7 @@ RegisterNetEvent('d8-rails:openCartStorage', {
     local source = source
     local store, err = validateCartAccess(source, trainId, carIndex)
     if not store then
-        Notify(source, tostring(err))
+        Notify(source, tostring(err), { type = 'error' })
         return
     end
     sendCartState(source, trainId, carIndex, store)
@@ -447,7 +451,7 @@ RegisterNetEvent('d8-rails:depositCartItem', {
     local source = source
     local store, err, sid = validateCartAccess(source, trainId, carIndex)
     if not store then
-        Notify(source, tostring(err))
+        Notify(source, tostring(err), { type = 'error' })
         return
     end
 
@@ -468,7 +472,7 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
     local source = source
     local store, err, sid = validateCartAccess(source, trainId, carIndex)
     if not store then
-        Notify(source, tostring(err))
+        Notify(source, tostring(err), { type = 'error' })
         return
     end
 
@@ -534,7 +538,7 @@ RegisterNetEvent('d8-rails:tipCart', {
     local source = source
     local store, err = validateCartAccess(source, trainId, carIndex)
     if not store then
-        Notify(source, tostring(err))
+        Notify(source, tostring(err), { type = 'error' })
         return
     end
     TriggerClientEvent('d8-rails:cartTip', -1, trainId, carIndex, tipped == true)

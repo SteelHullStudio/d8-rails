@@ -48,6 +48,10 @@ function RailsLookInfo(source, trainId, carIndex)
         info.driveReason = (not okDrive) and why or nil
     end
     info.storage = car.type == 'minecart'
+    if info.storage and RailsCargoCheck then
+        local may, why = RailsCargoCheck(source, car)
+        info.storageReason = not may and why or nil
+    end
     info.canPickup = RailsCanPickUp(trainId, carIndex, source) == true
     if not info.loco and RailsMayUse then
         local _, owner, mine = RailsMayUse(source, car, 'pickup')

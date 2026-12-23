@@ -563,10 +563,14 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
             end
         end
     elseif info.storage then
-        add('[{key}] Open storage')
-        use = 'storage'
+        if info.storageReason then
+            add(info.storageReason)
+        else
+            add('[{key}] Open storage')
+            use = 'storage'
+        end
     end
-    if info.owner and not info.driveReason then add(info.mine and 'Yours' or ('Owner: ' .. tostring(info.owner))) end
+    if info.owner and not info.driveReason and not info.storageReason then add(info.mine and 'Yours' or ('Owner: ' .. tostring(info.owner))) end
     if info.canUncouple then add('[' .. (keys.couple or 'K') .. '] Uncouple') end
     if info.canCouple then add('[' .. (keys.couple or 'K') .. '] Couple') end
     if info.canPickup and canPickupHere then add('[' .. (keys.pickup or 'RMB') .. '] Pick up') end
