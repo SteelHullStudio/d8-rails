@@ -115,7 +115,6 @@ html, body {
 .bar-fill {
     height: 100%;
     width: 0%;
-    transition: width 120ms linear;
 }
 
 .bar-fill.accent { background: var(--accent); }

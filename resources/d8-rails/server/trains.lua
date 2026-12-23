@@ -218,6 +218,8 @@ end
 -- =============================================================================
 -- Cab seating, driving controls, horn, lights & refuel
 -- =============================================================================
+local hudSent = {} -- source -> { sig, at }: what that driver's bar last got
+
 RegisterNetEvent('d8-rails:enterCab', {
     rate = 3,
     burst = 5,
@@ -278,6 +280,7 @@ RegisterNetEvent('d8-rails:enterCab', {
 
     st.driver, st.driverCar = source, locoIdx
     st.outOfFuelNotified = false
+    hudSent[source] = nil
     RailsState.driverToTrain[source] = trainId
     -- The reverser is as it was left in this cab; in a cab nobody drove from yet, forward is where it faces.
     local reverse = false
@@ -1231,6 +1234,19 @@ CreateThread(function()
     end
 end)
 
+-- Does the driver's game need to hear this? One that reads speed and controls from the train itself only when something
+-- changed that it cannot know, and now and then again.
+local function hudNews(source, hud)
+    if not RailsGameReads or not RailsGameReads(source) then return true end
+    local full = hud.maxFuel > 0 and hud.fuel / hud.maxFuel or 0
+    local sig = ('%d|%d|%s|%d|%d|%s|%s|%d'):format(hud.trainId, hud.fuel <= 0 and 0 or 1, tostring(hud.reverse),
+        math.floor(full * 100 + 0.5), math.floor(math.min(hud.fuelMinutes, 1e6) + 0.5), tostring(hud.lights), tostring(hud.derailed), hud.cars)
+    local before, now = hudSent[source], GetGameTimer()
+    if before and before.sig == sig and now - before.at < 5000 then return false end
+    hudSent[source] = { sig = sig, at = now }
+    return true
+end
+
 -- Driver HUD telemetry loop (4 Hz, only sends when a player is seated).
 CreateThread(function()
     while true do
@@ -1239,7 +1255,7 @@ CreateThread(function()
             local live = GetTrain(trainId)
             local st = RailsState.trains[trainId]
             if live and st then
-                TriggerClientEvent('d8-rails:hud', source, {
+                local hud = {
                     trainId = trainId,
                     speedKmh = math.abs(live.speedKmh or 0),
                     throttle = live.throttle or 0,
@@ -1253,8 +1269,12 @@ CreateThread(function()
                     lights = st.lights == true,
                     derailed = live.derailed == true,
                     cars = live.cars and #live.cars or 1,
-                })
+                }
+                if hudNews(source, hud) then TriggerClientEvent('d8-rails:hud', source, hud) end
             end
+        end
+        for source in pairs(hudSent) do
+            if not RailsState.driverToTrain[source] then hudSent[source] = nil end
         end
     end
 end)

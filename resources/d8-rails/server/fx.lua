@@ -1,8 +1,13 @@
 -- d8-rails effects, server side: tells every game what each train is doing (engine, throttle, speed, brakes, lights),
 -- so drivers and bystanders hear and see the same, also those who come later. client/effects.lua makes the rest.
+-- Throttle, speed and brakes change all the time while a train drives: they only go to the games that cannot read them
+-- from the train they show (a Day8Core without GetTrain in client scripts).
 
-local sent = {} -- trainId -> { sig, state, cars = { [car id] = true } }
+local sent = {} -- trainId -> { sig, drive, state, cars = { [car id] = true } }
 local bumpAt = {} -- trainId -> GetGameTimer() of its last bump
+local reads = {} -- source -> does that game read them itself? Every game says so when it has loaded the resource
+
+function RailsGameReads(source) return reads[source] == true end
 
 -- The engines of a train run while someone drives it (or a script does) and there is fuel. A derailed one stalls.
 function RailsEngineRuns(live, st)
@@ -15,13 +20,6 @@ function RailsEngineRuns(live, st)
     return st.driver ~= nil or (live.throttle or 0) > 0.01 or (tonumber(live.cruiseKmh or 0) or 0) > 0
 end
 
--- How hard the engine works, 0..1. Cruise control drives without the throttle: the engine still works for it.
-function RailsEnginePower(live)
-    local power, cruise = live.throttle or 0, tonumber(live.cruiseKmh or 0) or 0
-    if cruise > 0 then power = math.max(power, math.abs(live.speedKmh or 0) < cruise - 2 and 0.8 or 0.3) end
-    return math.max(0, math.min(1, power))
-end
-
 local function stateOf(trainId, st)
     local live = GetTrain(trainId)
     if not live or not live.cars then return nil end
@@ -29,7 +27,7 @@ local function stateOf(trainId, st)
     for i, car in ipairs(live.cars) do ids[i] = car.id or -(trainId * 100 + i) end
     local run = RailsEngineRuns(live, st)
     local kmh = math.abs(live.speedKmh or 0)
-    local power = RailsEnginePower(live)
+    local power = D8Rails.EnginePower(live)
     local moving = kmh > 0.7 and not live.derailed
     return {
         cars = ids,
@@ -44,8 +42,8 @@ end
 local function remember(trainId, s)
     local cars = {}
     for _, id in ipairs(s.cars) do cars[id] = true end
-    sent[trainId] = { state = s, cars = cars,
-        sig = table.concat(s.cars, ',') .. ('|%s|%d|%d|%d|%s'):format(tostring(s.run), s.t, s.b, s.v, tostring(s.l)) }
+    sent[trainId] = { state = s, cars = cars, drive = ('%d|%d|%d'):format(s.t, s.b, s.v),
+        sig = table.concat(s.cars, ',') .. ('|%s|%s'):format(tostring(s.run), tostring(s.l)) }
 end
 
 -- Sends what changed since the last call (4 times a second).
@@ -53,9 +51,15 @@ function RailsFxTick()
     for trainId, st in pairs(RailsState.trains) do
         local s = stateOf(trainId, st)
         if s then
-            local before = sent[trainId] and sent[trainId].sig
+            local before = sent[trainId] or {}
             remember(trainId, s)
-            if sent[trainId].sig ~= before then TriggerClientEvent('d8-rails:fx', -1, trainId, s) end
+            if sent[trainId].sig ~= before.sig then
+                TriggerClientEvent('d8-rails:fx', -1, trainId, s)
+            elseif sent[trainId].drive ~= before.drive then
+                for source, itself in pairs(reads) do
+                    if not itself then TriggerClientEvent('d8-rails:fx', source, trainId, s) end
+                end
+            end
         end
     end
     for trainId in pairs(sent) do
@@ -74,11 +78,16 @@ CreateThread(function()
 end)
 
 -- A game that just loaded the resource asks how everything stands.
-RegisterNetEvent('d8-rails:fxHello', { rate = 1, burst = 3, maxBytes = 64 }, function()
+RegisterNetEvent('d8-rails:fxHello', { rate = 1, burst = 3, maxBytes = 64 }, function(itself)
     local source = source
+    reads[source] = itself == true
     local all = {}
     for trainId, e in pairs(sent) do all[#all + 1] = { id = trainId, s = e.state } end
     TriggerClientEvent('d8-rails:fxAll', source, all)
+end)
+
+AddEventHandler('playerDropped', function(player)
+    if player and player.source then reads[player.source] = nil end
 end)
 
 local function sound(name, pos, volume)
