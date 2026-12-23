@@ -2,7 +2,8 @@
 -- friends they named with /railshare, and staff. A car without an owner is everybody's. A framework can let more
 -- people in (Config.OwnerCheck). Day8Core has no access to the game's own friend list, so the list is kept here.
 
-RailsState.people = { names = {}, friends = {} } -- names[steam id]; friends[owner's steam id] = { [steam id] = true }
+-- names[steam id]; friends[owner's steam id] = { [steam id] = true }; seen[steam id] = when they were last here
+RailsState.people = { names = {}, friends = {}, seen = {} }
 
 local function people() return RailsState.people end
 
@@ -11,12 +12,16 @@ local function isPlayerId(id)
     return type(id) == 'string' and (id:match('^Steam_%d+$') or id:match('^EOS_%w+$') or id:match('^XBL_%w+$') or id:match('^PSN_%w+$')) ~= nil
 end
 
+RailsIsPlayerId = isPlayerId
+
 local function online(steam)
     for _, src in ipairs(GetPlayers() or {}) do
         if GetPlayerSteamId(src) == steam then return src end
     end
     return nil
 end
+
+RailsOnline = online
 
 local function remember(steam, src)
     local p = src and GetPlayer(src)
@@ -36,6 +41,13 @@ end
 function RailsIsStaff(source)
     if type(IsPlayerAdmin) == 'function' and IsPlayerAdmin(source) == true then return true end
     return type(IsPlayerAceAllowed) == 'function' and IsPlayerAceAllowed(source, 'd8-rails.staff') == true
+end
+
+-- May this player use what that player owns: it is theirs, shared with them, or they are staff.
+function RailsSharesWith(source, owner, action)
+    local me = GetPlayerSteamId(source)
+    local rule = (Config.Ownership or {})[action == 'drive' and 'Drive' or 'PickUp']
+    return me == owner or rule == 'everyone' or (people().friends[owner] or {})[me] == true or RailsIsStaff(source)
 end
 
 -- What a framework says of it: true (may), nil (its rules say nothing: ours count), and the owner's name as it knows it.
@@ -60,8 +72,7 @@ function RailsMayUse(source, car, action)
     local may, name = framework(source, { id = car.id, type = car.type, owner = owner, managed = rec.managed == true, meta = rec.meta }, action)
     name = name or RailsOwnerName(owner)
     if me == owner then return true, name, true end
-    local rule = (Config.Ownership or {})[action == 'drive' and 'Drive' or 'PickUp']
-    if may or rule == 'everyone' or (people().friends[owner] or {})[me] or RailsIsStaff(source) then return true, name, false end
+    if may or RailsSharesWith(source, owner, action) then return true, name, false end
     return false, name, false
 end
 
@@ -132,10 +143,10 @@ RegisterCommand('railunshare', function(source, args)
     Notify(source, (people().names[hit] or 'That player') .. ' no longer uses your trains and carts.', { type = 'success' })
 end, false)
 
--- Gives the nearest train to everybody: the owner their own cars, staff any car no other resource manages.
-RegisterCommand('railfree', function(source)
+-- The train a player stands next to (within 8 m of one of its cars), or nil.
+function RailsTrainBeside(source)
     local p = source > 0 and GetPlayer(source)
-    if not p or not p.position then return end
+    if not p or not p.position then return nil end
     local best, bestD = nil, 8.0
     for _, tid in ipairs(GetTrains() or {}) do
         local live = GetTrain(tid)
@@ -145,6 +156,13 @@ RegisterCommand('railfree', function(source)
             if d and d < bestD then best, bestD = tid, d end
         end
     end
+    return best
+end
+
+-- Gives the nearest train to everybody: the owner their own cars, staff any car no other resource manages.
+RegisterCommand('railfree', function(source)
+    if source <= 0 then return end
+    local best = RailsTrainBeside(source)
     if not best then Notify(source, 'Stand next to the train.', { type = 'error' }) return end
     local me, staff, freed = GetPlayerSteamId(source), RailsIsStaff(source), 0
     for _, c in ipairs(GetTrain(best).cars) do
@@ -169,9 +187,10 @@ function RailsSavePeople()
         keep[owner] = true
         for id in pairs(list) do keep[id] = true end
     end
-    local names = {}
+    local names, seen = {}, {}
     for id, name in pairs(people().names) do if keep[id] then names[id] = name end end
-    SetResourceKvp('d8rails:people', { names = names, friends = people().friends })
+    for id, at in pairs(people().seen) do if keep[id] then seen[id] = at end end
+    SetResourceKvp('d8rails:people', { names = names, friends = people().friends, seen = seen })
 end
 
 function RailsLoadPeople()
@@ -179,6 +198,7 @@ function RailsLoadPeople()
     if type(saved) ~= 'table' then return end
     people().names = type(saved.names) == 'table' and saved.names or {}
     people().friends = type(saved.friends) == 'table' and saved.friends or {}
+    people().seen = type(saved.seen) == 'table' and saved.seen or {}
 end
 
 AddEventHandler('playerSpawned', function(player)

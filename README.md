@@ -22,7 +22,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `EnableRecipes` (`true`): registers workbench recipes for tracks, switches, barriers, mine cart, and repair kits via the direct layer.
 - `EnableLoot` (`true`): adds `d8railKitEngine` and `d8railKitRunningGear` to `RepairKitLootGroups`.
 - `EnableTraders` (`true`): adds the repair kits to `RepairKitTraderGroups`.
-- `EnableWrecks` (`true`): spawns configured locomotive wrecks from `Config.Wrecks`.
+- `EnableWrecks` (`true`): spawns configured locomotive wrecks from `Config.Wrecks`. `false` also switches off the first wreck below.
 - `EnableBuilding` (`true`): allows players to place/remove tracks, barriers, and mine carts using items.
 - `EnablePersistence` (`true`): saves placed tracks, switches, barriers, trains, fuel, cart storage, and repaired wrecks to Day8 KVP storage. Day8Core keeps none of the railway over a restart, so after a crash the start builds it again from this save. Nothing is placed twice: a track piece, train or barrier the save holds twice, or that is already there (laid again through the exports, such as a showcase railway over the one a crash left behind), is used once, and the save is written again without the doubles (the server log says how many). A saved train whose carts hold items is always kept.
   The railway is saved in groups of pieces, each in a value of its own, so its length is not limited by Day8's 64 KB per value: 5,000 pieces take about 120 KB. A save from an older version is taken over at the first start. A piece or train that cannot be put back stays in the save and is tried again at the next start. A long railway comes back over a few seconds; `exports['d8-rails']:IsReady()` is `true` when all of it is there.
@@ -40,6 +40,11 @@ A locomotive or cart belongs to the player who put it on the track. Only the own
 
 - `/railshare <player>`: that friend may use all your trains and carts, also when you are away. `/railshare` alone lists them, `/railunshare <player>` ends it.
 - `/railfree`: the train next to you belongs to nobody from now on (staff: anybody's train). `/railspawn free [cars]` spawns one that is everybody's.
+
+### A train in the way, or an owner who stays away
+
+- **A train across a crossing or on your line:** any player can couple their own locomotive to it and pull it away. Staff stand beside it and type `/railtow`: the whole train leaves the track and its owner gets every car and all cargo back, at once or when they next join. The fuel in the tank is lost, as when picking a locomotive up. A train without an owner goes to the bag of whoever tows it. Not while somebody drives, loads or unloads it, and not a train of another resource.
+- **An owner who does not come back:** `Ownership.AwayDays` (`0`: never) makes the trains and carts of owners who were not on the server for that many days everybody's. The server log names them. The days are counted from the first start with this version. For one train now: `/railfree` beside it.
 - `Config.OwnerCheck = { resource, export }` lets a framework let more people in: `exports[resource][export](source, car, 'drive' or 'pickup')` returns `true` or `nil`, and the owner's name to show. The default points at `orp-railways`: railway staff on duty, and whoever the owner lent a depot train to with `/raillend <player>` (`/railunlend` takes it back).
 
 ## Building track
@@ -126,12 +131,14 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 ### Commands
 
 - **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/rerail`
-- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`
+- **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
+- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
 ## Crafting & Locomotive Wrecks
 
 - **Track pieces, switches, crossing barrier, buffer stop, station post, switch box, mine cart, and repair kits** are crafted at the **Workbench** in progression order (forged iron + wood -> mechanical/electrical parts -> forged steel).
 - **Locomotive wrecks** (`Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed`) can be placed via `Config.Wrecks` or `/railwreck`. Hold Use (`E`) at a wreck while carrying both a **Locomotive Engine Repair Kit** (`d8railKitEngine`) and a **Locomotive Running-Gear Repair Kit** (`d8railKitRunningGear`) to restore it into a drivable diesel shunter.
+- **The first locomotive** needs no admin: once a player has laid 24 metres of connected track themselves, an old locomotive lies beside it, on a flat, open spot of about 4 by 10 metres near the middle of the line. Once per player. Both repair kits get it running; only that player, the friends they share with and staff can repair it. `FirstWreck = { Enabled = 'new', TrackMetres = 24, Model = 'Wreck_Loco_Rusted' }`: `'new'` is only for servers that had no locomotive when this version first started, with an empty `Wrecks` list and without `orp-railways`; `true` is always, `false` never.
 - **Fuel**: `Locomotive.TankMinutes` (`90`) is how many minutes a full tank lasts at normal speed; the starting fuel of a new locomotive (a quarter tank) is about 22 minutes. The panel in the cab shows the time left at your pace. A `config.lua` from before this setting gets it by itself.
 - **Refueling**: Use `/railrefuel` in the cab or beside a locomotive with `ammoGasCan` in your inventory.
 - **Mine cart storage**: Walk up to a mine cart and press Use (`E`) or run `/railstorage` to deposit/withdraw items. Stored cargo weight is applied to the train physics via `SetTrainCargo`.

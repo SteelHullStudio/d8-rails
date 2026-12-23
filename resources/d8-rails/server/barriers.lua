@@ -239,7 +239,13 @@ function RailsSpawnBarrier(pos, yaw, options)
     })
     applyBarrierVisuals(barrier, initialState)
 
-    if not options.skipSave then RailsSaveAdd('barriers', barrier) end
+    if not options.skipSave then
+        -- one from the save whose track was not there at the start: this is that barrier, not a second one
+        if barrier.persist ~= false then
+            RailsSaveReplace('barriers', function(b) return b.pos ~= nil and RailsDist3(b.pos, p) <= tol end)
+        end
+        RailsSaveAdd('barriers', barrier)
+    end
     return id
 end
 

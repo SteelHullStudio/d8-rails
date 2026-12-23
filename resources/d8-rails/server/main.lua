@@ -185,7 +185,7 @@ end
 local function saveWrecks()
     local repaired = {}
     for id, w in pairs(RailsState.wrecks) do
-        if w.repairedAt then
+        if w.repairedAt and not w.first then -- the first ones keep that themselves (firstwreck.lua)
             repaired[id] = w.repairedAt
         end
     end
@@ -402,6 +402,7 @@ CreateThread(function()
     restorePersistence()
     if RailsInitEconomy then RailsInitEconomy() end
     if RailsInitWrecks then RailsInitWrecks() end
+    if RailsInitFirstWrecks then RailsInitFirstWrecks() end
     RailsState.ready = true
     RailsLog('Ready.')
 

@@ -137,6 +137,14 @@ Config = {
     WreckStarterTrackPieces = 6,
     -- Respawn a repaired wreck after this many minutes (0 = never respawn once repaired).
     WreckRespawnMinutes = 0,
+    -- The first locomotive on a server where nobody placed wrecks: when a player has laid TrackMetres of connected track
+    -- themselves, an old locomotive lies beside it. Once per player; repairing it takes both repair kits, and only they,
+    -- their friends (/railshare) and staff can.
+    -- Enabled: 'new'  = only when the server had no locomotive yet when d8-rails first started with this setting, the
+    --                   list Wrecks below is empty and no roleplay resource hands out trains (DriveCheck);
+    --          true   = always, false = never.
+    -- Model: 'Wreck_Loco_Rusted', 'Wreck_Loco_NoAxle' or 'Wreck_Loco_Derailed'.
+    FirstWreck = { Enabled = 'new', TrackMetres = 24, Model = 'Wreck_Loco_Rusted' },
     -- World wreck spawns: { id = unique string, model = 'Wreck_Loco_Rusted'|'Wreck_Loco_NoAxle'|'Wreck_Loco_Derailed', pos = { x, y, z }, yaw = degrees }.
     -- Coordinates depend on your world/map; add entries for your map or spawn via /railwreck.
     Wrecks = {
@@ -153,7 +161,9 @@ Config = {
     -- Whose it is: who may drive a player's locomotive and take up their locomotives and carts.
     -- 'owner': the owner, the friends they named with /railshare, and staff (admins and the ace d8-rails.staff).
     -- 'everyone': anybody. Trains without an owner (/railspawn free, /railfree) are always everybody's.
-    Ownership = { Drive = 'owner', PickUp = 'owner' },
+    -- AwayDays: the trains and carts of an owner who was not here for this many days become everybody's (0: never).
+    -- One train in the way now: staff stand beside it and type /railtow; the owner gets the cars and the cargo back.
+    Ownership = { Drive = 'owner', PickUp = 'owner', AwayDays = 0 },
     -- An export of a framework resource that can let more people in: (source, car, 'drive' | 'pickup') -> true or nil,
     -- and the owner's name to show. car = { id, type, owner, managed, meta }.
     OwnerCheck = { resource = 'orp-railways', export = 'CanUseRailCar' },
