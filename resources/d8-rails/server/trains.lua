@@ -1280,7 +1280,7 @@ CreateThread(function()
                         Notify(st.driver, 'Locomotive ran out of fuel! Use /railrefuel with gasoline cans.')
                     end
                 end
-                RailsMarkDirty('trains')
+                RailsMarkDirty('trains', true)
             end
         end
     end

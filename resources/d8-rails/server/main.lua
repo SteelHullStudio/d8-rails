@@ -32,9 +32,10 @@ function RailsLog(msg)
     print('[d8-rails] ' .. tostring(msg))
 end
 
-function RailsMarkDirty(bucket)
+-- drove: only the tanks and the places of trains changed, as they do all the time while one drives.
+function RailsMarkDirty(bucket, drove)
     if not Config.EnablePersistence then return end
-    RailsState.dirty[bucket] = true
+    if drove then RailsState.drove = true else RailsState.dirty[bucket] = true end
 end
 
 function RailsDist3(a, b)
@@ -204,6 +205,7 @@ function RailsSaveAll(force, pause)
         local early = RailsState.restoring and (name == 'tracks' or name == 'barriers' or name == 'trains')
         if save and not early and (force or RailsState.dirty[name]) then
             RailsState.dirty[name] = nil
+            if name == 'trains' then RailsState.drove = nil end
             local ok, why = pcall(save, pause and 2)
             while ok and why == true and pause do
                 pause()
@@ -406,8 +408,11 @@ CreateThread(function()
     RailsState.ready = true
     RailsLog('Ready.')
 
+    local pass = 0
     while true do
         Wait(5000)
+        pass = pass + 1
+        if RailsState.drove and pass % 4 == 0 then RailsMarkDirty('trains') end
         if RailsSettleStorage then RailsSettleStorage() end
         RailsSaveAll(false, function() Wait(0) end)
     end
