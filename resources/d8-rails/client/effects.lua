@@ -1,7 +1,11 @@
 -- d8-rails effects, client side: engine, wheels, brakes, horn, couplings, crashes, exhaust smoke, lamps and the levers
 -- in the cab. Everything follows the train states of server/fx.lua and stops when the train stops, is out of range or
--- is gone. Day8 allows a resource 16 sounds at once: 2 engines (2 loops each), 2 trains rolling and braking, and
--- 6 short ones.
+-- is gone. How hard a train works and how fast it goes is read from the train this game shows, where Day8Core can tell
+-- (GetTrain in client scripts): then the engine answers the driver at once. Day8 allows a resource 16 sounds at once:
+-- 2 engines (2 loops each), 2 trains rolling and braking, and 6 short ones.
+--
+-- Nothing here happens every frame: the trains are looked at four times a second, volumes glide twenty times a second,
+-- and Day8Core keeps a sound on its engine by itself (before it could, the script had to move it along).
 
 local SOUND = { -- volume, range in metres
     engine_idle = { 0.55, 80 }, engine_load = { 0.8, 110 }, engine_start = { 0.8, 80 }, engine_stop = { 0.7, 70 },
@@ -11,10 +15,14 @@ local SOUND = { -- volume, range in metres
 local ENGINES, TRAINS, SHOTS = 2, 2, 6
 local SMOKE_RANGE = 130
 local GRACE_MS = 700 -- a car is looked for this long before its effects go (couplings renumber the cars)
+local LOOK_EVERY = 0.25 -- seconds
 
 local state = {} -- trainId -> { cars, run, t, b, v, l }
 local locos = {} -- car id -> { obj, run, level, lights, t, b, smoke, seen, startAt }
-local loops = {} -- stream id -> { vol, want, pos }
+local loops = {} -- stream id -> { vol, want, obj, child }
+local engines = {} -- the engines heard now: { id, e, s }
+local follows = nil -- Day8Core keeps a sound on an object; nil: not tried yet
+local sinceLook = LOOK_EVERY
 local shots, shotAt = 0, {}
 local lastHorn = {}
 local gotAll = false
@@ -41,18 +49,35 @@ function RailsPlaySound(name, pos, vol)
     return true
 end
 
+-- Starts a loop on a part of an object (child nil: its middle).
+local function startLoop(id, name, obj, child)
+    local o = { url = 'audio/' .. name .. '.ogg', volume = 0, range = SOUND[name][2], loop = true, channel = 'ambient' }
+    if follows ~= false then
+        o.object, o.child = obj, child
+        local ok, why = CreateAudioStream(id, o)
+        if ok then follows = true return true end
+        if follows or not tostring(why):find('pos', 1, true) then return false end
+        follows = false -- a Day8Core that wants a place, and does not know objects yet
+        o.object, o.child = nil, nil
+    end
+    o.pos = GetObjectChildPosition(obj, child)
+    return o.pos ~= nil and CreateAudioStream(id, o)
+end
+
 -- A loop that should sound now, this loud; loops nobody asks for fade out and are freed.
-local function loop(id, name, pos, vol)
-    if cfg().Sounds == false or not pos then return end
+local function loop(id, name, obj, child, vol)
+    if cfg().Sounds == false or not obj then return end
     local l = loops[id]
     if not l then
-        if vol <= 0.01 then return end
-        if not CreateAudioStream(id, { url = 'audio/' .. name .. '.ogg', pos = { x = pos.x, y = pos.y, z = pos.z },
-            volume = 0, range = SOUND[name][2], loop = true, channel = 'ambient' }) then return end
-        l = { vol = 0 }
+        if vol <= 0.01 or not startLoop(id, name, obj, child) then return end
+        l = { vol = 0, obj = obj, child = child }
         loops[id] = l
     end
-    l.want, l.pos, l.asked = volume(name) * math.max(0, math.min(1, vol)), pos, true
+    if l.obj ~= obj then
+        l.obj, l.child = obj, child
+        if follows then SetAudioStreamPosition(id, { object = obj, child = child }) end
+    end
+    l.want, l.asked = volume(name) * math.max(0, math.min(1, vol)), true
 end
 
 local function runLoops(dt)
@@ -64,12 +89,14 @@ local function runLoops(dt)
             l.vol = vol
             SetAudioStreamVolume(id, vol)
         end
-        if l.pos then SetAudioStreamPosition(id, { x = l.pos.x, y = l.pos.y, z = l.pos.z }) end
+        if not follows then
+            local pos = GetObjectChildPosition(l.obj, l.child)
+            if pos then SetAudioStreamPosition(id, pos) end
+        end
         if vol <= 0 and want <= 0 then
             DestroyAudioStream(id)
             loops[id] = nil
         end
-        l.asked = false
     end
 end
 
@@ -102,32 +129,57 @@ local function forget(id, e)
     locos[id] = nil
 end
 
+-- How hard the engine works and the brakes hold (0..1), and the speed in km/h: of the train as this game shows it, else
+-- as the server last said.
+local function motion(trainId, s)
+    local live = type(GetTrain) == 'function' and GetTrain(trainId) or nil
+    if not live then return s.t / 10, s.b / 5, s.v end
+    local kmh = math.abs(live.speedKmh or 0)
+    return s.run and D8Rails.EnginePower(live) or 0, math.max(live.brake or 0, live.handbrake and 1 or 0),
+        kmh > 0.7 and not live.derailed and kmh or 0
+end
+
+-- The engine works up and calms down over a second or so.
+local function work(e, s, dt)
+    local want = s.run and e.t or 0
+    e.level = e.level + math.max(-dt * 0.8, math.min(dt * 0.6, want - e.level))
+end
+
+local function engineLoops(id, e)
+    loop('idle' .. id, 'engine_idle', e.obj, 'Snd_Engine', 1 - 0.75 * e.level)
+    loop('load' .. id, 'engine_load', e.obj, 'Snd_Engine', e.level ^ 0.7)
+end
+
 -- One pass over the trains: lamps, levers, engines and smoke of every locomotive shown here.
 local function look(dt, now, at)
     local near, rolling = {}, {}
+    for _, l in pairs(loops) do l.asked = false end
     for trainId, s in pairs(state) do
-        local closest, closestD
+        local closest, closestD, power, brake, kmh
         for i, id in ipairs(s.cars) do
             local obj = GetTrainCarObject(trainId, i)
+            if not obj and i == 1 then break end -- a train that is not here
+            if i == 1 then power, brake, kmh = motion(trainId, s) end
             local pos = obj and GetObjectChildPosition(obj, 'Snd_Engine')
-            local any = pos or (obj and GetObjectChildPosition(obj))
+            -- the middle of a car without an engine only counts for the sound of the wheels
+            local any = pos or (obj and kmh > 0 and GetObjectChildPosition(obj)) or nil
             if any then
                 local d = dist(at, any)
-                if not closestD or d < closestD then closest, closestD = any, d end
+                if not closestD or d < closestD then closest, closestD = obj, d end
             end
             if pos then
                 local e = locos[id]
-                if not e then e = { level = s.t / 10 } locos[id] = e end
+                if not e then e = { level = power } locos[id] = e end
                 if e.obj ~= obj then
                     -- another object (just come into range, or the cars were renumbered): it knows nothing yet
                     puff(e, 'thin', false)
                     puff(e, 'thick', false)
                     e.obj, e.lights, e.t, e.b, e.anim = obj, nil, nil, nil, nil
                 end
-                e.seen, e.pos, e.d = now, pos, dist(at, pos)
+                e.seen, e.d = now, dist(at, pos)
                 if e.lights ~= s.l then e.lights = s.l setLamps(obj, s.l) end
-                if e.t ~= s.t then e.t = s.t SetModelAnimParam(obj, 'Throttle', s.t / 10) end
-                if e.b ~= s.b then e.b = s.b SetModelAnimParam(obj, 'Brake', s.b / 5) end
+                if e.t ~= power then e.t = power SetModelAnimParam(obj, 'Throttle', power) end
+                if e.b ~= brake then e.b = brake SetModelAnimParam(obj, 'Brake', brake) end
                 if e.run ~= s.run then
                     if e.run ~= nil then
                         RailsPlaySound(s.run and 'engine_start' or 'engine_stop', pos)
@@ -141,46 +193,55 @@ local function look(dt, now, at)
                     e.anim = s.run
                     if s.run then PlayModelAnimation(obj, 'EngineRun', { layer = 0 }) else StopModelAnimation(obj, 0) end
                 end
-                local want = s.run and s.t / 10 or 0
-                e.level = e.level + math.max(-dt * 0.8, math.min(dt * 0.6, want - e.level))
+                if not e.heard then work(e, s, dt) end
                 local smoke = cfg().Smoke ~= false and s.run and e.d < SMOKE_RANGE
                 puff(e, 'thin', smoke)
                 puff(e, 'thick', smoke and e.level > (e.smoke.thick and 0.4 or 0.6))
-                if s.run and now - (e.startAt or -1e9) > 1700 then near[#near + 1] = { id = id, e = e } end
+                if s.run and now - (e.startAt or -1e9) > 1700 then near[#near + 1] = { id = id, e = e, s = s } end
             end
         end
-        if closest and s.v > 0 then rolling[#rolling + 1] = { id = s.cars[1], s = s, pos = closest, d = closestD } end
+        if closest and kmh > 0 then rolling[#rolling + 1] = { id = s.cars[1], v = kmh, b = brake, obj = closest, d = closestD } end
     end
     for id, e in pairs(locos) do
         if now - e.seen > GRACE_MS then forget(id, e) end
     end
 
     table.sort(near, function(a, b) return a.e.d < b.e.d end)
+    for _, n in ipairs(engines) do n.e.heard = false end
+    engines = {}
     for i = 1, math.min(#near, ENGINES) do
-        local e = near[i].e
-        if e.d < SOUND.engine_load[2] then
-            loop('idle' .. near[i].id, 'engine_idle', e.pos, 1 - 0.75 * e.level)
-            loop('load' .. near[i].id, 'engine_load', e.pos, e.level ^ 0.7)
+        local n = near[i]
+        if n.e.d < SOUND.engine_load[2] then
+            n.e.heard = true
+            engines[#engines + 1] = n
+            engineLoops(n.id, n.e)
         end
     end
     table.sort(rolling, function(a, b) return a.d < b.d end)
     for i = 1, math.min(#rolling, TRAINS) do
         local r = rolling[i]
         if r.d < SOUND.rolling[2] then
-            loop('roll' .. r.id, 'rolling', r.pos, 0.12 + r.s.v / 50)
-            if r.s.b > 0 and r.s.v >= 3 then
-                loop('brake' .. r.id, 'brakes', r.pos, r.s.b / 5 * math.min(1, r.s.v / 15))
+            loop('roll' .. r.id, 'rolling', r.obj, nil, 0.12 + r.v / 50)
+            if r.b > 0 and r.v >= 3 then
+                loop('brake' .. r.id, 'brakes', r.obj, nil, r.b * math.min(1, r.v / 15))
             end
         end
     end
 end
 
--- dt in seconds. Returns how long to wait: every frame with a sound to move along, otherwise a few times a second.
+-- dt in seconds. Returns how long to wait: a look a few times a second, with a sound that glides more often (and every
+-- frame when this Day8Core cannot keep a sound on its engine).
 function RailsEffectsStep(dt)
-    local at = me()
-    if at then look(dt, GetGameTimer(), at) end
+    for _, n in ipairs(engines) do work(n.e, n.s, dt) engineLoops(n.id, n.e) end
+    sinceLook = sinceLook + dt
+    if sinceLook >= LOOK_EVERY then
+        local at = me()
+        if at then look(sinceLook, GetGameTimer(), at) end
+        sinceLook = 0
+    end
     runLoops(dt)
-    return next(loops) and 0 or 200
+    if not next(loops) then return LOOK_EVERY * 1000 end
+    return follows and 50 or 0
 end
 
 RegisterNetEvent('d8-rails:fx', function(trainId, s)
@@ -215,7 +276,7 @@ end)
 
 CreateThread(function()
     while not gotAll do
-        TriggerServerEvent('d8-rails:fxHello')
+        TriggerServerEvent('d8-rails:fxHello', type(GetTrain) == 'function')
         Wait(3000)
     end
 end)

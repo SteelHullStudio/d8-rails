@@ -341,6 +341,14 @@ function D8Rails.IsNonSolidBlockName(name)
     return false
 end
 
+-- How hard the engine of a train (GetTrain) works, 0..1. Cruise control drives without the throttle: the engine still
+-- works for it.
+function D8Rails.EnginePower(live)
+    local power, cruise = live.throttle or 0, tonumber(live.cruiseKmh or 0) or 0
+    if cruise > 0 then power = math.max(power, math.abs(live.speedKmh or 0) < cruise - 2 and 0.8 or 0.3) end
+    return math.max(0, math.min(1, power))
+end
+
 -- Rotates a local (lx, lz) offset by yaw degrees (0 = +Z, clockwise from above) around (px, pz).
 function D8Rails.RotateXZ(px, pz, lx, lz, yawDeg)
     local rad = math.rad(yawDeg or 0)
