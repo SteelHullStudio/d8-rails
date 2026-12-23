@@ -155,7 +155,9 @@ local function look(dt, now, at)
     local near, rolling = {}, {}
     for _, l in pairs(loops) do l.asked = false end
     for trainId, s in pairs(state) do
-        local closest, closestD, power, brake, kmh
+        -- all with a value: in Day8's Lua a local without one is not nil inside a for ... in loop, it is the list
+        local closest, closestD = nil, nil
+        local power, brake, kmh = 0, 0, 0
         for i, id in ipairs(s.cars) do
             local obj = GetTrainCarObject(trainId, i)
             if not obj and i == 1 then break end -- a train that is not here
