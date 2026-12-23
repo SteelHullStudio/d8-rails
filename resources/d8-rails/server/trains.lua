@@ -218,8 +218,8 @@ local function unseatDriver(source, exitPos, why)
     changed(trainId)
     if live then
         brakeTrain(trainId, live)
-        TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop', locoIdx)
     end
+    if RailsFxNow then RailsFxNow(trainId) end -- the engine stops, the door opens
     TriggerClientEvent('d8-rails:seat', source, false)
 
     -- Move player cleanly to Exit_L / Exit_R if the client supplied a valid nearby exit position.
@@ -316,7 +316,7 @@ RegisterNetEvent('d8-rails:enterCab', {
         lights = st.lights == true,
     })
     if RailsTellHold then RailsTellHold(source, trainId) end -- it hit something a moment ago
-    TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', locoIdx)
+    if RailsFxNow then RailsFxNow(trainId) end -- the door shuts, the engine starts
     hudSent[source] = nil
     tellHud(source, trainId)
     RailsLog(('%s entered the cab of train #%d%s.'):format(p.name or ('player ' .. tostring(source)), trainId,
@@ -374,7 +374,7 @@ RegisterNetEvent('d8-rails:seatCar', {
     st.back = facesOtherWay(live, carIndex)
     changed(trainId)
     -- the car objects were made again: engine and door as they were
-    TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', carIndex)
+    if RailsFxNow then RailsFxNow(trainId) end
     RailsLog(('%s drives train #%d from car %d of %d now (cars were coupled or uncoupled).')
         :format(p.name or ('player ' .. tostring(source)), trainId, carIndex, #live.cars))
 end)
@@ -431,26 +431,30 @@ RegisterNetEvent('d8-rails:horn', {
     rate = 3,
     burst = 5,
     maxBytes = 64,
-}, function()
+    args = { 'boolean?' },
+}, function(here) -- here: the driver's own game played it already
     local source = source
     local trainId = RailsState.driverToTrain[source]
     if not trainId then return end
     local live = GetTrain(trainId)
     if not live then return end
-    TriggerClientEvent('d8-rails:horn', -1, trainId, driverCar(live, RailsState.trains[trainId]) or 1)
+    local p = here == true and GetPlayer(source)
+    TriggerClientEvent('d8-rails:horn', -1, trainId, driverCar(live, RailsState.trains[trainId]) or 1, p and p.entityId or nil)
 end)
 
 RegisterNetEvent('d8-rails:toggleLights', {
     rate = 4,
     burst = 6,
     maxBytes = 64,
-}, function()
+    args = { 'boolean?' },
+}, function(on) -- as the driver saw them when the key went down; nil: the other way
     local source = source
     local trainId = RailsState.driverToTrain[source]
     if not trainId then return end
     local st = RailsState.trains[trainId]
     if not st then return end
-    st.lights = not st.lights
+    if on == nil then on = not st.lights end
+    st.lights = on
     TriggerClientEvent('d8-rails:lights', -1, trainId, st.lights)
     tellHud(source, trainId)
     RailsMarkDirty('trains')

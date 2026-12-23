@@ -518,6 +518,7 @@ local keys = Config.Keys or {}
 local asked, told = 0, nil -- key presses the server still has to handle; what it said last meanwhile
 local cabKeyAt = -1e9
 local seatSays -- (trainId, carIdx, initial), further down
+local enteringTrain -- the train the player got into, shown before the server said so
 
 local function seatLog(msg) print('[d8-rails] cab seat: ' .. msg) end
 
@@ -556,7 +557,12 @@ local function enterCab(trainId, carIdx)
     local info = lookInfo
     if info and info.trainId == trainId and info.carIndex == carIdx and info.canDrive == false then return end
     local obj = GetTrainCarObject(trainId, carIdx)
-    if obj and willHear() and attachSeat(obj) then entering = obj end
+    if obj and willHear() and attachSeat(obj) then
+        entering, enteringTrain = obj, trainId
+        -- the door shuts and the engine starts with it; not known whether there is fuel: that one waits
+        local known = info and info.trainId == trainId and info.fuel ~= nil
+        RailsExpectDriver(trainId, carIdx, known and info.fuel > 0 and not info.derailed or nil)
+    end
 end
 
 RegisterCommand('d8rail_cab', function()
@@ -572,6 +578,7 @@ RegisterCommand('d8rail_cab', function()
         if exitPos and willHear() then
             -- without the place: they may be walking already when the server gets this
             TriggerServerEvent('d8-rails:leaveCab', nil)
+            RailsExpectDriver(seatedTrain or enteringTrain, nil, false)
             leaveSeat(exitPos)
         else
             TriggerServerEvent('d8-rails:leaveCab', exitPos)
@@ -693,14 +700,18 @@ RegisterKeyMapping('d8rail_cruise', 'Railway: toggle cruise control', 'pad_digit
 
 RegisterCommand('d8rail_horn', function()
     if not seatedTrain then return end
-    TriggerServerEvent('d8-rails:horn')
+    local here = RailsHorn(seatedTrain, seatedCarIdx)
+    if here ~= false then TriggerServerEvent('d8-rails:horn', here == true) end
 end)
 RegisterKeyMapping('d8rail_horn', 'Railway: sound horn', 'keyboard', keys.Horn or 'H')
 RegisterKeyMapping('d8rail_horn', 'Railway: sound horn', 'pad_digitalbutton', 'ls')
 
 RegisterCommand('d8rail_lights', function()
     if not seatedTrain then return end
-    TriggerServerEvent('d8-rails:toggleLights')
+    local on = RailsLightsOn(seatedTrain)
+    if on ~= nil then on = not on end
+    TriggerServerEvent('d8-rails:toggleLights', on)
+    if on ~= nil then RailsExpect(seatedTrain, 'l', on) end
 end)
 RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'keyboard', keys.Lights or 'L')
 RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'pad_digitalbutton', 'dpad_up')
@@ -987,21 +998,7 @@ function seatSays(trainId, carIdx, initial)
     end
 end
 
--- The driver's door; the engine follows the train's state (client/effects.lua).
-local doorShut = {} -- objects whose door was closed: it stays so when the car only got another number
-RegisterNetEvent('d8-rails:cabAnim', function(trainId, mode, carIdx)
-    local obj = GetTrainCarObject(trainId, carIdx or 1)
-    if not obj then return end
-    if mode == 'start' then
-        if doorShut[obj] then return end
-        doorShut[obj] = true
-        PlayModelAnimation(obj, 'DoorL_Close', { layer = 1 })
-    elseif mode == 'stop' then
-        doorShut[obj] = nil
-        PlayModelAnimation(obj, 'DoorL_Open', { layer = 1 })
-    end
-end)
-
+-- (cars without ids: a server with an older Day8Core)
 RegisterNetEvent('d8-rails:cartTip', function(trainId, carIdx, tipped)
     local obj = GetTrainCarObject(trainId, carIdx)
     if obj then

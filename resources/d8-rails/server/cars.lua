@@ -2,7 +2,7 @@
 -- get other numbers; a car's own id (GetTrain(train).cars[i].id) stays. Who owns a car, whether it is saved, the
 -- framework's data and the mine cart's storage hang on that id.
 
-RailsState.cars = RailsState.cars or {} -- car id -> { owner, persist, managed, meta, storage }
+RailsState.cars = RailsState.cars or {} -- car id -> { owner, persist, managed, meta, storage, tipped }
 
 -- The record of a car (made when it has none), or nil when the game gives its cars no ids.
 function RailsCar(car)
@@ -27,6 +27,7 @@ function RailsTagCars(trainId, options)
             rec.owner, rec.meta = own.owner, own.meta
             rec.persist = options.persist ~= false
             rec.managed = own.managed == true or nil
+            rec.tipped = own.tipped == true or nil
             rec.storage = smap[i]
             if rec.owner and RailsOwnerName then RailsOwnerName(rec.owner) end -- known by name from now on
         end
@@ -88,7 +89,7 @@ function RailsSavedParts(trainId, st)
                 part.consist[#part.consist + 1] = c.flipped and { type = c.type, flipped = true } or c.type
                 part.storageIds[#part.storageIds + 1] = smap[k] or false
                 local mine = RailsState.cars[c.id or 0] or { owner = st.owner }
-                part.carInfo[#part.carInfo + 1] = { owner = mine.owner, managed = mine.managed, meta = mine.meta }
+                part.carInfo[#part.carInfo + 1] = { owner = mine.owner, managed = mine.managed, meta = mine.meta, tipped = mine.tipped }
                 if c.loco then own = own + 1 end
             end
             local whole = i == 1 and last == #live.cars

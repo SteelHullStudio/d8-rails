@@ -52,6 +52,8 @@ end
 function RailsHudShowCab(data)
     told = data
     if data then
+        local lights = RailsExpected(data.trainId, 'l') -- the driver just switched them
+        if lights ~= nil then data.lights = lights end
         local full = (told.maxFuel or 0) > 0 and (told.fuel or 0) / told.maxFuel or 0
         local minutes = tonumber(told.fuelMinutes)
         toldLook = ('%d|%.0f|%s|%s|%s'):format(told.trainId or 0, full * 100,
@@ -60,6 +62,13 @@ function RailsHudShowCab(data)
     end
     shownAt, reverser = nil, nil
     SendNUIMessage({ type = 'cabHud', visible = false })
+end
+
+-- The lamps of the train driven here were switched.
+function RailsHudLights(trainId, on)
+    if not told or told.trainId ~= trainId or told.lights == on then return end
+    told.lights = on
+    RailsHudShowCab(told)
 end
 
 -- The tank of the train driven here is empty.
@@ -138,6 +147,7 @@ end)
 RegisterNUICallback('tipCart', function(data, cb)
     if activeCart and type(data) == 'table' then
         TriggerServerEvent('d8-rails:tipCart', activeCart.trainId, activeCart.carIndex, data.tipped == true)
+        RailsExpectTip(activeCart.trainId, activeCart.carIndex, data.tipped == true)
     end
     if cb then cb({ ok = true }) end
 end)

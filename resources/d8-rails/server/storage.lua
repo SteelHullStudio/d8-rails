@@ -555,5 +555,15 @@ RegisterNetEvent('d8-rails:tipCart', {
         Notify(source, tostring(err), { type = 'error' })
         return
     end
-    TriggerClientEvent('d8-rails:cartTip', -1, trainId, carIndex, tipped == true)
+    -- kept with the car: who comes later sees it so too
+    local live = GetTrain(trainId)
+    local rec = RailsCar and RailsCar(live and live.cars and live.cars[carIndex])
+    if not rec or not RailsFxNow then
+        TriggerClientEvent('d8-rails:cartTip', -1, trainId, carIndex, tipped == true)
+        return
+    end
+    if (rec.tipped == true) == tipped then return end
+    rec.tipped = tipped or nil
+    RailsFxNow(trainId)
+    RailsMarkDirty('trains')
 end)
