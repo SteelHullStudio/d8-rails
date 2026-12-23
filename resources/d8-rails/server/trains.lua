@@ -26,6 +26,15 @@ local function facesOtherWay(live, carIndex)
     return a ~= nil and b ~= nil and (a.flipped == true) ~= (b.flipped == true)
 end
 
+-- Something about these trains changed (their cars, their lamps, who drives them, or they are gone): everyone hears of it.
+local function changed(trainId, otherId)
+    if RailsFxTouch then
+        RailsFxTouch(trainId)
+        RailsFxTouch(otherId)
+    end
+    if RailsSendDrivers then RailsSendDrivers() end
+end
+
 -- The locomotive nearest to a position, wherever it is in its train: trainId, car number; nil when none is within range.
 local function nearestLoco(pos, range)
     local bestT, bestC, bestD = nil, nil, range
@@ -147,6 +156,7 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     if state.lights then
         TriggerClientEvent('d8-rails:lights', -1, trainId, true)
     end
+    changed(trainId)
 
     if not options.skipSave and state.persist then
         RailsMarkDirty('trains')
@@ -170,6 +180,7 @@ function RailsDeleteTrainInternal(trainId)
     local ok = DeleteTrain(trainId)
     RailsState.trains[trainId] = nil
     RailsState.carStorageMap[trainId] = nil
+    changed(trainId)
     for _, c in ipairs(ok and live and live.cars or {}) do
         if c.id and RailsState.cars then
             local rec = RailsState.cars[c.id]
@@ -196,6 +207,7 @@ local function unseatDriver(source, exitPos, why)
     if st then
         st.driver, st.driverCar, st.lastCar = nil, nil, locoIdx
     end
+    changed(trainId)
     if live then
         brakeTrain(trainId, live)
         TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'stop', locoIdx)
@@ -218,7 +230,8 @@ end
 -- =============================================================================
 -- Cab seating, driving controls, horn, lights & refuel
 -- =============================================================================
-local hudSent = {} -- source -> { sig, at }: what that driver's bar last got
+local hudSent = {} -- source -> what that driver's bar last got, and when
+local tellHud -- (source, trainId), further down
 
 RegisterNetEvent('d8-rails:enterCab', {
     rate = 3,
@@ -279,13 +292,14 @@ RegisterNetEvent('d8-rails:enterCab', {
     end
 
     st.driver, st.driverCar = source, locoIdx
+    st.back = facesOtherWay(live, locoIdx)
     st.outOfFuelNotified = false
-    hudSent[source] = nil
     RailsState.driverToTrain[source] = trainId
+    changed(trainId)
     -- The reverser is as it was left in this cab; in a cab nobody drove from yet, forward is where it faces.
     local reverse = false
-    if st.lastCar == locoIdx or (not st.lastCar and not facesOtherWay(live, locoIdx)) then
-        reverse = (live.reverse == true) ~= facesOtherWay(live, locoIdx)
+    if st.lastCar == locoIdx or (not st.lastCar and not st.back) then
+        reverse = (live.reverse == true) ~= st.back
     end
     TriggerClientEvent('d8-rails:seat', source, trainId, locoIdx, {
         reverse = reverse,
@@ -294,6 +308,8 @@ RegisterNetEvent('d8-rails:enterCab', {
         lights = st.lights == true,
     })
     TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', locoIdx)
+    hudSent[source] = nil
+    tellHud(source, trainId)
     RailsLog(('%s entered the cab of train #%d%s.'):format(p.name or ('player ' .. tostring(source)), trainId,
         #live.cars > 1 and (' (car %d of %d)'):format(locoIdx, #live.cars) or ''))
     TriggerEvent('d8-rails:driverEntered', source, trainId)
@@ -341,10 +357,13 @@ RegisterNetEvent('d8-rails:seatCar', {
         RailsState.driverToTrain[source] = trainId
         st.driver = source
         st.outOfFuelNotified = false
+        changed(oldId)
         TriggerEvent('d8-rails:driverExited', source, oldId)
         TriggerEvent('d8-rails:driverEntered', source, trainId)
     end
     st.driverCar = carIndex
+    st.back = facesOtherWay(live, carIndex)
+    changed(trainId)
     -- the car objects were made again: engine and door as they were
     TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', carIndex)
     RailsLog(('%s drives train #%d from car %d of %d now (cars were coupled or uncoupled).')
@@ -361,8 +380,7 @@ RegisterNetEvent('d8-rails:control', {
     local trainId = RailsState.driverToTrain[source]
     if not trainId then return end
     local st = RailsState.trains[trainId]
-    local live = GetTrain(trainId)
-    if not live then
+    if not D8Rails.Motion(trainId) then -- the train is gone
         RailsState.driverToTrain[source] = nil
         return
     end
@@ -393,7 +411,7 @@ RegisterNetEvent('d8-rails:control', {
     SetTrainControl(trainId, {
         throttle = throttle,
         brake = brake,
-        reverse = reverse ~= facesOtherWay(live, driverCar(live, st)),
+        reverse = reverse ~= (st ~= nil and st.back == true),
         handbrake = handbrake,
         cruiseKmh = cruiseKmh,
     })
@@ -424,6 +442,7 @@ RegisterNetEvent('d8-rails:toggleLights', {
     if not st then return end
     st.lights = not st.lights
     TriggerClientEvent('d8-rails:lights', -1, trainId, st.lights)
+    tellHud(source, trainId)
     RailsMarkDirty('trains')
 end)
 
@@ -669,9 +688,10 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
             TriggerClientEvent('d8-rails:seat', drv, false)
         end
     end
+    local whole = stA and GetTrain(trainId)
+    if stA and stA.driver then stA.back = facesOtherWay(whole, driverCar(whole, stA)) end
     if stA and stB then
         -- the tanks count together from now on: nothing is lost
-        local whole = GetTrain(trainId)
         stA.maxFuel = math.max(stA.maxFuel or 0, stB.maxFuel or 0, tankSize(whole and whole.cars))
         stA.fuel = math.min(stA.maxFuel, (stA.fuel or 0) + (stB.fuel or 0))
         stA.lights = stA.lights == true or stB.lights == true
@@ -710,6 +730,7 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
     end
     RailsState.trains[joinedId] = nil
     RailsState.carStorageMap[joinedId] = nil
+    changed(trainId, joinedId)
     RailsMarkDirty('trains')
 end)
 
@@ -737,6 +758,9 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
         persist = stA and stA.persist ~= false or true,
         owner = stA and stA.owner or nil,
     }
+
+    if stA and stA.driver then stA.back = facesOtherWay(liveA, driverCar(liveA, stA)) end
+    changed(trainId, newTrainId)
 
     if RailsSyncStorage and RailsSyncStorage(trainId) and RailsSyncStorage(newTrainId) then
         RailsMarkDirty('trains')
@@ -1180,99 +1204,106 @@ end)
 
 -- What the engine burns now, in units a second, and what it burns at normal speed (Config.Locomotive.TankMinutes).
 -- At top speed the throttle only keeps the train rolling, so that is normal speed too, like cruise control.
-function RailsFuelBurn(live)
+function RailsFuelBurn(kmh, throttle, cruise)
     local cfg = Config.Locomotive or {}
     local minutes = tonumber(cfg.TankMinutes) or 90
-    local throttle = math.max(0, math.min(1, live.throttle or 0))
     if minutes <= 0 then
         local idle, full = cfg.FuelIdlePerSec or 0.05, cfg.FuelThrottlePerSec or 0.85
         return idle + throttle * full, idle + full
     end
     local normal = (cfg.MaxFuel or 1000) / (minutes * 60)
-    local kmh, load = math.abs(live.speedKmh or 0), throttle
+    local load = throttle
     if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 40) * 0.95 then load = 0.6 end
-    local cruise = tonumber(live.cruiseKmh or 0) or 0
     if cruise > 0 then load = math.max(load, kmh < cruise - 2 and 0.8 or 0.6) end
     return normal * (0.1 + 0.9 * load / 0.6), normal
 end
 
 -- Minutes the tank lasts at the pace of the last while (standing still: at normal speed).
-function RailsFuelMinutes(live, st)
-    local _, normal = RailsFuelBurn(live)
+function RailsFuelMinutes(st)
+    local _, normal = RailsFuelBurn(0, 0, 0)
     return (st.fuel or 0) / math.max(st.burn or normal, normal * 0.25) / 60
 end
 
--- Fuel consumption loop (1 Hz).
+-- Fuel consumption loop (1 Hz): only the trains whose engine runs (server/fx.lua knows which).
 CreateThread(function()
     while true do
         Wait(1000)
-        for trainId, st in pairs(RailsState.trains) do
-            local live = (st.driver or RailsEngineRan(trainId)) and GetTrain(trainId)
-            if live and findLocoIndex(live) then
-                if RailsEngineRuns(live, st) then
-                    local burn, normal = RailsFuelBurn(live)
-                    -- over about half a minute, and only while it drives: the time left does not jump about
-                    if math.abs(live.speedKmh or 0) > 2 then st.burn = (st.burn or normal) + (burn - (st.burn or normal)) / 30 end
-                    st.fuel = math.max(0, (st.fuel or 0) - burn)
-                    if st.fuel <= 0 then
-                        SetTrainControl(trainId, {
-                            throttle = 0,
-                            brake = live.brake or 0,
-                            reverse = live.reverse == true,
-                            handbrake = live.handbrake == true,
-                            cruiseKmh = false,
-                        })
-                        if st.driver and not st.outOfFuelNotified then
-                            st.outOfFuelNotified = true
-                            Notify(st.driver, 'Locomotive ran out of fuel! Use /railrefuel with gasoline cans.')
-                        end
+        for trainId in pairs(RailsRunning) do
+            local st = RailsState.trains[trainId]
+            local kmh, throttle, brake, cruise, reverse, handbrake = D8Rails.Motion(trainId)
+            if kmh and st then
+                if kmh < 0 then kmh = -kmh end
+                local burn, normal = RailsFuelBurn(kmh, throttle, cruise)
+                -- over about half a minute, and only while it drives: the time left does not jump about
+                if kmh > 2 then st.burn = (st.burn or normal) + (burn - (st.burn or normal)) / 30 end
+                st.fuel = math.max(0, (st.fuel or 0) - burn)
+                if st.fuel <= 0 then
+                    SetTrainControl(trainId, {
+                        throttle = 0,
+                        brake = brake,
+                        reverse = reverse,
+                        handbrake = handbrake,
+                        cruiseKmh = false,
+                    })
+                    if st.driver and not st.outOfFuelNotified then
+                        st.outOfFuelNotified = true
+                        Notify(st.driver, 'Locomotive ran out of fuel! Use /railrefuel with gasoline cans.')
                     end
-                    RailsMarkDirty('trains')
                 end
+                RailsMarkDirty('trains')
             end
         end
     end
 end)
 
--- Does the driver's game need to hear this? One that reads speed and controls from the train itself only when something
+-- What the driver's bar shows. A game that reads speed and controls from the train itself only hears of it when something
 -- changed that it cannot know, and now and then again.
-local function hudNews(source, hud)
-    if not RailsGameReads or not RailsGameReads(source) then return true end
-    local full = hud.maxFuel > 0 and hud.fuel / hud.maxFuel or 0
-    local sig = ('%d|%d|%s|%d|%d|%s|%s|%d'):format(hud.trainId, hud.fuel <= 0 and 0 or 1, tostring(hud.reverse),
-        math.floor(full * 100 + 0.5), math.floor(math.min(hud.fuelMinutes, 1e6) + 0.5), tostring(hud.lights), tostring(hud.derailed), hud.cars)
-    local before, now = hudSent[source], GetGameTimer()
-    if before and before.sig == sig and now - before.at < 5000 then return false end
-    hudSent[source] = { sig = sig, at = now }
-    return true
+function tellHud(source, trainId)
+    local st = RailsState.trains[trainId]
+    if not st then return end
+    local kmh, throttle, brake, cruise, reverse, handbrake, derailed, count = D8Rails.Motion(trainId)
+    if not kmh then return end
+    if st.back then reverse = not reverse end
+    local fuel, most, minutes = st.fuel or 0, st.maxFuel or 1000, RailsFuelMinutes(st)
+    local lights = st.lights == true
+    if RailsGameReads and RailsGameReads(source) then
+        -- as the bar shows them: whole percents and minutes
+        local percent = math.floor((most > 0 and fuel / most or 0) * 100 + 0.5)
+        local left = math.floor(math.min(minutes, 1e6) + 0.5)
+        local last, now = hudSent[source], GetGameTimer()
+        if last and now - last.at < 5000 and last.train == trainId and last.percent == percent and last.left == left
+            and last.empty == (fuel <= 0) and last.reverse == reverse and last.lights == lights and last.derailed == derailed
+            and last.count == count then return end
+        hudSent[source] = { at = now, train = trainId, percent = percent, left = left, empty = fuel <= 0, reverse = reverse,
+            lights = lights, derailed = derailed, count = count }
+    end
+    TriggerClientEvent('d8-rails:hud', source, {
+        trainId = trainId,
+        speedKmh = math.abs(kmh),
+        throttle = throttle,
+        brake = brake,
+        reverse = reverse,
+        handbrake = handbrake,
+        cruiseKmh = cruise,
+        fuel = fuel,
+        maxFuel = most,
+        fuelMinutes = minutes,
+        lights = lights,
+        derailed = derailed,
+        cars = count,
+    })
 end
 
--- Driver HUD telemetry loop (4 Hz, only sends when a player is seated).
+-- Driver HUD telemetry loop: once a second, and four times when a driver's game does not read speed and controls from the
+-- train itself. (Getting in and the lights are told at once.)
 CreateThread(function()
     while true do
-        Wait(250)
-        for source, trainId in pairs(RailsState.driverToTrain) do
-            local live = GetTrain(trainId)
-            local st = RailsState.trains[trainId]
-            if live and st then
-                local hud = {
-                    trainId = trainId,
-                    speedKmh = math.abs(live.speedKmh or 0),
-                    throttle = live.throttle or 0,
-                    brake = live.brake or 0,
-                    reverse = (live.reverse == true) ~= facesOtherWay(live, driverCar(live, st)),
-                    handbrake = live.handbrake == true,
-                    cruiseKmh = live.cruiseKmh or false,
-                    fuel = st.fuel or 0,
-                    maxFuel = st.maxFuel or 1000,
-                    fuelMinutes = RailsFuelMinutes(live, st),
-                    lights = st.lights == true,
-                    derailed = live.derailed == true,
-                    cars = live.cars and #live.cars or 1,
-                }
-                if hudNews(source, hud) then TriggerClientEvent('d8-rails:hud', source, hud) end
-            end
+        local often = false
+        for source in pairs(RailsState.driverToTrain) do
+            if not RailsGameReads or not RailsGameReads(source) then often = true end
         end
+        Wait(often and 250 or 1000)
+        for source, trainId in pairs(RailsState.driverToTrain) do tellHud(source, trainId) end
         for source in pairs(hudSent) do
             if not RailsState.driverToTrain[source] then hudSent[source] = nil end
         end

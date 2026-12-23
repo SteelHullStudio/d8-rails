@@ -117,10 +117,12 @@ function RailsSettleStorage()
     local now = GetGameTimer()
     for sid, store in pairs(RailsState.cartStorage) do
         local settled = false
-        for name, p in pairs(store.pending or {}) do
-            if now - p.at >= SETTLE_S * 1000 then
-                store.pending[name] = nil
-                settled = true
+        if store.pending then
+            for name, p in pairs(store.pending) do
+                if now - p.at >= SETTLE_S * 1000 then
+                    store.pending[name] = nil
+                    settled = true
+                end
             end
         end
         if settled then

@@ -3,7 +3,10 @@
 
 local seatedTrain = nil
 local seatedCarIdx = 1
+local seatHandle = nil -- the object of the cab the player sits in
 local thirdPerson = true
+
+function RailsCabObject() return seatHandle end
 
 -- The view that is really on: true from outside, false in first person, nil when Day8Core cannot say (before 0.7.196).
 local function seenThirdPerson()
@@ -138,10 +141,13 @@ local function sendControl()
 end
 
 -- One step of the levers while a key is down: ten times a second, and at once when the key goes down. What moved is said
--- straight away, and all of it again once a second.
+-- straight away, and all of it again once a second. True: a lever is on its way.
 local lastSend = 0
+local levers = {} -- { obj, t, b }: how the levers of this cab stand
 local function controlStep()
     if not seatedTrain then return end
+    local moves = held.throttle and ctl.throttle < 1 or held.brake and ctl.brake < 1 or not held.brake and ctl.brake > 0
+    if not moves and levers.obj == seatHandle and levers.t == ctl.throttle and levers.b == ctl.brake and GetGameTimer() - lastSend <= 1000 then return end
     local throttle, brake, handbrake, cruise = ctl.throttle, ctl.brake, ctl.handbrake, ctl.cruiseKmh
     if held.throttle then
         ctl.throttle = math.min(1.0, ctl.throttle + 0.05)
@@ -156,10 +162,10 @@ local function controlStep()
         ctl.brake = math.max(0.0, ctl.brake - 0.1)
     end
 
-    local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
-    if obj then
-        SetModelAnimParam(obj, 'Throttle', ctl.throttle)
-        SetModelAnimParam(obj, 'Brake', ctl.brake)
+    if seatHandle and (levers.obj ~= seatHandle or levers.t ~= ctl.throttle or levers.b ~= ctl.brake) then
+        levers.obj, levers.t, levers.b = seatHandle, ctl.throttle, ctl.brake
+        SetModelAnimParam(seatHandle, 'Throttle', ctl.throttle)
+        SetModelAnimParam(seatHandle, 'Brake', ctl.brake)
     end
 
     local now = GetGameTimer()
@@ -168,6 +174,7 @@ local function controlStep()
         lastSend = now
         sendControl()
     end
+    return moves
 end
 
 -- The lamps are switched by client/effects.lua.
@@ -788,15 +795,16 @@ end)
 -- =============================================================================
 -- Server -> Client event handlers
 -- =============================================================================
--- The cab seat: Day8's AttachPlayerToObject keeps the player at Seat_Driver. A watchdog (seatCheck, 10 Hz) seats
--- the player again when the seat is lost (the car object was made again, or the player drifted off it) and writes why
--- to Player.log, so a lost seat never leaves a driver walking around while the server still thinks they drive.
+-- The cab seat: Day8's AttachPlayerToObject keeps the player at Seat_Driver. A watchdog (seatCheck: when a car in this
+-- game changed, and twice a second) seats the player again when the seat is lost (the car object was made again, or the
+-- player drifted off it) and writes why to Player.log, so a lost seat never leaves a driver walking around while the
+-- server still thinks they drive.
 -- Coupling and uncoupling make every car again and give cars other numbers, or put them in another train: the driver
 -- stays in the cab they sit in, which is the seat nearest to where they are (the next cab is metres away).
 -- A Day8Core that keeps the objects of the cars gives them only other numbers: then the driver just stays seated.
 local SEAT_RANGE = 4.0
-local seatHandle = nil
 local seatRetries, seatRetryWindow, seatMissingSince = 0, 0, nil
+local seatVersion, seatSeenAt = nil, -1e9 -- of the cars when the seat was last where it should be, and when that was
 
 local function seatLog(msg) print('[d8-rails] cab seat: ' .. msg) end
 
@@ -811,7 +819,9 @@ end
 
 local function seatCheck()
     if not seatedTrain then return end
-    local now = GetGameTimer()
+    local now, version = GetGameTimer(), D8Rails.CarsVersion()
+    if version == seatVersion and now - seatSeenAt < 500 then return end
+    seatVersion = nil
     local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
     local reason
     if not obj or obj ~= seatHandle then
@@ -846,14 +856,16 @@ local function seatCheck()
         local seat = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
         local me = GetEntityCoords(PlayerPedId())
         if seat and me then
-            local d = #(seat - me)
-            if d > 3.0 then reason = ('the player is %.1f m from the seat'):format(d) end
+            local x, y, z = seat.x - me.x, seat.y - me.y, seat.z - me.z
+            local d = x * x + y * y + z * z
+            if d > 9 then reason = ('the player is %.1f m from the seat'):format(math.sqrt(d)) end
         end
     end
     if not reason then
         -- the view can be switched without V (the game's own key): that is the one to come back to in another seat
         local seen = seenThirdPerson()
         if seen ~= nil then thirdPerson = seen end
+        seatVersion, seatSeenAt = version, now
         return
     end
     if now - seatRetryWindow > 10000 then seatRetryWindow, seatRetries = now, 0 end
@@ -901,7 +913,7 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
         if seatedTrain then seatLog('left the cab') end
         endPrediction()
         DetachPlayer()
-        seatHandle = nil
+        seatHandle, levers.obj = nil, nil
         seatedTrain = nil
         ctl.throttle = 0
         ctl.brake = 0
@@ -975,11 +987,16 @@ end)
 -- Main loops: throttle/brake smoothing, light sync, mine cart prompt, build ghost
 -- =============================================================================
 CreateThread(function()
+    local moves = false
     while true do
-        Wait(100)
-        seatCheck()
-        controlStep()
-        if seatedTrain then RailsHudUpdateCab(ctl.reverse) end
+        -- in a cab with every lever at rest half as often (not when the cars themselves have to be watched)
+        Wait(seatedTrain and not moves and GetRailCarsVersion and 200 or 100)
+        moves = false
+        if seatedTrain then
+            seatCheck()
+            moves = controlStep()
+            RailsHudUpdateCab(ctl.reverse)
+        end
 
         -- Ghost preview of the held track item or the build mode selection.
         local entry = activeEntry()
@@ -1068,10 +1085,23 @@ local COUPLERS = { 'Coupler_F', 'Coupler_R' }
 
 -- The car in the line of sight within 5.5 m (its cab seat or storage point), or the one right next to the player.
 -- At a coupling, up to 2 m from it, the car it belongs to: the seat of a locomotive is too far away there.
+-- As long as the player stands still and every train does, it is the one it was (looked for again after ten seconds).
+-- The second value: is there a car around at all?
+local searched = { at = -1e9 }
+local STANDS_MS = 10000
 function RailsFindLookedCar()
-    local me = GetEntityCoords(PlayerPedId())
-    if not me then return nil end
-    local h = math.rad(GetEntityHeading(PlayerPedId()) or 0)
+    local ped = PlayerPedId()
+    local me = GetEntityCoords(ped)
+    if not me then return nil, false end
+    local heading, now, was, version = GetEntityHeading(ped) or 0, GetGameTimer(), searched, D8Rails.CarsVersion()
+    if version ~= was.version then was.version, was.since = version, now end
+    -- (a car that only just came may not have its model yet)
+    if now - was.at < STANDS_MS and now - was.since > 5000 and RailsAllStand and RailsAllStand() then
+        local dx, dy, dz, turned = me.x - was.x, me.y - was.y, me.z - was.z, (heading - was.heading) % 360
+        if dx * dx + dy * dy + dz * dz < 0.02 and (turned < 3 or turned > 357) then return was.car, was.any end
+    end
+    was.at, was.x, was.y, was.z, was.heading = now, me.x, me.y, me.z, heading
+    local h = math.rad(heading)
     local hx, hz = math.sin(h), math.cos(h)
     local best, bestScore = nil, nil
     -- how far a point is, and how many degrees beside the line of sight
@@ -1080,7 +1110,8 @@ function RailsFindLookedCar()
         local d = math.sqrt(dx * dx + dz * dz)
         return d, d > 0.3 and math.deg(math.acos(math.max(-1, math.min(1, (dx * hx + dz * hz) / d)))) or 0
     end
-    for _, r in ipairs(carsNear(me, 5.5 + BESIDE)) do
+    local around = carsNear(me, 5.5 + BESIDE)
+    for _, r in ipairs(around) do
         local obj = r.object
         local kind = 'shunter'
         local p = obj and GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
@@ -1107,7 +1138,8 @@ function RailsFindLookedCar()
             end
         end
     end
-    return best
+    was.car, was.any = best, #around > 0
+    return best, was.any
 end
 
 -- The key bound to a command, as the prompt shows it (Day8Core with GetKeyMapping reads the player's own binding).
@@ -1124,16 +1156,17 @@ local function hideLook()
     look, lookInfo, lookText = nil, nil, nil
 end
 
+-- Returns true when there is no car around: then the next look can wait a little longer.
 function RailsUpdateLook()
     local entry = activeEntry()
     if seatedTrain or RailsHudIsStorageOpen() or (entry and entry.kind ~= 'car') then
         hideLook()
         return
     end
-    local target = RailsFindLookedCar()
+    local target, any = RailsFindLookedCar()
     if not target then
         hideLook()
-        return
+        return not any
     end
     local now = GetGameTimer()
     if not look or look.trainId ~= target.trainId or look.carIndex ~= target.carIndex then
@@ -1149,12 +1182,15 @@ function RailsUpdateLook()
     end
     if not lookInfo or lookInfo.trainId ~= look.trainId or lookInfo.carIndex ~= look.carIndex then return end
     local canPickHere = heldName == nil or (heldEntry ~= nil and heldEntry.kind == 'car')
-    local text, use = D8Rails.LookPrompt(lookInfo, {
-        cab = boundKey('d8rail_cab', keys.EnterCab or 'F'),
-        couple = boundKey('d8rail_couple', keys.Couple or 'K'),
-        pickup = boundKey('d8rail_remove', keys.Remove or 'MOUSE_RIGHT'),
-    }, canPickHere)
-    look.use = use
+    if look.info ~= lookInfo or look.pick ~= canPickHere then
+        look.info, look.pick = lookInfo, canPickHere
+        look.text, look.use = D8Rails.LookPrompt(lookInfo, {
+            cab = boundKey('d8rail_cab', keys.EnterCab or 'F'),
+            couple = boundKey('d8rail_couple', keys.Couple or 'K'),
+            pickup = boundKey('d8rail_remove', keys.Remove or 'MOUSE_RIGHT'),
+        }, canPickHere)
+    end
+    local text = look.text
     if text == '' then
         if lookText then RemoveInteraction('d8rails:look') end
         lookText = nil
@@ -1173,9 +1209,10 @@ function RailsUpdateLook()
 end
 
 CreateThread(function()
+    local nothing = false
     while true do
-        Wait(200)
-        RailsUpdateLook()
+        Wait(nothing and 500 or 200)
+        nothing = RailsUpdateLook()
     end
 end)
 
@@ -1183,17 +1220,28 @@ end)
 -- Other drivers: held in their cab in this game too
 -- =============================================================================
 local drivers, seatedOthers = {}, {} -- entityId -> { train, car }; entityId -> the object they are held in
+local moving = {} -- entityId -> another object, seen once
+local seat = {}
+local seatOthersAt, seatedVersion = 0, nil -- when to look again; the cars in this game at the last look
 
 RegisterNetEvent('d8-rails:drivers', function(list)
+    local me = PlayerPedId()
     drivers = {}
-    for _, d in ipairs(type(list) == 'table' and list or {}) do drivers[d[1]] = { train = d[2], car = d[3] } end
+    for _, d in ipairs(type(list) == 'table' and list or {}) do
+        if d[1] ~= me then drivers[d[1]] = { train = d[2], car = d[3] } end
+    end
+    seatOthersAt = 0
 end)
 
+-- At once when someone gets in or out or a car in this game changed, else once a second: Day8Core lets go when the car
+-- object or the player was gone for a moment.
 function RailsSeatOthers()
     if type(SeatPlayerOnObject) ~= 'function' or not (next(drivers) or next(seatedOthers)) then return end
-    local me = PlayerPedId()
+    local now, version = GetGameTimer(), D8Rails.CarsVersion()
+    if now < seatOthersAt and version == seatedVersion then return end
+    seatOthersAt, seatedVersion = now + 1000, version
     -- the same hands for everyone who watches as for the driver (Day8Core up to 0.7.217 shows the item)
-    local seat = { hands = type(Config.CabView) == 'table' and Config.CabView.Hands == true }
+    seat.hands = type(Config.CabView) == 'table' and Config.CabView.Hands == true
     for id in pairs(seatedOthers) do
         if not drivers[id] then
             SeatPlayerOnObject(id, nil)
@@ -1201,9 +1249,19 @@ function RailsSeatOthers()
         end
     end
     for id, d in pairs(drivers) do
-        local obj = id ~= me and GetTrainCarObject(d.train, d.car) or nil
-        -- said again every time: Day8Core lets go when the car object or the player was gone for a moment
-        if obj and SeatPlayerOnObject(id, obj, D8Rails.Cars.shunter.seatChild, seat) then seatedOthers[id] = obj end
+        local obj = GetTrainCarObject(d.train, d.car)
+        -- when cars are coupled or uncoupled, who drives where and which car has which number are not known in the same
+        -- moment: another cab counts when it is still that one at the next look
+        local before = seatedOthers[id]
+        if obj and before and obj ~= before and moving[id] ~= obj then
+            moving[id], obj, seatOthersAt = obj, nil, 0
+        else
+            moving[id] = nil
+        end
+        if obj then
+            -- not held (the player is not here yet, or the model): again at the next look
+            if SeatPlayerOnObject(id, obj, D8Rails.Cars.shunter.seatChild, seat) then seatedOthers[id] = obj else seatOthersAt = 0 end
+        end
     end
 end
 

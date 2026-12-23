@@ -1,12 +1,13 @@
 -- d8-rails effects, client side: engine, wheels, brakes, horn, couplings, crashes, exhaust smoke, lamps and the levers
 -- in the cab. Everything follows the train states of server/fx.lua and stops when the train stops, is out of range or
 -- is gone. How hard a train works and how fast it goes is read from the train this game shows, where Day8Core can tell
--- (GetTrain in client scripts): then the engine answers the driver at once. Day8 allows a resource 16 sounds at once:
--- 2 engines (2 loops each), 2 trains rolling and braking, and 6 short ones.
+-- (D8Rails.Motion): then the engine answers the driver at once. Day8 allows a resource 16 sounds at once: 2 engines
+-- (2 loops each), 2 trains rolling and braking, and 6 short ones.
 --
--- Nothing here happens every frame: the trains are looked at four times a second (a parked one with its engine off once a
--- second), volumes that change glide twenty times a second, and Day8Core keeps a sound on its engine by itself (before it
--- could, the script had to move it along).
+-- Nothing here happens every frame. The trains whose engine runs or that roll are looked at four times a second, and
+-- as long as they go on as they did that is all there is to it. The others are left alone, however many there are. Volumes
+-- that change glide ten times a second, and Day8Core keeps a sound on its engine by itself (before it could, the script
+-- had to move it along).
 
 local SOUND = { -- volume, range in metres
     engine_idle = { 0.55, 80 }, engine_load = { 0.8, 110 }, engine_start = { 0.8, 80 }, engine_stop = { 0.7, 70 },
@@ -16,16 +17,21 @@ local SOUND = { -- volume, range in metres
 local ENGINES, TRAINS, SHOTS = 2, 2, 6
 local SMOKE_RANGE = 130
 local GRACE_MS = 700 -- a car is looked for this long before its effects go (couplings renumber the cars)
-local LOOK_EVERY = 0.25 -- seconds
+local LOOK_EVERY, GLIDE_EVERY = 0.25, 0.1 -- seconds
+local START_MS = 1700 -- the engine starts, then it runs
 
-local state = {} -- trainId -> { cars, run, t, b, v, l }
-local parked = {} -- trainId -> { s, obj, again, locos }: silent and standing, the last time it was looked at
-local locos = {} -- car id -> { obj, run, level, lights, t, b, smoke, seen, startAt }
-local loops = {} -- stream id -> { vol, want, obj, child }
-local engines = {} -- the engines heard now: { id, e, s }
+local state = {} -- trainId -> { cars, e, run, t, b, v, l }: what the server said last (e: the numbers of the cars with an engine)
+local busy = {} -- trainId -> { again, power, b, v, obj, d, cab, engines, roll, brake }: the trains that do something, and how they did it at the last look
+local quiet = {} -- trainId -> the object of its first engine, false: not here. Silent, standing and all set
+local version = nil -- of the cars in this game, at the last look
+local engines = {} -- car id -> { obj, train, of, run, power, level, lights, t, b, smoke, seen, again, d, startAt, sounds, heard, idle, load }
+local lost = false -- an engine was not where it was: it is given up after a while
+local loops, playing = {}, {} -- stream id -> { id, vol, want, obj, child }; the same in a row
+local near, rolling, heard = {}, {}, {} -- the engines that run, the trains that roll, the engines that sound now
 local follows = nil -- Day8Core keeps a sound on an object; nil: not tried yet
 local sinceLook = LOOK_EVERY
 local gliding = false -- a volume or an engine is on its way to what it should be
+local sounds, loud = true, 1 -- Config.Effects, as read at the last look
 local shots, shotAt = 0, {}
 local lastHorn = {}
 local gotAll = false
@@ -67,43 +73,53 @@ local function startLoop(id, name, obj, child)
     return o.pos ~= nil and CreateAudioStream(id, o)
 end
 
+-- How loud a loop should be from now on (0..1).
+local function want(l, vol)
+    vol = l.most * (vol > 1 and 1 or vol > 0 and vol or 0)
+    local off = vol - l.want
+    if off > 0.01 or off < -0.01 or vol == 0 then l.want = vol end -- less than that nobody hears
+end
+
 -- A loop that should sound now, this loud; loops nobody asks for fade out and are freed.
 local function loop(id, name, obj, child, vol)
-    if cfg().Sounds == false or not obj then return end
+    if not sounds or not obj then return nil end
     local l = loops[id]
     if not l then
-        if vol <= 0.01 or not startLoop(id, name, obj, child) then return end
-        l = { vol = 0, obj = obj, child = child }
-        loops[id] = l
-    end
-    if l.obj ~= obj then
+        if vol <= 0.01 or not startLoop(id, name, obj, child) then return nil end
+        l = { id = id, vol = 0, want = 0, obj = obj, child = child }
+        loops[id], playing[#playing + 1] = l, l
+    elseif l.obj ~= obj then
         l.obj, l.child = obj, child
         if follows then SetAudioStreamPosition(id, { object = obj, child = child }) end
     end
-    l.want, l.asked = volume(name) * math.max(0, math.min(1, vol)), true
+    l.asked, l.most = true, SOUND[name][1] * loud
+    want(l, vol)
+    return l
 end
 
 -- Lets the volumes glide; true when one of them is not there yet.
 local function runLoops(dt)
-    local busy = false
-    for id, l in pairs(loops) do
-        local want = l.asked and l.want or 0
-        local step = dt * 2.5
-        local vol = l.vol + math.max(-step, math.min(step, want - l.vol))
-        if vol ~= l.vol then
-            l.vol, busy = vol, true
-            SetAudioStreamVolume(id, vol)
+    local moves, step = false, dt * 1.25
+    for i = #playing, 1, -1 do
+        local l = playing[i]
+        local vol, want = l.vol, l.want
+        if vol ~= want then
+            if vol < want - step then vol = vol + step elseif vol > want + step then vol = vol - step else vol = want end
+            l.vol = vol
+            if vol ~= want then moves = true end
+            SetAudioStreamVolume(l.id, vol)
         end
         if not follows then
             local pos = GetObjectChildPosition(l.obj, l.child)
-            if pos then SetAudioStreamPosition(id, pos) end
+            if pos then SetAudioStreamPosition(l.id, pos) end
         end
         if vol <= 0 and want <= 0 then
-            DestroyAudioStream(id)
-            loops[id] = nil
+            DestroyAudioStream(l.id)
+            loops[l.id], l.gone = nil, true
+            table.remove(playing, i)
         end
     end
-    return busy
+    return moves
 end
 
 local function setLamps(obj, on)
@@ -129,132 +145,237 @@ local function puff(e, kind, on)
     e.smoke[kind] = h
 end
 
-local function forget(id, e)
-    puff(e, 'thin', false)
-    puff(e, 'thick', false)
-    locos[id] = nil
-end
-
 -- How hard the engine works and the brakes hold (0..1), and the speed in km/h: of the train as this game shows it, else
--- (and when it stands with its engine off) as the server last said.
+-- as the server last said.
 local function motion(trainId, s)
-    local live = (s.run or s.v > 0) and type(GetTrain) == 'function' and GetTrain(trainId) or nil
-    if not live then return s.t / 10, s.b / 5, s.v end
-    local kmh = math.abs(live.speedKmh or 0)
-    return s.run and D8Rails.EnginePower(live) or 0, math.max(live.brake or 0, live.handbrake and 1 or 0),
-        kmh > 0.7 and not live.derailed and kmh or 0
+    local kmh, throttle, brake, cruise, _, handbrake, derailed = D8Rails.Motion(trainId)
+    if not kmh then return s.t / 10, s.b / 5, s.v end
+    if kmh < 0 then kmh = -kmh end
+    return s.run and D8Rails.EnginePower(throttle, cruise, kmh) or 0, handbrake and 1 or brake, kmh > 0.7 and not derailed and kmh or 0
 end
 
 -- The engine works up and calms down over a second or so; true while it does.
-local function work(e, s, dt)
-    local want = s.run and e.t or 0
-    if e.level == want then return false end
-    e.level = e.level + math.max(-dt * 0.8, math.min(dt * 0.6, want - e.level))
+local function work(e, dt)
+    local want, level = e.run and e.power or 0, e.level
+    if level == want then return false end
+    if level < want - dt * 0.6 then level = level + dt * 0.6 elseif level > want + dt * 0.8 then level = level - dt * 0.8 else level = want end
+    e.level = level
     return true
 end
 
-local function engineLoops(id, e)
-    loop('idle' .. id, 'engine_idle', e.obj, 'Snd_Engine', 1 - 0.75 * e.level)
-    loop('load' .. id, 'engine_load', e.obj, 'Snd_Engine', e.level ^ 0.7)
+local function engineLoops(e)
+    e.idles = loop(e.idle, 'engine_idle', e.obj, 'Snd_Engine', 1 - 0.75 * e.level)
+    e.loads = loop(e.load, 'engine_load', e.obj, 'Snd_Engine', e.level ^ 0.7)
 end
 
--- Was this train silent and standing, and has nothing been said about it since? Once a second it is looked at all the
--- same: a model that has only just arrived has its lamps to set.
-local function stillParked(trainId, s, now)
-    local q = parked[trainId]
-    if not q or q.s ~= s or now >= q.again or GetTrainCarObject(trainId, 1) ~= q.obj then return false end
-    for _, e in ipairs(q.locos) do e.seen = now end
-    return true
+-- The same while it sounds: only how loud.
+local function engineVolume(e)
+    local a, b = e.idles, e.loads
+    if not a or not b or a.gone or b.gone then return engineLoops(e) end
+    want(a, 1 - 0.75 * e.level)
+    want(b, e.level ^ 0.7)
 end
 
--- One train of the pass below.
-local function lookAt(trainId, s, dt, now, at, near, rolling)
-    local closest, closestD, first = nil, nil, nil
-    local power, brake, kmh = 0, 0, 0
-    local mine = {}
-    for i, id in ipairs(s.cars) do
-        local obj = GetTrainCarObject(trainId, i)
-        if not obj and i == 1 then break end -- a train that is not here
-        first = first or obj
-        if i == 1 then power, brake, kmh = motion(trainId, s) end
-        local pos = obj and GetObjectChildPosition(obj, 'Snd_Engine')
-        -- the middle of a car without an engine only counts for the sound of the wheels
-        local any = pos or (obj and kmh > 0 and GetObjectChildPosition(obj)) or nil
-        if any then
-            local d = dist(at, any)
-            if not closestD or d < closestD then closest, closestD = obj, d end
+local function wheels(r)
+    r.rolls = loop(r.roll, 'rolling', r.obj, nil, 0.12 + r.v / 50)
+    r.brakes = r.b > 0 and r.v >= 3 and loop(r.brake, 'brakes', r.obj, nil, r.b * math.min(1, r.v / 15)) or nil
+end
+
+-- An engine seen for the first time, in another object (just come into range, or the cars got other numbers: that one
+-- knows nothing yet), or not for a second: where it is now. False: its model is not here yet.
+local function meet(id, e, obj, now, at)
+    local pos = GetObjectChildPosition(obj, 'Snd_Engine')
+    if not pos then return false end
+    if not e then
+        e = { level = 0, idle = 'idle' .. id, load = 'load' .. id }
+        engines[id] = e
+    end
+    if e.obj ~= obj then
+        puff(e, 'thin', false)
+        puff(e, 'thick', false)
+        e.obj, e.lights, e.t, e.b, e.anim = obj, nil, nil, nil, nil
+    end
+    e.d, e.again = dist(at, pos), now + 1000
+    return e
+end
+
+-- One engine of a train: its lamps, levers, start and stop, smoke.
+local function engine(e, s, power, brake, now)
+    local obj, run = e.obj, s.run
+    e.power = power
+    if e.lights ~= s.l then e.lights = s.l setLamps(obj, s.l) end
+    if RailsCabObject and RailsCabObject() == obj then
+        e.t, e.b = nil, nil -- the driver's own hands move the levers of the cab they sit in (client/main.lua)
+    else
+        if e.t ~= power then e.t = power SetModelAnimParam(obj, 'Throttle', power) end
+        if e.b ~= brake then e.b = brake SetModelAnimParam(obj, 'Brake', brake) end
+    end
+    if e.run ~= run then
+        if e.run ~= nil then
+            RailsPlaySound(run and 'engine_start' or 'engine_stop', GetObjectChildPosition(obj, 'Snd_Engine'))
+            e.startAt = run and now or nil
+            PlayModelAnimation(obj, run and 'EngineStart' or 'EngineStop', { layer = 0 })
+            e.anim = run
         end
-        if pos then
-            local e = locos[id]
-            if not e then e = { level = power } locos[id] = e end
-            if e.obj ~= obj then
-                -- another object (just come into range, or the cars were renumbered): it knows nothing yet
+        e.run = run
+    end
+    if e.anim ~= run then
+        e.anim = run
+        if run then PlayModelAnimation(obj, 'EngineRun', { layer = 0 }) else StopModelAnimation(obj, 0) end
+    end
+    if not e.heard then e.level = run and power or 0 end
+    local smokes = run and e.d < SMOKE_RANGE and cfg().Smoke ~= false
+    puff(e, 'thin', smokes)
+    puff(e, 'thick', smokes and power > (e.smoke.thick and 0.4 or 0.6))
+    e.sounds = run and (not e.startAt or now - e.startAt > START_MS)
+end
+
+-- The car of a rolling train nearest to the player, for the sound of its wheels.
+local function nearestCar(trainId, s, at)
+    if GetNearestTrainCar then
+        local _, d, obj = GetNearestTrainCar(trainId, at)
+        return obj, d
+    end
+    local best, bestD = nil, nil
+    for i = 1, #s.cars do
+        local obj = GetTrainCarObject(trainId, i)
+        local pos = obj and GetObjectChildPosition(obj)
+        local d = pos and dist(at, pos)
+        if d and (not bestD or d < bestD) then best, bestD = obj, d end
+    end
+    return best, bestD
+end
+
+-- One train that does something: true when there is something new to it (once a second at least: where it is). Afterwards
+-- it is left alone when it stands silent and all is set.
+local function lookAt(trainId, r, now, at)
+    local s = state[trainId]
+    local power, brake, kmh = motion(trainId, s)
+    local news = false
+    if kmh > 0 then
+        local obj, d = r.cab, 0 -- (in its cab the wheels are right there)
+        if not obj then obj, d = nearestCar(trainId, s, at) end
+        r.d = d
+        if obj ~= r.obj or r.v == 0 then
+            r.obj, r.v, news = obj, kmh, true
+        elseif kmh > r.v + 0.4 or kmh < r.v - 0.4 then
+            r.v = kmh
+            if r.rolls and not r.rolls.gone and not r.brakes and brake == 0 then want(r.rolls, 0.12 + kmh / 50) else news = true end
+        end
+    elseif r.v > 0 then
+        r.obj, r.v, news = nil, 0, true
+    end
+    if now < r.again and power == r.power and brake == r.b then return news end
+
+    r.power, r.b, r.again, r.cab = power, brake, now + 1000, nil
+    local first, ready = false, true
+    local seat = RailsCabObject and RailsCabObject()
+    for i = 1, #s.e do
+        local id, obj = s.cars[s.e[i]], GetTrainCarObject(trainId, s.e[i])
+        local e = engines[id]
+        if obj and (not e or e.obj ~= obj or now >= e.again) then e = meet(id, e, obj, now, at) end
+        if i == 1 then first = obj or false end
+        if obj and e then
+            e.train, e.of = trainId, r
+            if obj == seat then r.cab = obj end
+            engine(e, s, power, brake, now)
+            if s.run and not e.sounds then r.again = math.min(r.again, e.startAt + START_MS + 1) end
+            r.engines[i] = e
+        else
+            r.engines[i], lost = false, true
+            if e and e.of then e.of, e.seen = nil, now end
+            if obj then ready, r.again = false, now end -- its model is on its way
+        end
+    end
+    if ready and not (first and s.run) and not ((first or #s.e == 0) and (kmh > 0 or s.v > 0)) then
+        busy[trainId] = nil
+        if #s.e > 0 then quiet[trainId] = first end
+    end
+    return true
+end
+
+-- Something is or was going on with this train: it is looked at from now on.
+local function wake(trainId)
+    local s = state[trainId]
+    if quiet[trainId] or busy[trainId] then
+        -- its engines are where they were until now, and may go on in another train
+        local now = GetGameTimer()
+        for _, e in pairs(engines) do if e.train == trainId then e.of, e.seen = nil, now end end
+    end
+    quiet[trainId], lost = nil, true
+    busy[trainId] = s and { again = 0, v = 0, engines = {}, roll = 'roll' .. s.cars[1], brake = 'brake' .. s.cars[1] } or nil
+end
+
+-- The engines that are not found any more.
+local function giveUp(now)
+    lost = false
+    for id, e in pairs(engines) do
+        if not e.of then
+            if now - e.seen > GRACE_MS then
                 puff(e, 'thin', false)
                 puff(e, 'thick', false)
-                e.obj, e.lights, e.t, e.b, e.anim = obj, nil, nil, nil, nil
+                engines[id] = nil
+            else
+                lost = true
             end
-            e.seen, e.d = now, dist(at, pos)
-            mine[#mine + 1] = e
-            if e.lights ~= s.l then e.lights = s.l setLamps(obj, s.l) end
-            if e.t ~= power then e.t = power SetModelAnimParam(obj, 'Throttle', power) end
-            if e.b ~= brake then e.b = brake SetModelAnimParam(obj, 'Brake', brake) end
-            if e.run ~= s.run then
-                if e.run ~= nil then
-                    RailsPlaySound(s.run and 'engine_start' or 'engine_stop', pos)
-                    e.startAt = s.run and now or nil
-                    PlayModelAnimation(obj, s.run and 'EngineStart' or 'EngineStop', { layer = 0 })
-                    e.anim = s.run
-                end
-                e.run = s.run
-            end
-            if e.anim ~= s.run then
-                e.anim = s.run
-                if s.run then PlayModelAnimation(obj, 'EngineRun', { layer = 0 }) else StopModelAnimation(obj, 0) end
-            end
-            if not e.heard then work(e, s, dt) end
-            local smoke = cfg().Smoke ~= false and s.run and e.d < SMOKE_RANGE
-            puff(e, 'thin', smoke)
-            puff(e, 'thick', smoke and e.level > (e.smoke.thick and 0.4 or 0.6))
-            if s.run and now - (e.startAt or -1e9) > 1700 then near[#near + 1] = { id = id, e = e, s = s } end
         end
     end
-    if closest and kmh > 0 then rolling[#rolling + 1] = { id = s.cars[1], v = kmh, b = brake, obj = closest, d = closestD } end
-    -- (again: not all of them in the same pass)
-    parked[trainId] = first and not s.run and kmh == 0 and { s = s, obj = first, again = now + 750 + trainId * 97 % 500, locos = mine } or nil
 end
 
--- One pass over the trains: lamps, levers, engines and smoke of every locomotive shown here.
-local function look(dt, now, at)
-    local near, rolling = {}, {}
-    for _, l in pairs(loops) do l.asked = false end
-    for trainId, s in pairs(state) do
-        if not stillParked(trainId, s, now) then lookAt(trainId, s, dt, now, at, near, rolling) end
-    end
-    for id, e in pairs(locos) do
-        if now - e.seen > GRACE_MS then forget(id, e) end
-    end
+local function closer(a, b) return a.d < b.d end
 
-    table.sort(near, function(a, b) return a.e.d < b.e.d end)
-    for _, n in ipairs(engines) do n.e.heard = false end
-    engines = {}
+-- What sounds, after something changed: the engines and the wheels nearest to the player.
+local function choose()
+    for i = 1, #playing do playing[i].asked = false end
+    for i = 1, #rolling do rolling[i].rolls, rolling[i].brakes = nil, nil end
+    if #near > ENGINES then table.sort(near, closer) end
+    for i = #heard, 1, -1 do heard[i].heard, heard[i] = false, nil end
     for i = 1, math.min(#near, ENGINES) do
-        local n = near[i]
-        if n.e.d < SOUND.engine_load[2] then
-            n.e.heard = true
-            engines[#engines + 1] = n
-            engineLoops(n.id, n.e)
+        local e = near[i]
+        if e.d < SOUND.engine_load[2] then
+            e.heard, heard[#heard + 1] = true, e
+            engineLoops(e)
         end
     end
-    table.sort(rolling, function(a, b) return a.d < b.d end)
+    if #rolling > TRAINS then table.sort(rolling, closer) end
     for i = 1, math.min(#rolling, TRAINS) do
-        local r = rolling[i]
-        if r.d < SOUND.rolling[2] then
-            loop('roll' .. r.id, 'rolling', r.obj, nil, 0.12 + r.v / 50)
-            if r.b > 0 and r.v >= 3 then
-                loop('brake' .. r.id, 'brakes', r.obj, nil, r.b * math.min(1, r.v / 15))
-            end
-        end
+        if rolling[i].d < SOUND.rolling[2] then wheels(rolling[i]) end
     end
+    for i = 1, #playing do if not playing[i].asked then playing[i].want = 0 end end
+end
+
+-- One pass over the trains that do something: lamps, levers, engines, wheels and smoke.
+local function look(now)
+    local v = D8Rails.CarsVersion()
+    if v ~= version then
+        version = v
+        for trainId, obj in pairs(quiet) do
+            if (GetTrainCarObject(trainId, state[trainId].e[1]) or false) ~= obj then wake(trainId) end
+        end
+        for _, r in pairs(busy) do r.again = 0 end
+    end
+    if next(busy) == nil and not lost then return end
+
+    local at = me()
+    if not at then return end
+    local news = lost
+    for trainId, r in pairs(busy) do
+        if lookAt(trainId, r, now, at) then news = true end
+    end
+    if lost then giveUp(now) end
+    if not news then return end
+
+    sounds, loud = cfg().Sounds ~= false, volume('horn') / SOUND.horn[1]
+    for i = #near, 1, -1 do near[i] = nil end
+    for i = #rolling, 1, -1 do rolling[i] = nil end
+    for _, r in pairs(busy) do
+        for i = 1, #r.engines do
+            local e = r.engines[i]
+            if e and e.sounds then near[#near + 1] = e end
+        end
+        if r.v > 0 and r.obj then rolling[#rolling + 1] = r end
+    end
+    choose()
 end
 
 -- dt in seconds. Returns how long to wait: a look a few times a second, with a sound that glides more often (and every
@@ -262,38 +383,54 @@ end
 function RailsEffectsStep(dt)
     sinceLook = sinceLook + dt
     if sinceLook >= LOOK_EVERY then
-        local at = me()
-        if at then look(sinceLook, GetGameTimer(), at) end
+        look(GetGameTimer())
         sinceLook = 0
     end
     -- the first step after a quiet moment is a small one too: the time before it was not spent gliding
-    local step = gliding and dt or math.min(dt, 0.05)
+    local step = gliding and dt or math.min(dt, GLIDE_EVERY)
     gliding = false
-    for _, n in ipairs(engines) do
-        if work(n.e, n.s, step) then gliding = true engineLoops(n.id, n.e) end
+    for i = 1, #heard do
+        if work(heard[i], step) then gliding = true engineVolume(heard[i]) end
     end
-    if runLoops(step) then gliding = true end
-    if next(loops) and not follows then return 0 end
-    return gliding and 50 or math.max(50, (LOOK_EVERY - sinceLook) * 1000)
+    if #playing > 0 then
+        if runLoops(step) then gliding = true end
+        if not follows then return 0 end
+    end
+    local left = (LOOK_EVERY - sinceLook) * 1000
+    return gliding and math.min(left, GLIDE_EVERY * 1000) or math.max(50, left)
+end
+
+local moves, newsAt = {}, -1e9 -- the trains that roll, as the server says; when it last said anything
+
+-- Has every train stood where it stands now for some seconds?
+function RailsAllStand() return next(moves) == nil and GetGameTimer() - newsAt > 2000 end
+
+local function news(trainId, s)
+    state[trainId], newsAt = s, GetGameTimer()
+    moves[trainId] = s and s.v > 0 or nil
+    wake(trainId)
 end
 
 RegisterNetEvent('d8-rails:fx', function(trainId, s)
-    state[trainId] = type(s) == 'table' and s or nil
-    if not state[trainId] then lastHorn[trainId], parked[trainId] = nil, nil end
+    news(trainId, type(s) == 'table' and s or nil)
+    if not state[trainId] then lastHorn[trainId] = nil end
 end)
 
 RegisterNetEvent('d8-rails:fxAll', function(all)
     gotAll = true
     local fresh = {}
     for _, t in ipairs(type(all) == 'table' and all or {}) do fresh[t.id] = t.s end
-    state, parked = fresh, {}
+    for trainId in pairs(state) do if not fresh[trainId] then news(trainId, nil) end end
+    for trainId, s in pairs(fresh) do news(trainId, s) end
 end)
 
 RegisterNetEvent('d8-rails:sound', function(name, pos, vol) RailsPlaySound(name, pos, vol) end)
 
 -- The lamps at once, without waiting for the next state.
 function RailsSetLights(trainId, on)
-    if state[trainId] then state[trainId].l, parked[trainId] = on == true, nil end
+    if not state[trainId] then return end
+    state[trainId].l = on == true
+    wake(trainId)
 end
 
 RegisterNetEvent('d8-rails:lights', RailsSetLights)
@@ -309,7 +446,7 @@ end)
 
 CreateThread(function()
     while not gotAll do
-        TriggerServerEvent('d8-rails:fxHello', type(GetTrain) == 'function')
+        TriggerServerEvent('d8-rails:fxHello', GetTrainMotion ~= nil or GetTrain ~= nil)
         Wait(3000)
     end
 end)

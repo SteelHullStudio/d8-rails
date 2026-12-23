@@ -4,40 +4,46 @@ local storageOpen = false
 local activeCart = nil
 
 -- The cab bar. What only the server knows (fuel, lights) comes from there; speed and controls are those of the train as
--- this game shows it, where Day8Core can tell (GetTrain in client scripts), so the bar goes along with the train.
+-- this game shows it, where Day8Core can tell (D8Rails.Motion), so the bar goes along with the train.
 local told = nil
-local cabShown, cabSentAt = nil, 0
+local toldLook = '' -- what of that shows
+local last = {} -- what the bar was worked out from the last time
+local shown, shownAt = {}, nil -- the numbers on the bar, and when the page got them; nil: no bar
 local reverser = nil -- as the driver has set it
 local REPEAT_MS = 5000 -- the same again now and then, for a page that was not there yet
 
-local function whole(v) return math.floor((tonumber(v) or 0) + 0.5) end
-
--- Brings the bar up to date (ten times a second in a cab). The page only hears of it when it would look different: every
+-- Brings the bar up to date (some times a second in a cab). The page only hears of it when it would look different: every
 -- change makes it paint, and painting takes from the frame rate.
 function RailsHudUpdateCab(reverse)
     if reverse ~= nil then reverser = reverse == true end
     if not told then return end
     if reverser ~= nil then reverse = reverser else reverse = told.reverse == true end
-    local live = type(GetTrain) == 'function' and GetTrain(told.trainId) or nil
-    local d = live or told
-    local kmh, cruise = math.abs(d.speedKmh or 0), (tonumber(d.cruiseKmh or 0) or 0) > 0 and d.cruiseKmh or false
-    local full = (told.maxFuel or 0) > 0 and (told.fuel or 0) / told.maxFuel or 0
-    local minutes = tonumber(told.fuelMinutes)
-    local sig = ('%d|%d|%d|%d|%s|%s|%s|%s|%s|%s|%s'):format(told.trainId or 0, whole(kmh), whole((d.throttle or 0) * 100),
-        whole((d.brake or 0) * 100), tostring(reverse), tostring(d.handbrake), cruise and whole(cruise) or '-',
-        whole(full * 100), minutes and (minutes < 1 and '<1' or whole(minutes)) or '-', tostring(told.lights),
-        tostring(d.derailed or told.derailed))
-    local now = GetGameTimer()
-    if sig == cabShown and now - cabSentAt < REPEAT_MS then return end
-    cabShown, cabSentAt = sig, now
+    local kmh, throttle, brake, cruise, _, handbrake, derailed = D8Rails.Motion(told.trainId)
+    if not kmh then
+        kmh, throttle, brake, cruise, handbrake, derailed = told.speedKmh or 0, told.throttle or 0, told.brake or 0,
+            tonumber(told.cruiseKmh or 0) or 0, told.handbrake == true, false
+    end
+    local now, l, s = GetGameTimer(), last, shown
+    local again = not shownAt or now - shownAt >= REPEAT_MS
+    if not again and kmh == l.kmh and throttle == l.throttle and brake == l.brake and reverse == s.reverse and s.look == toldLook
+        and cruise == l.cruise and handbrake == s.handbrake and derailed == s.derailed then return end
+    l.kmh, l.throttle, l.brake, l.cruise = kmh, throttle, brake, cruise
+    if kmh < 0 then kmh = -kmh end
+    -- as whole numbers on the bar
+    local v, t, b, c = kmh + 0.5, throttle * 100 + 0.5, brake * 100 + 0.5, cruise + 0.5
+    v, t, b, c = v - v % 1, t - t % 1, b - b % 1, c - c % 1
+    if not again and s.v == v and s.t == t and s.b == b and s.c == c and s.look == toldLook
+        and s.reverse == reverse and s.handbrake == handbrake and s.derailed == derailed then return end
+    s.v, s.t, s.b, s.c, s.look, s.reverse, s.handbrake, s.derailed = v, t, b, c, toldLook, reverse, handbrake, derailed
+    shownAt = now
     SendNUIMessage({
         type = 'cabHud',
         visible = true,
         data = {
-            trainId = told.trainId, speedKmh = kmh, throttle = d.throttle or 0, brake = d.brake or 0,
-            reverse = reverse, handbrake = d.handbrake == true, cruiseKmh = cruise,
+            trainId = told.trainId, speedKmh = kmh, throttle = throttle, brake = brake,
+            reverse = reverse, handbrake = handbrake, cruiseKmh = cruise > 0 and cruise or false,
             fuel = told.fuel, maxFuel = told.maxFuel, fuelMinutes = told.fuelMinutes, lights = told.lights,
-            derailed = d.derailed == true or told.derailed == true, cars = told.cars,
+            derailed = derailed or told.derailed == true, cars = told.cars,
         },
     })
 end
@@ -45,8 +51,14 @@ end
 -- What the server says about the train driven here; nil: not in a cab any more.
 function RailsHudShowCab(data)
     told = data
-    if data then return RailsHudUpdateCab() end
-    cabShown, reverser = nil, nil
+    if data then
+        local full = (told.maxFuel or 0) > 0 and (told.fuel or 0) / told.maxFuel or 0
+        local minutes = tonumber(told.fuelMinutes)
+        toldLook = ('%d|%.0f|%s|%s|%s'):format(told.trainId or 0, full * 100,
+            minutes and (minutes < 1 and '<1' or ('%.0f'):format(minutes)) or '-', tostring(told.lights), tostring(told.derailed))
+        return RailsHudUpdateCab()
+    end
+    shownAt, reverser = nil, nil
     SendNUIMessage({ type = 'cabHud', visible = false })
 end
 

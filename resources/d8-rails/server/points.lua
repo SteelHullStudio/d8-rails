@@ -3,6 +3,8 @@
 
 local CELL, EVERY = 32.0, 500
 local points, grid, shown = {}, {}, {} -- id -> point; cell -> { [id] = true }; id -> true
+local where, players = {}, 0 -- source -> the cell that player was in at the last look; how many there were
+local news = false -- a point came or went since then
 
 local function key(cx, cz) return cx * 1048576 + cz end
 local function cellOf(pos) return math.floor(pos.x / CELL), math.floor(pos.z / CELL) end
@@ -14,12 +16,13 @@ function RailsAddPoint(id, options)
     points[id] = { options = options, cell = cell }
     grid[cell] = grid[cell] or {}
     grid[cell][id] = true
+    news = true
 end
 
 function RailsRemovePoint(id)
     local p = points[id]
     if not p then return end
-    points[id] = nil
+    points[id], news = nil, true
     grid[p.cell][id] = nil
     if next(grid[p.cell]) == nil then grid[p.cell] = nil end
     if shown[id] then shown[id] = nil RemoveInteraction(id) end
@@ -32,19 +35,30 @@ function RailsSetPointText(id, text)
     if shown[id] then SetInteractionText(id, text) end
 end
 
--- Every point in the cell of a player and the ones around it: at least 32 m each way.
+-- Every point in the cell of a player and the ones around it: at least 32 m each way. As long as every player is in the
+-- cell they were in and no point came or went there is nothing to do.
 function RailsUpdatePoints()
-    local want, cells = {}, {}
+    if not news and next(points) == nil then return end
+    local at, count = {}, 0
     for _, src in ipairs(GetPlayers() or {}) do
         local p = GetPlayer(src)
         if p and p.position then
-            local cx, cz = cellOf(p.position)
-            for x = cx - 1, cx + 1 do
-                for z = cz - 1, cz + 1 do cells[key(x, z)] = true end
-            end
+            local cell = key(cellOf(p.position))
+            at[src], count = cell, count + 1
+            if where[src] ~= cell then news = true end
         end
     end
-    local count = 0
+    if count ~= players then news = true end
+    where, players = at, count
+    if not news then return end
+    news = false
+    local want, cells = {}, {}
+    for _, cell in pairs(at) do
+        for x = -1, 1 do
+            for z = -1, 1 do cells[cell + key(x, z)] = true end
+        end
+    end
+    count = 0
     for cell in pairs(cells) do
         for id in pairs(grid[cell] or {}) do
             if count < 450 then want[id] = true count = count + 1 end
@@ -59,8 +73,10 @@ function RailsUpdatePoints()
 end
 
 CreateThread(function()
+    local other = false
     while true do
         Wait(EVERY)
-        RailsUpdatePoints()
+        other = not other
+        if news or other then RailsUpdatePoints() end
     end
 end)
