@@ -4,6 +4,7 @@
 local seatedTrain = nil
 local seatedCarIdx = 1
 local seatHandle = nil -- the object of the cab the player sits in
+local entering = nil -- the cab the player sits in while the server has not said yes yet
 local thirdPerson = true
 
 function RailsCabObject() return seatHandle end
@@ -498,16 +499,70 @@ end
 -- =============================================================================
 local keys = Config.Keys or {}
 
+-- Getting in and out shows in the same frame, and the server still decides who drives (Day8Core with AfterServer; with an
+-- older one the player waits for the answer). Until it has handled every key press, what it says may be about an earlier
+-- one: only its last word counts. When it says nothing it refused, and the player is back where they stood.
+local asked, told = 0, nil -- key presses the server still has to handle; what it said last meanwhile
+local cabKeyAt = -1e9
+local seatSays -- (trainId, carIdx, initial), further down
+
+local function seatLog(msg) print('[d8-rails] cab seat: ' .. msg) end
+
+local function handled()
+    asked = asked - 1
+    if asked > 0 then return end
+    local say = told or entering and {}
+    told = nil
+    if say then seatSays(say[1], say[2], say[3]) end
+end
+
+-- True: the server's answer to what is asked in this frame will be known.
+local function willHear()
+    if type(AfterServer) ~= 'function' or not AfterServer(handled) then return false end
+    asked = asked + 1
+    return true
+end
+
+-- at: where the player gets out; nil: at the seat, the server moves them.
+local function leaveSeat(at)
+    if seatedTrain then seatLog('left the cab') end
+    endPrediction()
+    DetachPlayer(at and { at = at } or nil)
+    seatHandle, levers.obj, entering = nil, nil, nil
+    seatedTrain = nil
+    ctl.throttle = 0
+    ctl.brake = 0
+    RailsHudShowCab(nil)
+    updateBuildHud()
+end
+
+local function enterCab(trainId, carIdx)
+    TriggerServerEvent('d8-rails:enterCab', trainId, carIdx)
+    -- not into a cab this game knows is refused: others would see the player hop in and out
+    if RailsSomeoneDrives(trainId) then return end
+    local info = lookInfo
+    if info and info.trainId == trainId and info.carIndex == carIdx and info.canDrive == false then return end
+    local obj = GetTrainCarObject(trainId, carIdx)
+    if obj and willHear() and attachSeat(obj) then entering = obj end
+end
+
 RegisterCommand('d8rail_cab', function()
     if RailsHudIsStorageOpen() then return end
-    if seatedTrain then
-        local exitPos = nil
-        local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
-        if obj then
-            local p = GetObjectChildPosition(obj, 'Exit_L') or GetObjectChildPosition(obj, 'Exit_R')
-            if p then exitPos = { x = p.x, y = p.y, z = p.z } end
+    local now = GetGameTimer()
+    -- twice by accident; and the server handles only so many a second, one it skips would leave the two apart
+    if now - cabKeyAt < 300 and type(AfterServer) == 'function' then return end
+    cabKeyAt = now
+    if seatedTrain or entering then
+        local obj = seatedTrain and GetTrainCarObject(seatedTrain, seatedCarIdx) or entering
+        local p = obj and (GetObjectChildPosition(obj, 'Exit_L') or GetObjectChildPosition(obj, 'Exit_R'))
+        local exitPos = p and { x = p.x, y = p.y, z = p.z } or nil
+        if exitPos and willHear() then
+            -- without the place: they may be walking already when the server gets this
+            TriggerServerEvent('d8-rails:leaveCab', nil)
+            leaveSeat(exitPos)
+        else
+            TriggerServerEvent('d8-rails:leaveCab', exitPos)
         end
-        TriggerServerEvent('d8-rails:leaveCab', exitPos)
         return
     end
     -- The locomotive the prompt is about, else the nearest one. In a coupled train that can be any car.
@@ -515,7 +570,7 @@ RegisterCommand('d8rail_cab', function()
     if look and look.kind == 'shunter' then t, c = look.trainId, look.carIndex else t, c = findNearestLoco() end
     if t then
         if buildActive then toggleBuildMode(true) end
-        TriggerServerEvent('d8-rails:enterCab', t, c)
+        enterCab(t, c)
     end
 end)
 RegisterKeyMapping('d8rail_cab', 'Railway: enter or leave locomotive cab', 'keyboard', keys.EnterCab or 'F')
@@ -806,8 +861,6 @@ local SEAT_RANGE = 4.0
 local seatRetries, seatRetryWindow, seatMissingSince = 0, 0, nil
 local seatVersion, seatSeenAt = nil, -1e9 -- of the cars when the seat was last where it should be, and when that was
 
-local function seatLog(msg) print('[d8-rails] cab seat: ' .. msg) end
-
 -- The train and car number the cab object the player sits in has now, and the object; nil: it is not here any more.
 local function sameCab()
     local me = seatHandle and GetEntityCoords(PlayerPedId())
@@ -882,11 +935,17 @@ local function seatCheck()
 end
 
 RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
+    if asked > 0 then told = { trainId, carIdx, initial } else seatSays(trainId, carIdx, initial) end
+end)
+
+function seatSays(trainId, carIdx, initial)
     if trainId then
         seatedCarIdx = tonumber(carIdx) or 1
         local obj = GetTrainCarObject(trainId, seatedCarIdx)
         local attached, attachErr = false, 'the locomotive is not shown here yet'
         if obj then attached, attachErr = attachSeat(obj) end
+        if not attached and entering then DetachPlayer({ back = true }) end
+        entering = nil
         if attached then
             seatHandle = obj
             seatRetries, seatRetryWindow, seatMissingSince = 0, GetGameTimer(), nil
@@ -910,17 +969,10 @@ RegisterNetEvent('d8-rails:seat', function(trainId, carIdx, initial)
             TriggerServerEvent('d8-rails:leaveCab', nil, 'attach failed: ' .. tostring(attachErr))
         end
     else
-        if seatedTrain then seatLog('left the cab') end
-        endPrediction()
-        DetachPlayer()
-        seatHandle, levers.obj = nil, nil
-        seatedTrain = nil
-        ctl.throttle = 0
-        ctl.brake = 0
-        RailsHudShowCab(nil)
-        updateBuildHud()
+        if entering then DetachPlayer({ back = true }) end
+        leaveSeat()
     end
-end)
+end
 
 -- The driver's door; the engine follows the train's state (client/effects.lua).
 local doorShut = {} -- objects whose door was closed: it stays so when the car only got another number
@@ -970,7 +1022,7 @@ AddEventHandler('interactionPressed', function(id)
     elseif look.use == 'refuel' then
         TriggerServerEvent('d8-rails:refuel')
     elseif look.use == 'cab' then
-        TriggerServerEvent('d8-rails:enterCab', look.trainId, look.carIndex)
+        if not entering then enterCab(look.trainId, look.carIndex) end
     elseif look.use == 'rerail' then
         TriggerServerEvent('d8-rails:rerail', look.trainId)
     end
@@ -1232,6 +1284,11 @@ RegisterNetEvent('d8-rails:drivers', function(list)
     end
     seatOthersAt = 0
 end)
+
+function RailsSomeoneDrives(trainId)
+    for _, d in pairs(drivers) do if d.train == trainId then return true end end
+    return false
+end
 
 -- At once when someone gets in or out or a car in this game changed, else once a second: Day8Core lets go when the car
 -- object or the player was gone for a moment.
