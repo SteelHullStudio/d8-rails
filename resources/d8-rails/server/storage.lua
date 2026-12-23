@@ -7,8 +7,9 @@
 --
 -- The game writes what a player carries only every 30 seconds, so a restart can bring a player back as they were half a
 -- minute ago. What was loaded in that time is marked (pending) and is not in the cart after such a restart: the player
--- may still have it. What is unloaded leaves the save first and reaches the player when that is on the disk. So a crash
--- at any moment never doubles anything; at worst the last half minute of loading is gone.
+-- may still have it. A player who leaves has it no longer: their game tells what they carry when it goes. What is unloaded
+-- leaves the save first and reaches the player when that is on the disk. So a crash of the server at any moment never
+-- doubles anything; at worst the last half minute of loading is gone.
 local SETTLE_S = 35
 local WRITE_MS = 2200 -- Day8Core writes stored values at most every 2 s
 local KEY = 'd8rails:cart:'
@@ -22,6 +23,9 @@ local function bootTime() return os.time() - math.floor((GetGameTimer() or 0) / 
 local function kindKey(e)
     return ('%s|%d|%s|%s'):format(e.name, e.quality or 0, tostring(e.durability), tostring(e.maxDurability))
 end
+
+-- What waits is kept apart by who loaded it too.
+local function waitKey(item, who) return kindKey(item) .. '|' .. tostring(who or '') end
 
 local function same(e, item) return e.save ~= false and e.name == item.name and kindKey(e) == kindKey(item) end
 
@@ -69,6 +73,7 @@ function RailsSaveStore(sid)
     for _, p in pairs(store.pending or {}) do
         pending = pending or {}
         pending[#pending + 1] = newItem(p.name, math.min(p.count, countOf(store, p)), p)
+        pending[#pending].by = p.by
     end
     if #items == 0 then DeleteResourceKvp(KEY .. sid) return end
     SetResourceKvp(KEY .. sid, { items = items, pending = pending, boot = pending and bootTime() or nil })
@@ -101,8 +106,8 @@ function RailsLoadStorage()
                     else
                         store.pending = store.pending or {}
                         local again = newItem(p.name, p.count, p)
-                        again.at = GetGameTimer()
-                        store.pending[kindKey(p)] = again
+                        again.at, again.by = GetGameTimer(), p.by
+                        store.pending[waitKey(p, p.by)] = again
                     end
                 end
             end
@@ -112,14 +117,14 @@ function RailsLoadStorage()
     if type(old) == 'table' and old.carts then RailsSaveStorage() end
 end
 
--- What was loaded long enough ago is saved with the player by now.
-function RailsSettleStorage()
+-- What was loaded long enough ago is saved with the player by now, and so is all that player `who` loaded.
+function RailsSettleStorage(who)
     local now = GetGameTimer()
     for sid, store in pairs(RailsState.cartStorage) do
         local settled = false
         if store.pending then
             for name, p in pairs(store.pending) do
-                if now - p.at >= SETTLE_S * 1000 then
+                if (who and p.by == who) or now - p.at >= SETTLE_S * 1000 then
                     store.pending[name] = nil
                     settled = true
                 end
@@ -372,8 +377,13 @@ local function depositDone(source)
     if nextOne then table.remove(queue, 1) end -- on an empty list it is an error in Day8
     if nextOne then nextOne() else depositing[source] = nil end
 end
-AddEventHandler('playerDropped', function(player)
-    if type(player) == 'table' and player.source then depositing[player.source] = nil end
+
+-- The server may stop right after somebody left (a world of your own does so 20 seconds after you quit): what they loaded
+-- stays in the cart then. When it is the server that goes down first, they may come back as they were half a minute ago.
+AddEventHandler('playerDropped', function(player, reason)
+    if type(player) ~= 'table' or not player.source then return end
+    depositing[player.source] = nil
+    if reason ~= 'shutdown' then RailsSettleStorage(player.source) end
 end)
 
 local function deposit(source, trainId, carIndex, itemName, count, sid)
@@ -410,10 +420,11 @@ local function deposit(source, trainId, carIndex, itemName, count, sid)
                 local rest = count
                 local function add(item)
                     putIn(cart, item)
-                    local p = cart.pending[kindKey(item)]
+                    local key = waitKey(item, source)
+                    local p = cart.pending[key]
                     local waiting = newItem(itemName, (p and p.count or 0) + item.count, item)
-                    waiting.at = GetGameTimer()
-                    cart.pending[kindKey(item)] = waiting
+                    waiting.at, waiting.by = GetGameTimer(), source
+                    cart.pending[key] = waiting
                     rest = rest - item.count
                 end
                 for _, k in ipairs(list) do add(newItem(itemName, k.count, k)) end
@@ -495,8 +506,9 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
     if entry.count <= 0 then
         table.remove(store.items, slotIndex)
     end
-    local p = store.pending and store.pending[kindKey(entry)]
-    if p then p.count = math.min(p.count, countOf(store, entry)) end
+    for _, p in pairs(store.pending or {}) do
+        if same(entry, p) then p.count = math.min(p.count, countOf(store, entry)) end
+    end
     leaving[#leaving + 1] = out
     RailsSaveStore(sid)
     RailsUpdateCartWeight(trainId, carIndex)
