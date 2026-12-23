@@ -341,12 +341,34 @@ function D8Rails.IsNonSolidBlockName(name)
     return false
 end
 
--- How hard the engine of a train (GetTrain) works, 0..1. Cruise control drives without the throttle: the engine still
--- works for it.
-function D8Rails.EnginePower(live)
-    local power, cruise = live.throttle or 0, tonumber(live.cruiseKmh or 0) or 0
-    if cruise > 0 then power = math.max(power, math.abs(live.speedKmh or 0) < cruise - 2 and 0.8 or 0.3) end
-    return math.max(0, math.min(1, power))
+-- How a train is doing at this moment: km/h (negative: it rolls back), throttle, brake, cruise control in km/h (0: off),
+-- reverse, handbrake, derailed, how many cars; nil when it is not there (or this Day8Core cannot tell). For whatever
+-- looks more than once a second: GetTrain makes a table of everything, ten times the work.
+function D8Rails.Motion(trainId)
+    if GetTrainMotion then return GetTrainMotion(trainId) end
+    local t = GetTrain and GetTrain(trainId)
+    if not t then return nil end
+    return t.speedKmh or 0, t.throttle or 0, t.brake or 0, tonumber(t.cruiseKmh or 0) or 0, t.reverse == true,
+        t.handbrake == true, t.derailed == true, t.cars and #t.cars or 1
+end
+
+-- A number that stays the same as long as no car in this game came, went or got another number; on a Day8Core that
+-- cannot tell, another one every time. (Client scripts.)
+local asked = 0
+function D8Rails.CarsVersion()
+    if GetRailCarsVersion then return GetRailCarsVersion() end
+    asked = asked + 1
+    return asked
+end
+
+-- How hard the engine of a train works, 0..1. Cruise control drives without the throttle: the engine still works for it.
+function D8Rails.EnginePower(throttle, cruiseKmh, kmh)
+    if cruiseKmh > 0 then
+        if kmh < 0 then kmh = -kmh end
+        local power = kmh < cruiseKmh - 2 and 0.8 or 0.3
+        if power > throttle then throttle = power end
+    end
+    return throttle > 1 and 1 or throttle > 0 and throttle or 0
 end
 
 -- Rotates a local (lx, lz) offset by yaw degrees (0 = +Z, clockwise from above) around (px, pz).

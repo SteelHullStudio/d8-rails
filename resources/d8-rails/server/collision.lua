@@ -21,7 +21,7 @@ function RailsCollisionHold(trainId)
     return h.brake
 end
 
-local function holdTrain(trainId, live, brake, ms)
+local function holdTrain(trainId, brake, ms)
     local now = GetGameTimer()
     local h = hold[trainId]
     if h and h.untilMs > now and h.brake >= brake then
@@ -29,11 +29,12 @@ local function holdTrain(trainId, live, brake, ms)
     else
         hold[trainId] = { untilMs = now + ms, brake = brake }
     end
+    local _, _, held, _, reverse, handbrake = D8Rails.Motion(trainId)
     SetTrainControl(trainId, {
         throttle = 0,
-        brake = math.max(brake, num(live.brake, 0)),
-        reverse = live.reverse == true,
-        handbrake = live.handbrake == true,
+        brake = math.max(brake, held or 0),
+        reverse = reverse == true,
+        handbrake = handbrake == true,
         cruiseKmh = false,
     })
 end
@@ -56,19 +57,23 @@ local function sourceOfEntity(entityId)
     return nil
 end
 
-local function flat(a, b) -- XZ vector from a to b
-    return b.x - a.x, b.z - a.z
-end
-
--- The leading end of a moving train, the way it travels (unit XZ vector) and its speed in km/h; nil when standing.
-function RailsTrainLead(live)
-    if not live or not live.front or not live.rear then return nil end
+-- The end of a train that goes first: its place, the way it goes there (a unit vector seen from above) and its speed in
+-- km/h; nil when it stands, creeps or is off the rails. A Day8Core that can tell (GetTrainLead) knows the track under it.
+function RailsTrainLead(trainId)
+    local slow = num(C().MinSpeedKmh, 3)
+    if type(GetTrainLead) == 'function' then
+        local at, heading, kmh = GetTrainLead(trainId)
+        if not at or kmh < slow then return nil end
+        local h = math.rad(heading)
+        return at, math.sin(h), math.cos(h), kmh
+    end
+    local live = GetTrain(trainId)
+    if not live or live.derailed or not live.front or not live.rear then return nil end
     local kmh = math.abs(num(live.speedKmh, num(live.speed, 0) * 3.6))
-    if kmh < num(C().MinSpeedKmh, 3) then return nil end
+    if kmh < slow then return nil end
     local forward = num(live.speed, 0) >= 0
-    local lead = forward and live.front or live.rear
-    local tail = forward and live.rear or live.front
-    local dx, dz = flat(tail, lead)
+    local lead, tail = forward and live.front or live.rear, forward and live.rear or live.front
+    local dx, dz = lead.x - tail.x, lead.z - tail.z
     local len = math.sqrt(dx * dx + dz * dz)
     if len < 0.1 then return nil end
     dx, dz = dx / len, dz / len
@@ -84,20 +89,30 @@ function RailsTrainLead(live)
     return lead, dx, dz, kmh
 end
 
+-- What a train can hit at all, as GetEntitiesInArea wants it (Config.Collision).
+local kinds, kindsFor = {}, nil
+local function hittable(cfg)
+    local as = (cfg.Zombies ~= false and 1 or 0) + (cfg.Animals ~= false and 2 or 0) + (cfg.Players ~= false and 4 or 0)
+        + (cfg.Vehicles ~= false and 8 or 0)
+    if as ~= kindsFor then
+        kinds, kindsFor = {}, as
+        if cfg.Zombies ~= false then kinds[#kinds + 1] = 'zombie' end
+        if cfg.Animals ~= false then kinds[#kinds + 1] = 'animal' end
+        if cfg.Players ~= false then kinds[#kinds + 1] = 'player' end
+        if cfg.Vehicles ~= false then kinds[#kinds + 1] = 'vehicle' end
+    end
+    return kinds
+end
+
 -- What a train moving this tick will hit: entities ahead of its leading end, within the track width.
 -- Returns { { e = entity, ahead, side = -1|1 }, ... } nearest first.
-function RailsCollisionTargets(live, dtSeconds)
+function RailsCollisionTargets(trainId, dtSeconds)
     local cfg = C()
-    local lead, dx, dz, kmh = RailsTrainLead(live)
+    local lead, dx, dz, kmh = RailsTrainLead(trainId)
     if not lead then return {}, 0 end
     local reach = 1.2 + (kmh / 3.6) * (dtSeconds or 0.1) * 1.5
     local halfWidth = num(cfg.HalfWidth, 1.6)
-    local kinds = {}
-    if cfg.Zombies ~= false then kinds[#kinds + 1] = 'zombie' end
-    if cfg.Animals ~= false then kinds[#kinds + 1] = 'animal' end
-    if cfg.Players ~= false then kinds[#kinds + 1] = 'player' end
-    if cfg.Vehicles ~= false then kinds[#kinds + 1] = 'vehicle' end
-    if #kinds == 0 then return {}, kmh end
+    if #hittable(cfg) == 0 then return {}, kmh end
     local centre = vector3(lead.x + dx * reach / 2, lead.y, lead.z + dz * reach / 2)
     local found = GetEntitiesInArea(centre, reach / 2 + halfWidth + 0.5, kinds) or {}
     local out = {}
@@ -116,6 +131,29 @@ function RailsCollisionTargets(live, dtSeconds)
     return out, kmh
 end
 
+-- Is there nothing a train could hit for a while? Nearly always, and then there is nothing to work out. A look counts for
+-- LOOK_MS: it is at the track the train comes to in that time, with room for whatever comes from aside. The people at the
+-- controls of a train do not count. (A Day8Core without GetTrainLead: never clear.)
+local LOOK_MS, FAST = 300, 15 -- m/s
+local looked, clear = {}, {} -- trainId -> GetGameTimer() until which its look counts, and what it was
+
+local function trackIsClear(trainId, dtSeconds)
+    if type(GetTrainLead) ~= 'function' then return false end
+    local now = GetGameTimer()
+    if now < (looked[trainId] or 0) then return clear[trainId] end
+    looked[trainId], clear[trainId] = now + LOOK_MS, true
+    local cfg, kmh = C(), D8Rails.Motion(trainId)
+    if kmh and kmh < 0 then kmh = -kmh end
+    if not kmh or kmh < num(cfg.MinSpeedKmh, 3) or #hittable(cfg) == 0 then return true end
+    local far = 1.2 + kmh / 3.6 * (dtSeconds * 1.5 + LOOK_MS / 1000)
+    local centre = GetTrainLead(trainId, far / 2)
+    if not centre then return true end
+    for _, e in ipairs(GetEntitiesInArea(centre, far / 2 + num(cfg.HalfWidth, 1.6) + 0.5 + FAST * LOOK_MS / 1000, kinds) or {}) do
+        if e.kind ~= 'player' or not (RailsIsDriver and RailsIsDriver(e.id)) then clear[trainId] = false break end
+    end
+    return clear[trainId]
+end
+
 -- Push away from the track: mostly sideways (the side it stands on), a little forward and up.
 local function push(id, t, kmh, scale)
     local k = num(C().Knockback, 1.0) * (scale or 1)
@@ -126,7 +164,7 @@ local function push(id, t, kmh, scale)
 end
 
 -- One hit. Returns how the train should react: 'stop' (vehicle), 'slow', or nil (not hit after all).
-function RailsCollisionHit(trainId, live, t, kmh)
+function RailsCollisionHit(trainId, t, kmh)
     local cfg = C()
     local e = t.e
     local now = GetGameTimer()
@@ -181,37 +219,45 @@ function RailsCollisionHit(trainId, live, t, kmh)
     return 'slow'
 end
 
--- One pass over every moving train.
+-- One pass over every moving train. Returns how long the next one can wait (ms): nothing rolls, and it takes a train
+-- longer than that to reach a speed at which it hits anything; or the track in front of every one of them is clear.
+local swept = 0
 function RailsCollisionTick(dtSeconds)
     local cfg = C()
-    if cfg.Enabled == false then return end
-    for _, tid in ipairs(GetTrains() or {}) do
-        local live = GetTrain(tid)
-        if live and not live.derailed then
-            local targets, kmh = RailsCollisionTargets(live, dtSeconds)
+    if cfg.Enabled == false then return LOOK_MS end
+    local rolling, wait = RailsRolling and RailsRolling() or GetTrains({ moving = true }) or {}, LOOK_MS
+    for i = 1, #rolling do
+        local tid = rolling[i]
+        if not trackIsClear(tid, dtSeconds) then
+            wait = dtSeconds * 1000
+            local targets, kmh = RailsCollisionTargets(tid, dtSeconds)
             local reaction = nil
             for _, t in ipairs(targets) do
-                local r = RailsCollisionHit(tid, live, t, kmh)
+                local r = RailsCollisionHit(tid, t, kmh)
                 if r == 'stop' then reaction = 'stop' elseif r == 'slow' and reaction == nil then reaction = 'slow' end
             end
             if reaction == 'stop' then
-                holdTrain(tid, live, 1.0, num(cfg.VehicleStopMs, 2500))
+                holdTrain(tid, 1.0, num(cfg.VehicleStopMs, 2500))
             elseif reaction == 'slow' then
-                holdTrain(tid, live, num(cfg.SlowOnHit, 0.6), num(cfg.HitBrakeMs, 400))
+                holdTrain(tid, num(cfg.SlowOnHit, 0.6), num(cfg.HitBrakeMs, 400))
             end
         end
     end
-    -- forget old hits
     local now = GetGameTimer()
-    for id, t in pairs(hitAt) do
-        if now - t > 10000 then hitAt[id] = nil end
+    if now - swept > 10000 then -- forget old hits, and trains that are gone
+        swept = now
+        for id, t in pairs(hitAt) do if now - t > 10000 then hitAt[id] = nil end end
+        for tid, t in pairs(looked) do if now > t then looked[tid], clear[tid] = nil, nil end end
     end
+    return wait
 end
 
 CreateThread(function()
+    if C().Enabled == false then return end
+    local ms = math.max(50, math.min(500, num(C().TickMs, 100)))
+    local wait = LOOK_MS
     while true do
-        local ms = math.max(50, math.min(500, num(C().TickMs, 100)))
-        Wait(ms)
-        RailsCollisionTick(ms / 1000)
+        Wait(wait)
+        wait = RailsCollisionTick(ms / 1000)
     end
 end)

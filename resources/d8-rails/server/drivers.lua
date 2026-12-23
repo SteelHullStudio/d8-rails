@@ -1,26 +1,52 @@
 -- d8-rails: tells every game who stands in which cab, so the others see the driver held in it (Day8Core with
 -- SeatPlayerOnObject; a player's own position lags behind the moving train), and puts the driver at the controls.
 
-local lastSent, lastAt = '', -1e9
+local list, rowOf, lastAt = {}, {}, -1e9 -- { { entityId, train id, car }, ... } as sent last; source -> its row
 
--- { { entityId, train id, car }, ... } of everyone in a cab.
-function RailsDrivers()
-    local list = {}
-    for trainId, st in pairs(RailsState.trains) do
-        local p = st.driver and GetPlayer(st.driver)
-        if p and (p.entityId or -1) > 0 and st.driverCar then list[#list + 1] = { p.entityId, trainId, st.driverCar } end
+-- Makes the list again; true when it is another one than before.
+local function change()
+    local rows = {}
+    rowOf = {}
+    for source, trainId in pairs(RailsState.driverToTrain) do
+        local st, p = RailsState.trains[trainId], GetPlayer(source)
+        if p and (p.entityId or -1) > 0 and st and st.driverCar then
+            rows[#rows + 1] = { p.entityId, trainId, st.driverCar }
+            rowOf[source] = rows[#rows]
+        end
     end
-    table.sort(list, function(a, b) return a[1] < b[1] end)
-    return list
+    table.sort(rows, function(a, b) return a[1] < b[1] end)
+    local same = #rows == #list
+    for i, d in ipairs(same and rows or {}) do
+        local e = list[i]
+        if d[1] ~= e[1] or d[2] ~= e[2] or d[3] ~= e[3] then same = false end
+    end
+    list = rows
+    return not same
 end
 
--- Sends the list when it changed, and every 5 s while someone drives (for players who just joined).
+-- Is everyone still in the cab they were in?
+local function asBefore()
+    local n = 0
+    for source, trainId in pairs(RailsState.driverToTrain) do
+        local d, st = rowOf[source], RailsState.trains[trainId]
+        if not d or not st or d[2] ~= trainId or d[3] ~= st.driverCar then return false end
+        n = n + 1
+    end
+    return n == #list
+end
+
+-- Is this somebody at the controls of a train?
+function RailsIsDriver(entityId)
+    for i = 1, #list do if list[i][1] == entityId then return true end end
+    return false
+end
+
+-- Sends the list when it changed (server/trains.lua calls this at once when it may have), and every 5 s while someone
+-- drives, for players who just joined.
 function RailsSendDrivers()
-    local list, parts = RailsDrivers(), {}
-    for i, d in ipairs(list) do parts[i] = table.concat(d, ':') end
-    local sig, now = table.concat(parts, ','), GetGameTimer()
-    if sig == lastSent and (sig == '' or now - lastAt < 5000) then return false end
-    lastSent, lastAt = sig, now
+    local changed, now = not asBefore() and change(), GetGameTimer()
+    if not changed and (#list == 0 or now - lastAt < 5000) then return false end
+    lastAt = now
     TriggerClientEvent('d8-rails:drivers', -1, list)
     return true
 end
@@ -34,17 +60,15 @@ local posing, noPose = {}, false -- entityId -> true; this Day8Core has no such 
 
 function RailsPoseDrivers()
     if noPose or type(PlayAnimation) ~= 'function' then return end
-    local driving = {}
-    if not (Config.CabView and Config.CabView.DriverPose == false) then
-        for _, d in ipairs(RailsDrivers()) do driving[d[1]] = true end
-    end
+    local wanted = not (Config.CabView and Config.CabView.DriverPose == false)
     for id in pairs(posing) do
-        if not driving[id] then
+        if not wanted or not RailsIsDriver(id) then
             posing[id] = nil
             pcall(StopAnimation, id, POSE) -- only this clip: an emote or being down stays
         end
     end
-    for id in pairs(driving) do
+    for i = 1, wanted and #list or 0 do
+        local id = list[i][1]
         if not posing[id] or (type(GetPlayingAnimation) == 'function' and GetPlayingAnimation(id) == nil) then
             local called, ok = pcall(PlayAnimation, id, POSE)
             if not called then
@@ -58,9 +82,16 @@ function RailsPoseDrivers()
 end
 
 CreateThread(function()
+    local pass, posed = 0, nil -- the list the poses were last seen to for
     while true do
-        Wait(200)
-        RailsSendDrivers()
-        RailsPoseDrivers()
+        Wait(250)
+        if next(RailsState.driverToTrain) or #list > 0 or next(posing) then
+            pass = pass + 1
+            RailsSendDrivers()
+            if posed ~= list or pass % 2 == 0 then
+                posed = list
+                RailsPoseDrivers()
+            end
+        end
     end
 end)

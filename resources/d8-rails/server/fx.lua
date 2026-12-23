@@ -1,72 +1,123 @@
--- d8-rails effects, server side: tells every game what each train is doing (engine, throttle, speed, brakes, lights),
--- so drivers and bystanders hear and see the same, also those who come later. client/effects.lua makes the rest.
+-- d8-rails effects, server side: tells every game what each train is doing (engine, lights, whether it rolls), so drivers
+-- and bystanders hear and see the same, also those who come later. client/effects.lua makes the rest.
 -- Throttle, speed and brakes change all the time while a train drives: they only go to the games that cannot read them
 -- from the train they show (a Day8Core without GetTrain in client scripts).
+--
+-- A parked train is left alone until something happens to it: whatever changes a train here says so (RailsFxTouch), and
+-- Day8Core tells which trains roll.
 
-local sent = {} -- trainId -> { sig, drive, state, cars = { [car id] = true } }
+local MOVING = { moving = true }
+local IN_TURN = 8 -- every so many looks one parked train is looked at too, should something have changed it without a word
+
+local motion = GetTrainMotion or D8Rails.Motion
+local sent = {} -- trainId -> { state, cars = { [car id] = true }, drive }
+local awake = {} -- the trains to look at: somebody drives them, their engine runs, they roll, or something changed
+local touched = {} -- of those: the ones whose cars may be others now
+local parked = nil -- the parked train looked at last
 local bumpAt = {} -- trainId -> GetGameTimer() of its last bump
+local rolling = {} -- the trains that rolled at the last look
 local reads = {} -- source -> does that game read them itself? Every game says so when it has loaded the resource
+local older = false -- there is a game that does not
+
+RailsRunning = {} -- the trains whose engine runs: id -> true
 
 function RailsGameReads(source) return reads[source] == true end
 
--- The engines of a train run while someone drives it (or a script does) and there is fuel. A derailed one stalls.
-function RailsEngineRuns(live, st)
-    if not live or not st or live.derailed or (st.fuel or 0) <= 0 then return false end
-    local loco = false
-    for _, car in ipairs(live.cars or {}) do
-        if car.loco or car.type == 'shunter' then loco = true break end
-    end
-    if not loco then return false end
-    return st.driver ~= nil or (live.throttle or 0) > 0.01 or (tonumber(live.cruiseKmh or 0) or 0) > 0
+-- The ids of the trains that roll, at most a quarter of a second ago.
+function RailsRolling() return rolling end
+
+-- Something about this train changed: its cars, its lamps, who drives it, or it is gone. The games hear of it with the
+-- next look.
+function RailsFxTouch(trainId)
+    if trainId then awake[trainId], touched[trainId] = true, true end
 end
 
-local function stateOf(trainId, st)
+-- The ids of the cars of a train, the numbers of those with an engine, and the ids once more to look one up.
+local function carsOf(trainId)
     local live = GetTrain(trainId)
     if not live or not live.cars then return nil end
-    local ids = {}
-    for i, car in ipairs(live.cars) do ids[i] = car.id or -(trainId * 100 + i) end
-    local run = RailsEngineRuns(live, st)
-    local kmh = math.abs(live.speedKmh or 0)
-    local power = D8Rails.EnginePower(live)
-    local moving = kmh > 0.7 and not live.derailed
-    return {
-        cars = ids,
-        run = run,
-        t = run and math.floor(power * 10 + 0.5) or 0,
-        b = math.floor(math.max(live.brake or 0, live.handbrake and 1 or 0) * 5 + 0.5),
-        v = moving and math.max(1, math.floor(kmh / 2 + 0.5) * 2) or 0,
-        l = st.lights == true,
-    }
+    local ids, engines, known = {}, {}, {}
+    for i, car in ipairs(live.cars) do
+        local id = car.id or -(trainId * 100 + i)
+        ids[i], known[id] = id, true
+        if car.loco or car.type == 'shunter' then engines[#engines + 1] = i end
+    end
+    return ids, engines, known
 end
 
-local function remember(trainId, s)
-    local cars = {}
-    for _, id in ipairs(s.cars) do cars[id] = true end
-    sent[trainId] = { state = s, cars = cars, drive = ('%d|%d|%d'):format(s.t, s.b, s.v),
-        sig = table.concat(s.cars, ',') .. ('|%s|%s'):format(tostring(s.run), tostring(s.l)) }
+local function same(a, b)
+    for i = 1, math.max(#a, #b) do if a[i] ~= b[i] then return false end end
+    return true
 end
 
--- Sends what changed since the last call (4 times a second).
-function RailsFxTick()
-    for trainId, st in pairs(RailsState.trains) do
-        local s = stateOf(trainId, st)
-        if s then
-            local before = sent[trainId] or {}
-            remember(trainId, s)
-            if sent[trainId].sig ~= before.sig then
-                TriggerClientEvent('d8-rails:fx', -1, trainId, s)
-            elseif sent[trainId].drive ~= before.drive then
-                for source, itself in pairs(reads) do
-                    if not itself then TriggerClientEvent('d8-rails:fx', source, trainId, s) end
-                end
+-- Looks at one train and tells the games what is new. True: it has to be looked at again next time; nil: it is gone.
+-- The engines run while someone drives the train (or a script does) and there is fuel. A derailed one stalls.
+local function lookAt(trainId, st)
+    local kmh, throttle, brake, cruise, _, handbrake, derailed, count = motion(trainId)
+    if not kmh then return nil end
+    local e = sent[trainId]
+    local s = e and e.state
+    local ids, engines, known
+    if e and not touched[trainId] and count == #s.cars then
+        ids, engines, known = s.cars, s.e, e.cars
+    else
+        ids, engines, known = carsOf(trainId)
+        if not ids then return nil end
+        touched[trainId] = nil
+    end
+    if kmh < 0 then kmh = -kmh end
+    local driven = st.driver ~= nil
+    local run = #engines > 0 and not derailed and (st.fuel or 0) > 0 and (driven or throttle > 0.01 or cruise > 0)
+    local rolls = not derailed and kmh > (s and s.v > 0 and 0.3 or 0.7)
+    local news = not s or s.run ~= run or s.l ~= (st.lights == true) or (s.v > 0) ~= rolls or (ids ~= s.cars and not same(ids, s.cars))
+    if news or older then
+        s = {
+            cars = ids,
+            e = engines,
+            run = run,
+            t = run and math.floor(D8Rails.EnginePower(throttle, cruise, kmh) * 10 + 0.5) or 0,
+            b = math.floor(math.max(brake, handbrake and 1 or 0) * 5 + 0.5),
+            v = rolls and math.max(1, math.floor(kmh / 2 + 0.5) * 2) or 0,
+            l = st.lights == true,
+        }
+        local drive = ('%d|%d|%d'):format(s.t, s.b, s.v)
+        sent[trainId] = { state = s, cars = known, drive = drive }
+        if news then
+            TriggerClientEvent('d8-rails:fx', -1, trainId, s)
+        elseif drive ~= e.drive then
+            for source, itself in pairs(reads) do
+                if not itself then TriggerClientEvent('d8-rails:fx', source, trainId, s) end
             end
         end
     end
-    for trainId in pairs(sent) do
-        if not RailsState.trains[trainId] or not GetTrain(trainId) then
-            sent[trainId], bumpAt[trainId] = nil, nil
-            TriggerClientEvent('d8-rails:fx', -1, trainId, false)
-        end
+    RailsRunning[trainId] = run or nil
+    return driven or run or rolls
+end
+
+local function forget(trainId)
+    RailsRunning[trainId], touched[trainId], bumpAt[trainId] = nil, nil, nil
+    if sent[trainId] then
+        sent[trainId] = nil
+        TriggerClientEvent('d8-rails:fx', -1, trainId, false)
+    end
+end
+
+local pass = 0
+
+-- Sends what changed since the last call (4 times a second).
+function RailsFxTick()
+    pass = pass + 1
+    rolling = GetTrains(MOVING) or {}
+    for i = 1, #rolling do awake[rolling[i]] = true end
+    if pass % IN_TURN == 0 then
+        parked = next(RailsState.trains, RailsState.trains[parked or 0] and parked or nil)
+        if parked then awake[parked] = true end
+    end
+    for trainId in pairs(awake) do
+        local st, busy = RailsState.trains[trainId], nil
+        if st then busy = lookAt(trainId, st) end
+        if busy == nil then forget(trainId) end
+        if not busy then awake[trainId] = nil end
     end
 end
 
@@ -81,13 +132,17 @@ end)
 RegisterNetEvent('d8-rails:fxHello', { rate = 1, burst = 3, maxBytes = 64 }, function(itself)
     local source = source
     reads[source] = itself == true
+    if not itself then older = true end
     local all = {}
     for trainId, e in pairs(sent) do all[#all + 1] = { id = trainId, s = e.state } end
     TriggerClientEvent('d8-rails:fxAll', source, all)
 end)
 
 AddEventHandler('playerDropped', function(player)
-    if player and player.source then reads[player.source] = nil end
+    if not player or not player.source then return end
+    reads[player.source] = nil
+    older = false
+    for _, itself in pairs(reads) do if not itself then older = true end end
 end)
 
 local function sound(name, pos, volume)
@@ -122,12 +177,13 @@ end)
 
 AddEventHandler('trainCollided', function(trainId, other, kmh)
     kmh = kmh or 0
-    local live = GetTrain(trainId)
     local now = GetGameTimer()
-    if kmh < 2 or not live or now - (bumpAt[trainId] or -1e9) < 1200 then return end
+    if kmh < 2 or now - (bumpAt[trainId] or -1e9) < 1200 then return end
     local ph = Config.Physics or {}
     -- slow enough to couple: that makes its own sound
     if other ~= -1 and ph.AutoCouple ~= false and kmh <= (ph.AutoCoupleKmh or 8) then return end
+    local live = GetTrain(trainId)
+    if not live then return end
     bumpAt[trainId] = now
     local pos = live.reverse and live.rear or live.front
     if kmh <= 8 then sound('coupling', pos, 0.7) else sound('crash', pos, math.min(1, 0.4 + kmh / 60)) end
