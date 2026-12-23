@@ -116,10 +116,13 @@ Config = {
     -- =========================================================================
     -- Loot & trader groups (direct layer, skipped safely if a group does not exist)
     -- =========================================================================
+    -- prob: how often, next to the other things in the group. A group that gives everything in it (count="all" in the
+    -- game's loot.xml, as groupGarage) needs force_prob = true: then prob is the chance per box; without it the kits are
+    -- in every box.
     RepairKitLootGroups = {
         { group = 'groupWorkingStiffs01', prob = 0.06 },
         { group = 'groupAutomotive', prob = 0.08 },
-        { group = 'groupGarageStorage', prob = 0.05 },
+        { group = 'groupGarage', prob = 0.05, force_prob = true },
     },
     RepairKitTraderGroups = {
         { group = 'groupVehicles', prob = 0.35 },

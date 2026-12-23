@@ -183,8 +183,8 @@ function RailsInitEconomy()
         for _, entry in ipairs(Config.RepairKitLootGroups) do
             local ok, err = EditLootGroup(entry.group, {
                 items = {
-                    { item = D8Rails.Items.KitEngine, count = '1', prob = entry.prob or 0.06 },
-                    { item = D8Rails.Items.KitRunningGear, count = '1', prob = entry.prob or 0.06 },
+                    { item = D8Rails.Items.KitEngine, count = '1', prob = entry.prob or 0.06, force_prob = entry.force_prob },
+                    { item = D8Rails.Items.KitRunningGear, count = '1', prob = entry.prob or 0.06, force_prob = entry.force_prob },
                 },
             })
             if ok then
