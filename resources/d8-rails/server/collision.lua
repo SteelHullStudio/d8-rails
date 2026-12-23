@@ -21,6 +21,12 @@ function RailsCollisionHold(trainId)
     return h.brake
 end
 
+-- The driver's own game moves the train too (PredictTrainControl), so it has to brake as long.
+function RailsTellHold(source, trainId)
+    local brake = RailsCollisionHold(trainId)
+    if brake then TriggerClientEvent('d8-rails:hold', source, trainId, brake, hold[trainId].untilMs - GetGameTimer()) end
+end
+
 local function holdTrain(trainId, brake, ms)
     local now = GetGameTimer()
     local h = hold[trainId]
@@ -37,6 +43,8 @@ local function holdTrain(trainId, brake, ms)
         handbrake = handbrake == true,
         cruiseKmh = false,
     })
+    local st = RailsState.trains[trainId]
+    if st and st.driver then RailsTellHold(st.driver, trainId) end
 end
 
 -- 7DTD PlayerKillingMode: 0 no killing, 1 allies only, 2 strangers only, 3 everyone. Read every 30 s.

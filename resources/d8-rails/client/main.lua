@@ -121,12 +121,14 @@ end
 -- This game moves the driver's train itself, in the very next frame, and the server has the last word (Day8Core with
 -- PredictTrainControl; with an older one the train waits for the server). What the server will not do is left out here
 -- too: with an empty tank there is no throttle.
+local heldUntil, heldBrake = 0, 0 -- just hit something: until then the train brakes, whatever the levers say
 local function predictControl()
     if type(PredictTrainControl) ~= 'function' then return end
-    local empty = RailsHudOutOfFuel()
+    local braked = GetGameTimer() < heldUntil
+    local pulls = not braked and not RailsHudOutOfFuel()
     PredictTrainControl(seatedTrain, {
-        throttle = empty and 0 or ctl.throttle, brake = ctl.brake, reverse = ctl.reverse, handbrake = ctl.handbrake,
-        cruiseKmh = not empty and ctl.cruiseKmh, car = seatedCarIdx,
+        throttle = pulls and ctl.throttle or 0, brake = braked and math.max(ctl.brake, heldBrake) or ctl.brake,
+        reverse = ctl.reverse, handbrake = ctl.handbrake, cruiseKmh = pulls and ctl.cruiseKmh, car = seatedCarIdx,
     })
 end
 
@@ -141,14 +143,25 @@ local function sendControl()
     predictControl()
 end
 
+-- The train hit something (Config.Collision): the server brakes for ms, and so does this game. Without this its train ran on
+-- and rolled back when the server's word came in, metres when the driver kept pulling.
+RegisterNetEvent('d8-rails:hold', function(trainId, brake, ms)
+    if not seatedTrain or trainId ~= seatedTrain then return end
+    heldUntil, heldBrake = GetGameTimer() + (tonumber(ms) or 0), tonumber(brake) or 1
+    predictControl()
+end)
+
 -- One step of the levers while a key is down: ten times a second, and at once when the key goes down. What moved is said
 -- straight away, and all of it again once a second. True: a lever is on its way.
 local lastSend = 0
 local levers = {} -- { obj, t, b }: how the levers of this cab stand
 local function controlStep()
     if not seatedTrain then return end
+    -- the braking after a hit is over: the levers count again, here and (with what is sent now) at the server
+    local free = heldUntil > 0 and GetGameTimer() >= heldUntil
+    if free then heldUntil = 0 end
     local moves = held.throttle and ctl.throttle < 1 or held.brake and ctl.brake < 1 or not held.brake and ctl.brake > 0
-    if not moves and levers.obj == seatHandle and levers.t == ctl.throttle and levers.b == ctl.brake and GetGameTimer() - lastSend <= 1000 then return end
+    if not free and not moves and levers.obj == seatHandle and levers.t == ctl.throttle and levers.b == ctl.brake and GetGameTimer() - lastSend <= 1000 then return end
     local throttle, brake, handbrake, cruise = ctl.throttle, ctl.brake, ctl.handbrake, ctl.cruiseKmh
     if held.throttle then
         ctl.throttle = math.min(1.0, ctl.throttle + 0.05)
@@ -170,7 +183,7 @@ local function controlStep()
     end
 
     local now = GetGameTimer()
-    if throttle ~= ctl.throttle or brake ~= ctl.brake or handbrake ~= ctl.handbrake or cruise ~= ctl.cruiseKmh
+    if free or throttle ~= ctl.throttle or brake ~= ctl.brake or handbrake ~= ctl.handbrake or cruise ~= ctl.cruiseKmh
         or now - lastSend > 1000 then
         lastSend = now
         sendControl()
@@ -529,7 +542,7 @@ local function leaveSeat(at)
     endPrediction()
     DetachPlayer(at and { at = at } or nil)
     seatHandle, levers.obj, entering = nil, nil, nil
-    seatedTrain = nil
+    seatedTrain, heldUntil = nil, 0
     ctl.throttle = 0
     ctl.brake = 0
     RailsHudShowCab(nil)

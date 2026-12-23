@@ -312,9 +312,10 @@ RegisterNetEvent('d8-rails:enterCab', {
     TriggerClientEvent('d8-rails:seat', source, trainId, locoIdx, {
         reverse = reverse,
         handbrake = live.handbrake == true,
-        cruiseKmh = live.cruiseKmh or false,
+        cruiseKmh = (live.cruiseKmh or 0) > 0 and live.cruiseKmh, -- 0 is off, and true for a script
         lights = st.lights == true,
     })
+    if RailsTellHold then RailsTellHold(source, trainId) end -- it hit something a moment ago
     TriggerClientEvent('d8-rails:cabAnim', -1, trainId, 'start', locoIdx)
     hudSent[source] = nil
     tellHud(source, trainId)
@@ -388,8 +389,9 @@ RegisterNetEvent('d8-rails:control', {
     local trainId = RailsState.driverToTrain[source]
     if not trainId then return end
     local st = RailsState.trains[trainId]
-    if not D8Rails.Motion(trainId) then -- the train is gone
+    if not D8Rails.Motion(trainId) then -- the train is gone (another resource took it away): out of the cab in their game too
         RailsState.driverToTrain[source] = nil
+        TriggerClientEvent('d8-rails:seat', source, false)
         return
     end
 

@@ -181,6 +181,8 @@ function RailsInitEconomy()
     if Config.EnableLoot and type(Config.RepairKitLootGroups) == 'table' then
         local added = 0
         for _, entry in ipairs(Config.RepairKitLootGroups) do
+            -- A config.lua made before 0.1.27 names a group the game does not have: this one is meant.
+            if entry.group == 'groupGarageStorage' then entry = { group = 'groupGarage', prob = entry.prob, force_prob = true } end
             local ok, err = EditLootGroup(entry.group, {
                 items = {
                     { item = D8Rails.Items.KitEngine, count = '1', prob = entry.prob or 0.06, force_prob = entry.force_prob },
