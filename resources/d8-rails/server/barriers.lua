@@ -143,10 +143,21 @@ function RailsCleanupOrphanBarriers()
     return removed
 end
 
+-- Barriers on their way, and which way. One that turns back halfway slows down and comes back from where it is: its
+-- movement starts at the other end, so it takes over little by little, for as long as it lasts (3 s).
+local moving = setmetatable({}, { __mode = 'k' })
+local TURN = { blend = 2.9 }
+
 local function applyBarrierVisuals(barrier, state)
     if not barrier or not barrier.objectHandle then return end
     local anim = STATE_TO_ANIM[state] or 'Open'
-    PlayModelAnimation(barrier.objectHandle, anim)
+    local was = moving[barrier]
+    moving[barrier] = (state == 'closing' or state == 'opening') and state or nil
+    if was and moving[barrier] and was ~= state then
+        PlayModelAnimation(barrier.objectHandle, anim, TURN)
+    else
+        PlayModelAnimation(barrier.objectHandle, anim)
+    end
     local lit = (state == 'closed' or state == 'closing' or state == 'opening')
     SetObjectEmission(barrier.objectHandle, 'Lamp', lit and 1.0 or 0.0)
     if barrier.id then
