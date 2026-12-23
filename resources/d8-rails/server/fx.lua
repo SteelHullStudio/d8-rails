@@ -46,24 +46,46 @@ local function remember(trainId, s)
         sig = table.concat(s.cars, ',') .. ('|%s|%s'):format(tostring(s.run), tostring(s.l)) }
 end
 
--- Sends what changed since the last call (4 times a second).
+-- The trains that roll at this moment: id -> true. (A Day8Core that does not know the question gives every train.)
+function RailsMoving()
+    local set = {}
+    for _, trainId in ipairs(GetTrains({ moving = true }) or {}) do set[trainId] = true end
+    return set
+end
+
+-- Did its engine run at the last look? (Yes when nobody has looked yet.)
+function RailsEngineRan(trainId)
+    local e = sent[trainId]
+    return e == nil or e.state.run
+end
+
+local pass = 0
+
+-- Sends what changed since the last call (4 times a second). A parked train with nobody on it is looked at once a
+-- second: on a server with a yard full of them that is nearly all the work there was.
 function RailsFxTick()
+    pass = pass + 1
+    local moving, gone = RailsMoving(), {}
     for trainId, st in pairs(RailsState.trains) do
-        local s = stateOf(trainId, st)
-        if s then
-            local before = sent[trainId] or {}
-            remember(trainId, s)
-            if sent[trainId].sig ~= before.sig then
-                TriggerClientEvent('d8-rails:fx', -1, trainId, s)
-            elseif sent[trainId].drive ~= before.drive then
-                for source, itself in pairs(reads) do
-                    if not itself then TriggerClientEvent('d8-rails:fx', source, trainId, s) end
+        local before = sent[trainId]
+        if not before or st.driver or moving[trainId] or before.state.run or before.state.v > 0 or (pass + trainId) % 4 == 0 then
+            local s = stateOf(trainId, st)
+            if s then
+                remember(trainId, s)
+                if not before or sent[trainId].sig ~= before.sig then
+                    TriggerClientEvent('d8-rails:fx', -1, trainId, s)
+                elseif sent[trainId].drive ~= before.drive then
+                    for source, itself in pairs(reads) do
+                        if not itself then TriggerClientEvent('d8-rails:fx', source, trainId, s) end
+                    end
                 end
+            else
+                gone[trainId] = true
             end
         end
     end
     for trainId in pairs(sent) do
-        if not RailsState.trains[trainId] or not GetTrain(trainId) then
+        if not RailsState.trains[trainId] or gone[trainId] then
             sent[trainId], bumpAt[trainId] = nil, nil
             TriggerClientEvent('d8-rails:fx', -1, trainId, false)
         end

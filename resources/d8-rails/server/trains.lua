@@ -1207,7 +1207,7 @@ CreateThread(function()
     while true do
         Wait(1000)
         for trainId, st in pairs(RailsState.trains) do
-            local live = GetTrain(trainId)
+            local live = (st.driver or RailsEngineRan(trainId)) and GetTrain(trainId)
             if live and findLocoIndex(live) then
                 if RailsEngineRuns(live, st) then
                     local burn, normal = RailsFuelBurn(live)

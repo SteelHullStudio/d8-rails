@@ -185,7 +185,7 @@ end
 function RailsCollisionTick(dtSeconds)
     local cfg = C()
     if cfg.Enabled == false then return end
-    for _, tid in ipairs(GetTrains() or {}) do
+    for _, tid in ipairs(GetTrains({ moving = true }) or {}) do
         local live = GetTrain(tid)
         if live and not live.derailed then
             local targets, kmh = RailsCollisionTargets(live, dtSeconds)
