@@ -142,12 +142,18 @@ function RailsReturnLeaving()
     arriving = {}
 end
 
+-- Items are on their way between this storage and a player at this moment.
+function RailsStoreBusy(sid)
+    for _, l in ipairs(leaving) do if l.sid == sid and not l.done then return true end end
+    for _, a in ipairs(arriving) do if a.sid == sid then return true end end
+    return false
+end
+
 -- The storage of a cart that is gone for good, when nothing is in it.
 function RailsDropStore(sid)
     local store = sid and RailsState.cartStorage[sid]
     if not store or not sid:match('^cart_') or next(store.items or {}) ~= nil then return end
-    for _, l in ipairs(leaving) do if l.sid == sid and not l.done then return end end
-    for _, a in ipairs(arriving) do if a.sid == sid then return end end
+    if RailsStoreBusy(sid) then return end
     RailsState.cartStorage[sid] = nil
     RailsSaveStore(sid)
 end

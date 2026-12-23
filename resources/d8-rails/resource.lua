@@ -33,6 +33,8 @@ server_scripts {
     'server/cars.lua',
     'server/owners.lua',
     'server/wrecks.lua',
+    'server/firstwreck.lua',
+    'server/tow.lua',
     'server/collision.lua',
     'server/look.lua',
     'server/drivers.lua',

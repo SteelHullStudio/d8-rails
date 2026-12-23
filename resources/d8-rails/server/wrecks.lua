@@ -29,9 +29,11 @@ function RailsSpawnWreck(def)
         yaw = yaw,
         handle = handle,
         repairedAt = nil,
+        owner = def.owner, -- a player's first wreck: only for them, their friends and staff
+        first = def.first,
     }
 
-    AddInteraction('d8rails:wreck:' .. tostring(def.id), {
+    RailsAddPoint('d8rails:wreck:' .. tostring(def.id), {
         pos = { x = p.x, y = p.y + 1.4, z = p.z },
         radius = 4.5,
         text = 'Hold {key} to repair locomotive (Engine + Running-Gear Kit)',
@@ -49,7 +51,7 @@ function RailsRemoveWreck(wreckId)
         DeleteObject(w.handle)
     end
     w.handle = nil
-    RemoveInteraction('d8rails:wreck:' .. tostring(wreckId))
+    RailsRemovePoint('d8rails:wreck:' .. tostring(wreckId))
     return true
 end
 
@@ -100,6 +102,10 @@ end
 local function repairWreck(source, wreckId)
     local w = RailsState.wrecks[wreckId]
     if not w or not w.handle or REPAIRING[wreckId] then return end
+    if w.owner and RailsSharesWith and not RailsSharesWith(source, w.owner, 'drive') then
+        Notify(source, ('%s found this wreck: ask them to share it (/railshare).'):format(RailsOwnerName(w.owner) or 'Another player'), { type = 'error' })
+        return
+    end
     REPAIRING[wreckId] = true
 
     local engineItem = D8Rails.Items.KitEngine
@@ -108,7 +114,8 @@ local function repairWreck(source, wreckId)
     GetItemCount(source, engineItem, function(engineCount)
         if (tonumber(engineCount) or 0) < 1 then
             REPAIRING[wreckId] = nil
-            Notify(source, 'You need a Locomotive Engine Repair Kit and a Running-Gear Repair Kit.')
+            Notify(source, 'You need a Locomotive Engine Repair Kit and a Running-Gear Repair Kit.'
+                .. (Config.EnableRecipes and ' Both are made at the workbench.' or ''), { seconds = 6 })
             return
         end
         GetItemCount(source, gearItem, function(gearCount)
@@ -159,6 +166,10 @@ local function repairWreck(source, wreckId)
 
                     w.repairedAt = os.time()
                     RailsMarkDirty('wrecks')
+                    if w.first then
+                        RailsFirstWreckDone(w.owner)
+                        RailsSaveAll(false) -- the locomotive is in the save when the wreck leaves it
+                    end
                     REPAIRING[wreckId] = nil
                     TriggerEvent('d8-rails:wreckRepaired', source, wreckId, trainId)
                     Notify(source, ('Locomotive restored (train #%d)! Press F near the cab to drive.'):format(trainId))
@@ -213,6 +224,18 @@ RegisterCommand('railwreck', function(source, args)
     local p = GetPlayer(source)
     if not p or not p.position then return end
     local kind = string.lower(args[1] or 'rusted')
+    if kind == 'remove' then
+        local best, bestD = nil, 10.0
+        for id, w in pairs(RailsState.wrecks) do
+            local d = w.handle and not REPAIRING[id] and RailsDist3(w.pos, p.position)
+            if d and d < bestD then best, bestD = w, d end
+        end
+        if not best then SendChatMessage(source, 'railwreck: no wreck within 10 m.') return end
+        RailsRemoveWreck(best.id)
+        if best.first then RailsFirstWreckDone(best.owner) end
+        SendChatMessage(source, 'Wreck removed.' .. (best.first and '' or ' One from Config.Wrecks is back after a restart; take it out of the list too.'))
+        return
+    end
     local modelMap = {
         rusted = 'Wreck_Loco_Rusted',
         noaxle = 'Wreck_Loco_NoAxle',
