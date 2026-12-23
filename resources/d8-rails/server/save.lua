@@ -205,6 +205,19 @@ function RailsSaveKeep(kind, saved, n)
     if n == k.leftover then g.dirty = true RailsMarkDirty(kind) end
 end
 
+-- What stands there now takes the place of the saved ones that could not be put back: isSame(saved) tells which.
+function RailsSaveReplace(kind, isSame)
+    for _, g in pairs(KINDS[kind].groups) do
+        for i = #g.kept, 1, -1 do
+            if isSame(g.kept[i]) then
+                table.remove(g.kept, i)
+                g.dirty = true
+                RailsMarkDirty(kind)
+            end
+        end
+    end
+end
+
 -- The save is read: from here on it is written. What has no group yet gets one, and then the old value goes.
 function RailsSaveLoaded()
     RailsState.restoring = false
