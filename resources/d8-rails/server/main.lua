@@ -231,6 +231,13 @@ end
 -- The start builds the railway from the save. Day8Core keeps none of it over a restart, so after a crash this is the
 -- only copy; what the save holds twice (a railway laid again over the one a crash left behind) or what is already
 -- there (laid through the exports before this ran) is used once, and the save is written again without the doubles.
+-- A train that stood on a slope with a driver's foot on the brake: after a start nobody is in the cab, and it would roll away.
+local function onSlope(t)
+    if not t.rear or not t.front.y or not t.rear.y then return false end
+    local across = math.sqrt((t.front.x - t.rear.x) ^ 2 + (t.front.z - t.rear.z) ^ 2)
+    return across > 0.5 and math.abs(t.front.y - t.rear.y) / across > 0.002
+end
+
 local function restorePersistence()
     -- first the line of the world itself: trains of the save may stand on it
     if RailsLayWorld then RailsLayWorld(function() Wait(0) end) end
@@ -349,7 +356,7 @@ local function restorePersistence()
                         fuel = t.fuel,
                         maxFuel = t.maxFuel,
                         lights = t.lights == true,
-                        handbrake = t.handbrake == true,
+                        handbrake = t.handbrake == true or onSlope(t),
                         owner = t.owner,
                         storageIds = t.storageIds,
                         carInfo = t.carInfo,
