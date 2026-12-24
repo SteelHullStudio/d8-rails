@@ -14,6 +14,8 @@ W.Defaults = {
     Round = 2600,                       -- how far a line may go on from where it ends, to close a round
     Clear = 15,                         -- metres from the middle of the track to buildings and to the edge of a street block
     Edge = 180,                         -- nothing closer to the edge of the world
+    Away = 600,                         -- a station only counts where a line gets this far away from it
+    Limit = 250000,                     -- the most places a search looks at
     Doors = 24,                         -- the most ways into a town that are weighed against each other
 }
 
@@ -74,7 +76,7 @@ end
 function W.Search(g, from, to, set, note)
     local why = nil
     for try = 1, 4 do
-        local line, no = g:path({ from = from, to = to, radius = set.Radius, grade = set.Grade, ease = set.Ease, free = set.Free or 60, limit = 500000 })
+        local line, no = g:path({ from = from, to = to, radius = set.Radius, grade = set.Grade, ease = set.Ease, free = set.Free or 60, limit = set.Limit })
         note.searched = note.searched + 1
         note.looked = note.looked + (line and line.looked or 0)
         if not line then return nil, why or no end
@@ -82,7 +84,7 @@ function W.Search(g, from, to, set, note)
         why = line.faults[1].what
         for _, f in ipairs(line.faults) do
             note.faults[f.what] = (note.faults[f.what] or 0) + 1
-            g:area(f.x, f.z, 24, 4 * try)
+            g:area(f.x, f.z, 32, 6 * try * try)
         end
     end
     return nil, why
@@ -106,12 +108,20 @@ function W.Network(w, settings)
     end
     if #towns < 2 then return { stations = {}, lines = {}, note = note } end
 
+    local function away(site, x, z, yaw)
+        return g:escape({ from = { x = x, z = z, yaw = yaw, y = site.y }, radius = set.Radius, grade = set.Grade, ease = set.Ease, distance = set.Away })
+    end
     -- the ways into a town: at each place for a station from both sides, when a train can get there
     local function doors(town)
         local list = {}
         for _, site in ipairs(town.sites) do
             if #list >= set.Doors then break end
             local a, b = ways(site, L)
+            if not site.tested then
+                site.tested = true
+                site.ahead = site.ahead and away(site, a.ox, a.oz, site.yaw) and site.ahead or nil
+                site.back = site.back and away(site, site.x, site.z, b.yaw) and site.back or nil
+            end
             for _, way in ipairs({ site.back and a or false, site.ahead and b or false }) do
                 if way then
                     way.y, way.cost, way.on = site.y, max(0, site.cost) + (site.ahead and site.back and 0 or set.DeadEnd), way == a and site.ahead or way == b and site.back
@@ -141,9 +151,9 @@ function W.Network(w, settings)
         local list = {}
         for _, line in ipairs(lines) do
             local p = line.places
-            for i = 41, #p - 120, 40 do
+            for i = 41, #p - 120, 20 do
                 local j = i + 60
-                if abs(p[j + 1] - p[i + 1]) < 0.3 and abs(p[j + 3] - p[i + 3]) < 0.05 then
+                if abs(p[j + 1] - p[i + 1]) < 0.45 and abs(p[j + 3] - p[i + 3]) < 0.05 then
                     list[#list + 1] = { x = p[i], y = p[i + 1], z = p[i + 2], yaw = p[i + 3], cost = price, line = line, at = (i - 1) / 4 * line.step }
                     list[#list + 1] = { x = p[j], y = p[j + 1], z = p[j + 2], yaw = (p[j + 3] + 180) % 360, cost = price, line = line, at = (j - 1) / 4 * line.step, back = true }
                 end
@@ -152,54 +162,71 @@ function W.Network(w, settings)
         return list
     end
 
-    -- ---- the net grows: every time the town that lies nearest to it ----
-    local free = {}
-    do -- the first line: between the two towns that lie nearest to each other
-        local pairs_ = {}
-        for i = 1, #towns do for j = i + 1, #towns do pairs_[#pairs_ + 1] = { a = towns[i], b = towns[j], d = dist(towns[i].x, towns[i].z, towns[j].x, towns[j].z) - 40 * min(#towns[i].tiles + #towns[j].tiles, 60) / 2 } end end
-        table.sort(pairs_, function(p, q) if p.d ~= q.d then return p.d < q.d end if p.a.id ~= q.a.id then return p.a.id < q.a.id end return p.b.id < q.b.id end)
-        for i = 1, min(#pairs_, 6) do
-            local p = pairs_[i]
-            local starts, ends = {}, doors(p.b)
-            for _, way in ipairs(doors(p.a)) do if way.on then starts[#starts + 1] = exit(p.a, way, way.cost) end end
-            local line = #starts > 0 and W.Search(g, starts, ends, set, note)
+    -- ---- the first line of a net: between the two towns that lie nearest to each other, large ones first ----
+    local function begin(some)
+        local couples = {}
+        for i = 1, #some do for j = i + 1, #some do
+            local a, b = some[i], some[j]
+            couples[#couples + 1] = { a = a, b = b, d = dist(a.x, a.z, b.x, b.z) - 20 * min(#a.tiles + #b.tiles, 60) }
+        end end
+        table.sort(couples, function(p, q) if p.d ~= q.d then return p.d < q.d end if p.a.id ~= q.a.id then return p.a.id < q.a.id end return p.b.id < q.b.id end)
+        for i = 1, min(#couples, 6) do
+            local c = couples[i]
+            local starts, ends = {}, doors(c.b)
+            for _, way in ipairs(doors(c.a)) do if way.on then starts[#starts + 1] = exit(c.a, way, way.cost) end end
+            local line = #starts > 0 and #ends > 0 and W.Search(g, starts, ends, set, note)
             if line then
                 local from = starts[line.start]
-                stand(p.a, from.way) lay(line, from, stand(p.b, ends[line.goal]).id)
-                -- the first station is open at its other side as well
+                local s = stand(c.a, from.way) lay(line, from, stand(c.b, ends[line.goal]).id)
+                -- the track can go on at the other side of the first station as well
                 local way, site = from.way, from.way.site
-                if (way.yaw == site.yaw and site.back) or (way.yaw ~= site.yaw and site.ahead) then p.a.station.open = { x = way.x, z = way.z, yaw = (way.yaw + 180) % 360, y = site.y, cost = 0, town = p.a, way = way } else p.a.station.open = nil end
-                break
+                local on = way.yaw == site.yaw and site.back or way.yaw ~= site.yaw and site.ahead
+                s.open = on and { x = way.x, z = way.z, yaw = (way.yaw + 180) % 360, y = site.y, cost = 0, town = c.a, way = way } or nil
+                return true
             end
         end
-        if #lines == 0 then return { stations = stations, lines = lines, note = note } end
-        for _, town in ipairs(towns) do if not town.station then free[#free + 1] = town end end
+        return false
     end
-    local tried = {}
-    while #free > 0 do
-        local starts = junctions(set.Junction)
-        for _, s in ipairs(stations) do if s.open then starts[#starts + 1] = s.open end end
-        local best, at = nil, nil
-        for i, town in ipairs(free) do
-            local d = 1e18
-            for _, s in ipairs(starts) do d = min(d, dist(s.x, s.z, town.x, town.z)) end
-            d = d - 8 * #town.tiles + 4000 * (tried[town.id] or 0)
-            if not best or d < best then best, at = d, i end
+
+    -- ---- then it grows, every time to the town that lies nearest to it; gives back the towns it cannot reach ----
+    local function grow(free)
+        local tried, left = {}, {}
+        while #free > 0 do
+            local starts = junctions(set.Junction)
+            for _, s in ipairs(stations) do if s.open then starts[#starts + 1] = s.open end end
+            local best, at = nil, nil
+            for i, town in ipairs(free) do
+                local d = 1e18
+                for _, s in ipairs(starts) do d = min(d, dist(s.x, s.z, town.x, town.z)) end
+                d = d - 8 * #town.tiles + 4000 * (tried[town.id] or 0)
+                if not best or d < best then best, at = d, i end
+            end
+            local town = table.remove(free, at)
+            local ends = doors(town)
+            local line, why = nil, 'no place that a line gets away from'
+            if #ends > 0 then line, why = W.Search(g, starts, ends, setmetatable({ Free = 90, Limit = set.Limit * (tried[town.id] and 2 or 1) }, { __index = set }), note) end
+            if line then
+                local from = starts[line.start]
+                if from.town then from.town.station.open = nil end
+                lay(line, from, stand(town, ends[line.goal]).id)
+            else
+                town.why = why
+                tried[town.id] = (tried[town.id] or 0) + 1
+                if #ends > 0 and tried[town.id] < 2 and #free > 0 then free[#free + 1] = town -- perhaps from what is still to come
+                else left[#left + 1] = town end
+            end
         end
-        local town = table.remove(free, at)
-        local ends = doors(town)
-        local line, why = W.Search(g, starts, ends, { Radius = set.Radius, Grade = set.Grade, Ease = set.Ease, Free = 90 }, note)
-        if line then
-            local from = starts[line.start]
-            if from.town then from.town.station.open = nil end
-            lay(line, from, stand(town, ends[line.goal]).id)
-            tried = {}
-        else
-            tried[town.id] = (tried[town.id] or 0) + 1
-            if tried[town.id] < 2 and #free > 0 then free[#free + 1] = town -- perhaps from what is still to come
-            else note.left[#note.left + 1] = ('town %d: %s'):format(town.id, tostring(why)) end
-        end
+        return left
     end
+
+    -- land that a line cannot get across makes more than one net
+    local free = towns
+    while #free > 1 and begin(free) do
+        local rest = {}
+        for _, town in ipairs(free) do if not town.station then rest[#rest + 1] = town end end
+        free = grow(rest)
+    end
+    for _, town in ipairs(free) do note.left[#note.left + 1] = ('town %d: %s'):format(town.id, tostring(town.why)) end
 
     -- ---- rounds: where a line ends, it goes on to another one when that saves a long way back ----
     for _, s in ipairs(stations) do
@@ -222,7 +249,7 @@ function W.Network(w, settings)
                 if not seen[key] and tries < 3 then
                     seen[key] = true tries = tries + 1
                     local to = goal.station and goal.to or { x = goal.to.x, z = goal.to.z, y = goal.to.y, yaw = goal.to.yaw }
-                    local line = W.Search(g, s.open, to, { Radius = set.Radius, Grade = set.Grade, Ease = set.Ease, Free = 90 }, note)
+                    local line = W.Search(g, s.open, to, setmetatable({ Free = 90, Limit = set.Limit / 2 }, { __index = set }), note)
                     if line then
                         lay(line, s.open, goal.station and goal.station.id or nil)
                         if goal.station then goal.station.open = nil else line.joins = { line = goal.to.line, at = goal.to.at, back = goal.to.back } end
