@@ -76,6 +76,7 @@ AddWorldStep('first', function(w)
         local n, m = W.Raise(w, line, under)
         -- a raised line has wider banks
         if n > 0 then wet = W.Banks(w, line, rivers) end
+        W.Tidy(w, line)
         over = over + wet
         unders, earth = unders + n, earth + m
     end
@@ -157,6 +158,7 @@ AddWorldStep('ground', function(w)
     local set, fence = options('Ground'), options('Fences')
     local roads, towns = w:roads(), w:towns()
     W.Crossings(w, net, roads, set.Level)
+    for _, line in ipairs(net.lines) do W.Tidy(w, line, true) end
     ramps(w, roads, set)
     shape(w, set)
     for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do w:paint({ line = part, width = set.Gravel }) end end

@@ -134,6 +134,44 @@ function W.Raise(w, line, settings)
     return #chosen, earth
 end
 
+--- Bridges that make no sense become a bank, so that the track lies on the ground there and the ground does not come up
+--- through it: a short one over a dry dip, and, once the roads are there (roads = true), an opening without a road
+--- that the land around it has filled for a part. Changes line.stretches; returns how many.
+W.Bridges = {
+    Shortest = 24,                      -- metres: a dry bridge without a road under it is at least so long
+    Room = 4.5,                         -- metres from the ground to the rails an opening without a road needs to stay
+}
+
+function W.Tidy(w, line, roads)
+    local set, p, step = W.Bridges, line.places, line.step
+    local gone, out = 0, {}
+    for _, s in ipairs(line.stretches) do
+        local useless = false
+        if s.kind == 'bridge' and not s.water then
+            if not s.road then
+                useless = s.to - s.from < set.Shortest
+            elseif roads then
+                useless = true
+                for _, c in ipairs(line.crossings or {}) do if not c.level and c.over > 0 and c.at > s.from and c.at < s.to then useless = false end end
+                if useless then
+                    local mid, room = floor((s.from + s.to) / 2 / step + 0.5), 1e9
+                    for i = max(0, mid - 1), min(#p / 4 - 1, mid + 1) do room = min(room, p[i * 4 + 2] - w:height(p[i * 4 + 1], p[i * 4 + 3])) end
+                    useless = room < set.Room
+                end
+            end
+        end
+        if useless then
+            gone = gone + 1
+            for i = #(line.unders or {}), 1, -1 do local at = line.unders[i].at if at > s.from and at < s.to then table.remove(line.unders, i) end end
+            s = { kind = 'bank', from = s.from, to = s.to, most = s.most }
+        end
+        local last = out[#out]
+        if last and last.kind == 'bank' and s.kind == 'bank' then last.to, last.most = s.to, max(last.most, s.most) else out[#out + 1] = s end
+    end
+    line.stretches = out
+    return gone
+end
+
 --- Asks the generator for the strip of a line between from and to (metres): roads go through the openings, and on the level
 --- only further away. every: metres between two level crossings at most.
 function W.KeepRoads(w, line, from, to, width, every, settings)
