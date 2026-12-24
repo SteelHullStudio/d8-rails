@@ -189,6 +189,8 @@ exports['d8-rails']:SetManagedSwitch(line.switches[1].id, 2) -- 1 straight on, 2
 print(exports['d8-rails']:IsWorldTrack(pieceId))
 ```
 
+Stations that were drawn have their `name` here too, and the switches where two lines join have `junction`, their number in the plan's `junctions`.
+
 ## Locomotive and mine cart
 
 Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed track. A preview shows where it stands: its front at the crosshair, facing the way you look along the track, the rest of it behind toward you. Left-click puts it on the rails and uses up the item; the build bar says why when it does not fit (a locomotive needs 8.2 m of track behind the aim point, a mine cart 3.6 m). Right-click on a standing, unmanned car (with the item or an empty hand) picks it up again; a loaded mine cart has to be emptied first, coupled cars uncoupled first. `/railpickup` does the same for the nearest car.
