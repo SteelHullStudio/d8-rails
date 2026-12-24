@@ -207,6 +207,31 @@ Config = {
     },
 
     -- =========================================================================
+    -- A railway in the world itself, for servers that make their own world: one long line over the land, through mountains
+    -- and over rivers, with stations, and towns beside them. It is planned while the world is made and saved with it, so
+    -- this does nothing in a world that is there already. Needs a Day8Core with world scripts. In the making: the ground,
+    -- the towns and the plan are there, the track itself is not laid yet.
+    -- =========================================================================
+    World = {
+        Enabled = false,
+        -- Everything below may be left out. The full lists with what each means are at the top of the files in world/.
+        MainLine = {
+            Every = 1900, Least = 4, Most = 12, -- metres between two stations (about), and how many there are
+            Place = 0.62, -- where the loop lies: 0 is the middle of the land, 1 its shore
+            Edge = 450, Coast = 330, -- metres from the edge of the world, and inland on an island
+            MaxCut = 12, Tunnel = 4, -- a cutting deeper than this becomes a tunnel; Tunnel = 0: no tunnels
+            LongTunnel = 300, TunnelWish = 1500, -- how much longer or dearer the line may get for one tunnel of so many metres
+            TownRadius = 500, -- how far from its place beside the station a town may begin
+        },
+        -- The second track at a station, with a switch at both ends.
+        Siding = { Enabled = true, Away = 5, Radius = 60 },
+        -- Fences on both sides; Hole: the share that is gone in the wild, Town: so near to a town they are whole.
+        Fences = { Enabled = true, Away = 4, Hole = 0.35, Town = 420 },
+        -- Metres kept free of buildings along the line and at a station, and between two roads that cross it.
+        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 150 },
+    },
+
+    -- =========================================================================
     -- The driver's view in the cab (V switches between outside and first person). Without this section, or with a value
     -- Day8 does not take, the values below are used. A Day8Core older than these views ignores Eye, Camera and Hands.
     -- =========================================================================

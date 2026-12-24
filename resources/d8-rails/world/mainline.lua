@@ -16,21 +16,26 @@ W.MainLine = {
     StationLength = 160,                -- straight, level track at a station
     Edge = 450, Shore = 90,             -- metres the line stays away from the edge of the world, and a station from water
     Away = 900,                         -- how far a line must get from a station, at both ends, for the place to count
-    Choice = 60,                        -- the most places for one station that are weighed against each other
+    Choice = 30,                        -- the most places for one station that are weighed against each other
+    Coast = 330,                        -- on an island: metres inland the line stays at least, past the deadly strip along the shore
     TownAway = 420,                     -- from the track to the middle of the town beside it
     TownRadius = 500,                   -- how far from there the town may begin
     -- a cutting deeper than MaxCut becomes a tunnel; Tunnel is what a metre of it costs beside a metre over flat ground (1),
     -- Portal what its two ends cost together; without a price there are no tunnels
     MaxCut = 12, Tunnel = 4, Portal = 300,
+    -- a loop with a tunnel of at least LongTunnel metres may cost so much more than one without (metres of flat line)
+    LongTunnel = 300, TunnelWish = 1500,
     Cover = 8, ShortTunnel = 40,        -- the least ground over the rails in a tunnel, and the shortest tunnel
     Limit = 60000,                      -- the most places a search looks at
 }
 
 -- the map of costs, with what a tunnel costs and how deep a cutting may be
-local function ground(w, set)
+local function ground(w, set, land)
     local g = w:grid({ cell = 16 })
     g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel })
-    return g:edge(set.Edge)
+    g:edge(set.Edge)
+    for _, p in ipairs(land.shut) do g:area(p[1], p[2], land.cell * 0.75) end
+    return g
 end
 
 local function dist(ax, az, bx, bz) return sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) end
@@ -39,18 +44,20 @@ local function dist(ax, az, bx, bz) return sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) e
 local function survey(w, set)
     local cell, half = 64, w.size / 2
     local n = floor(w.size / cell)
-    local land = { cell = cell, n = n, half = half, y = {}, wet = {} }
+    local land = { cell = cell, n = n, half = half, y = {}, wet = {}, shut = {}, out = {} }
+    local island = w.toCoast and w:toCoast(0, 0) ~= nil
     local sx, sz, count = 0, 0, 0
     for j = 0, n - 1 do for i = 0, n - 1 do
         local x, z, at = (i + 0.5) * cell - half, (j + 0.5) * cell - half, j * n + i
         land.y[at], land.wet[at] = w:height(x, z), w:water(x, z) ~= nil
-        if not land.wet[at] and max(abs(x), abs(z)) < half - set.Edge then sx, sz, count = sx + x, sz + z, count + 1 end
+        if island and w:toCoast(x, z) < set.Coast then land.out[at] = true land.shut[#land.shut + 1] = { x, z } end
+        if not land.wet[at] and not land.out[at] and max(abs(x), abs(z)) < half - set.Edge then sx, sz, count = sx + x, sz + z, count + 1 end
     end end
     land.x, land.z = count > 0 and sx / count or 0, count > 0 and sz / count or 0
     function land.at(x, z)
         local i, j = floor((x + half) / cell), floor((z + half) / cell)
         if i < 0 or j < 0 or i >= n or j >= n then return nil end
-        return land.y[j * n + i], land.wet[j * n + i]
+        return land.y[j * n + i], land.wet[j * n + i], land.out[j * n + i]
     end
     return land
 end
@@ -61,7 +68,8 @@ local function reach(land, a, set)
     while true do
         local x, z = land.x + sin(a) * d, land.z + cos(a) * d
         if max(abs(x), abs(z)) > land.half - set.Edge then return d end
-        local y, wet = land.at(x, z)
+        local y, wet, out = land.at(x, z)
+        if out then return d end
         if not wet then dry = d elseif d - dry > 500 then return dry end
         d = d + land.cell
     end
@@ -97,7 +105,7 @@ local function places(g, land, a, step, set)
                     if dry then
                         local right, left = room(land, x + c * set.TownAway, z - s * set.TownAway, y), room(land, x - c * set.TownAway, z + s * set.TownAway, y)
                         local side = right <= left and 1 or -1
-                        list[#list + 1] = { x = bx, z = bz, y = y, yaw = yaw, ox = bx + s * L, oz = bz + c * L, town = { x = x + side * c * set.TownAway, z = z - side * s * set.TownAway },
+                        list[#list + 1] = { x = bx, z = bz, y = y, yaw = yaw, ox = bx + s * L, oz = bz + c * L, side = side, town = { x = x + side * c * set.TownAway, z = z - side * s * set.TownAway },
                             cost = 20 * (high - low) + 25 * min(right, left) + abs(out) * 40 + abs(turn) * 40 + abs(lean) * 3 }
                     end
                 end
@@ -115,9 +123,9 @@ local function places(g, land, a, step, set)
     return good
 end
 
--- the loop once, begun at one of the sites: { stations, lines, towns, closed, cost }
-local function loop(w, sites, first, set, note)
-    local g = ground(w, set)
+-- the loop once, begun at one of the sites: { stations, lines, towns, closed, cost }; nil when it gets dearer than bound
+local function loop(w, land, sites, first, set, note, bound)
+    local g = ground(w, set, land)
     local net = { stations = {}, lines = {}, towns = {}, closed = false, cost = 0, left = {} }
 
     local function leg(from, to)
@@ -136,7 +144,7 @@ local function loop(w, sites, first, set, note)
         return t
     end
     local function stand(p)
-        local s = { id = #net.stations + 1, x = p.x, y = p.y, z = p.z, yaw = p.yaw, length = set.StationLength, places = track(p) }
+        local s = { id = #net.stations + 1, x = p.x, y = p.y, z = p.z, yaw = p.yaw, side = p.side, length = set.StationLength, places = track(p) }
         net.stations[s.id] = s
         net.towns[s.id] = { x = p.town.x, z = p.town.z, radius = set.TownRadius, station = s.id }
         return s
@@ -151,6 +159,9 @@ local function loop(w, sites, first, set, note)
     g:line({ places = track(begin) }, 20)
     local way, again, k = { { place = begin } }, {}, 1
     while k <= #sites do
+        local spent = 0
+        for _, one in ipairs(way) do spent = spent + (one.line and one.line.cost or 0) end
+        if spent > bound + set.TunnelWish then return nil end
         local here, ends = way[#way], { }
         if k == #sites then ends[1] = begin
         else for _, p in ipairs(sites[(first + k - 1) % #sites + 1]) do if not p.dead then ends[#ends + 1] = p end end end
@@ -176,7 +187,9 @@ local function loop(w, sites, first, set, note)
         lay(way[i].line, at, to) at = to
     end
     net.closed = #way > 1 and at == home
-    net.cost = net.cost + (net.closed and 0 or 1e6) + (#sites - #net.stations) * set.Every
+    local wish = 0
+    for _, line in ipairs(net.lines) do for _, s in ipairs(line.stretches) do if s.kind == 'tunnel' and s.to - s.from >= set.LongTunnel then wish = set.TunnelWish end end end
+    net.cost = net.cost - wish + (net.closed and 0 or 1e6) + (#sites - #net.stations) * set.Every
     return net
 end
 
@@ -185,8 +198,8 @@ function W.Main(w, settings)
     local set = {} for k, v in pairs(W.MainLine) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     local note = { searched = 0, looked = 0, faults = {}, left = {} }
-    local g = ground(w, set)
     local land = survey(w, set)
+    local g = ground(w, set, land)
 
     -- how many stations: from the length of the loop as it would be without hills
     local round, px, pz = 0, nil, nil
@@ -209,8 +222,8 @@ function W.Main(w, settings)
     table.sort(order, function(p, q) if sites[p][1].cost ~= sites[q][1].cost then return sites[p][1].cost < sites[q][1].cost end return p < q end)
     local best
     for i = 1, min(set.Rounds, #order) do
-        local net = loop(w, sites, order[i], set, note)
-        if not best or net.cost < best.cost then best = net end
+        local net = loop(w, land, sites, order[i], set, note, best and best.cost or math.huge)
+        if net and (not best or net.cost < best.cost) then best = net end
     end
     for _, l in ipairs(best.left) do note.left[#note.left + 1] = l end
     best.left, best.note = nil, note

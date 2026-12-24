@@ -116,6 +116,26 @@ Stations = {
 
 Each layer is a list of rows along the track, each letter one block away from it. `block = '...'` in a part takes another block. A station that is in the way of trains or has loose blocks is refused, and the server log says which part. `freight_stop = false` takes the built-in one away. Another resource does the same with `RegisterStationKind('my_halt', { ... })`.
 
+## A railway in the world itself
+
+On a server that makes its own world, d8-rails can lay a railway into it. This is still in the making: the line, the ground, the stations' places and the towns beside them are there, the track itself is not laid yet, so it is off by default. In `config.lua`, before the world is made:
+
+```lua
+Config.World.Enabled = true
+```
+
+One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes less than ten seconds of the time a world needs, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
+
+The plan is saved with the world. Any resource can read it, on the server and on the client:
+
+```lua
+local rails = GetWorldFile('rails')                 -- nil in a world without a railway
+for _, s in ipairs(rails and rails.stations or {}) do print(s.id, s.x, s.y, s.z, s.yaw, s.town) end
+```
+
+- `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`.
+- `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
+
 ## Locomotive and mine cart
 
 Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed track. A preview shows where it stands: its front at the crosshair, facing the way you look along the track, the rest of it behind toward you. Left-click puts it on the rails and uses up the item; the build bar says why when it does not fit (a locomotive needs 8.2 m of track behind the aim point, a mine cart 3.6 m). Right-click on a standing, unmanned car (with the item or an empty hand) picks it up again; a loaded mine cart has to be emptied first, coupled cars uncoupled first. `/railpickup` does the same for the nearest car.

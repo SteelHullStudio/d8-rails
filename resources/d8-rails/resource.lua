@@ -42,6 +42,15 @@ server_scripts {
     'server/drivers.lua',
     'server/fx.lua',
 }
+-- a railway in worlds the server makes itself (Config.World); needs a Day8Core that knows world scripts, others skip it
+world_scripts {
+    'world/network.lua',
+    'world/mainline.lua',
+    'world/sidings.lua',
+    'world/fences.lua',
+    'world/crossings.lua',
+    'world/rails.lua',
+}
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
