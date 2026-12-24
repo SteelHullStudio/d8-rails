@@ -119,10 +119,10 @@ local function trackBeside(plan, a)
 end
 
 local function overlaps(plan, a)
-    local lo, hi = S.Box(a, { plan.from, -2, 0, plan.to, 6, plan.length - 1 })
+    local lo, hi = S.Box(a, { plan.keepFrom, -2, 0, plan.keepTo, 6, plan.length - 1 })
     for _, st in pairs(RailsState.stations) do
         local p = S.Plan(st.kind)
-        local slo, shi = S.Box(st, p and { p.from, -2, 0, p.to, 6, p.length - 1 } or { -1, -2, 0, 6, 6, 15 })
+        local slo, shi = S.Box(st, p and { p.keepFrom, -2, 0, p.keepTo, 6, p.length - 1 } or { -1, -2, 0, 6, 6, 15 })
         if lo.x < shi.x and hi.x > slo.x and lo.y < shi.y and hi.y > slo.y and lo.z < shi.z and hi.z > slo.z then return st end
     end
     return nil
@@ -398,10 +398,12 @@ RailsSaveStation = save
 -- What others may know of a station.
 local function public(st)
     local plan = S.Plan(st.kind)
-    local mid = S.Middle(st, 0, 0, plan and (plan.length - 1) / 2 or 7)
+    local mid, places = S.Middle(st, 0, 0, plan and (plan.length - 1) / 2 or 7), {}
+    for name, b in pairs(plan and plan.places or {}) do local lo, hi = S.Box(st, b) places[name] = { from = lo, to = hi } end
     return {
         id = st.id, kind = st.kind, label = plan and plan.label or st.kind, name = st.name, owner = st.owner, lever = st.mode,
         pos = mid, yaw = st.turn * 90, length = plan and plan.length or 15, x = st.x, y = st.y, z = st.z, turn = st.turn, floors = plan and plan.floors or {},
+        places = places,
     }
 end
 
