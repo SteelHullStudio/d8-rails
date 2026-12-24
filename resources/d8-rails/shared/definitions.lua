@@ -268,6 +268,7 @@ D8Rails.Items = {
     WagonBox = 'd8railWagonBox',
     WagonTank = 'd8railWagonTank',
     WagonPassenger = 'd8railWagonPassenger',
+    WagonGun = 'd8railWagonGun',
     KitEngine = 'd8railKitEngine',
     KitRunningGear = 'd8railKitRunningGear',
     StationPlan = 'd8railStationPlan',
@@ -283,6 +284,7 @@ D8Rails.CarOrder = {
     'boxcar',
     'tanker',
     'passenger',
+    'gunwagon',
 }
 
 -- Rolling stock definitions (dimensions match data/pieces.json).
@@ -468,6 +470,30 @@ D8Rails.Cars = {
             camera = { distance = 11.5, height = 1.8, pitch = 15, child = 'Cam_3P' },
         },
     },
+    gunwagon = {
+        name = 'gunwagon',
+        prefab = 'Wagon_Gun',
+        item = D8Rails.Items.WagonGun,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Armored Gun Wagon',
+        icon = 'icons/Wagon_Gun.png',
+        length = 7.6,
+        bogie = 2.15,
+        wheelRadius = 0.36,
+        loco = false,
+        turret = true,
+        mass = 12500,
+        brake = 44000,
+        maxSpeedKmh = 65,
+        storageChild = 'Storage',
+        storageSlots = 24,
+        gunnerSeat = 'Seat_Gunner',
+        exitChildren = { 'Exit_L', 'Exit_R' },
+        cabView = {
+            eye = { x = 0.0, y = 0.02, z = 0.04, pitch = 0 },
+            camera = { distance = 5.5, height = 1.4, pitch = 12, child = 'Cam_3P' },
+        },
+    },
 }
 
 function D8Rails.CarDef(carType)
@@ -505,6 +531,11 @@ end
 function D8Rails.PassengerSeats(carType)
     local d = D8Rails.CarDef(carType)
     return (d and type(d.passengerSeats) == 'table' and #d.passengerSeats > 0) and d.passengerSeats or nil
+end
+
+function D8Rails.IsTurretCar(carType)
+    local d = D8Rails.CarDef(carType)
+    return d ~= nil and d.turret == true
 end
 
 -- Wreck prefabs in data/d8rails_wrecks.unity3d.
@@ -820,7 +851,14 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
             end
         end
     else
-        if (info.totalSeats or 0) > 0 then
+        if info.turret then
+            if info.turretOccupied then
+                add(label .. ': turret manned')
+            else
+                add('[' .. (keys.cab or 'F') .. '] Man turret')
+                use = 'turret'
+            end
+        elseif (info.totalSeats or 0) > 0 then
             if (info.freeSeats or 0) > 0 then
                 add('[' .. (keys.cab or 'F') .. '] Sit in ' .. label .. ' (' .. info.freeSeats .. '/' .. info.totalSeats .. ' free)')
                 use = 'passenger'
@@ -832,7 +870,8 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
             if info.storageReason then
                 add(info.storageReason)
             else
-                add('[{key}] Open ' .. ((info.totalSeats or 0) > 0 and 'luggage' or (label .. ' storage')))
+                local what = info.turret and 'ammo locker' or ((info.totalSeats or 0) > 0 and 'luggage' or (label .. ' storage'))
+                add('[{key}] Open ' .. what)
                 use = 'storage'
             end
         end

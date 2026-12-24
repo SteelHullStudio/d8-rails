@@ -23,6 +23,15 @@ local function change()
             end
         end
     end
+    for source, rec in pairs(RailsState.gunners or {}) do
+        if not rowOf[source] then
+            local p = GetPlayer(source)
+            if p and (p.entityId or -1) > 0 and rec.trainId and rec.carIndex then
+                rows[#rows + 1] = { p.entityId, rec.trainId, rec.carIndex, 'Seat_Gunner', true }
+                rowOf[source] = rows[#rows]
+            end
+        end
+    end
     table.sort(rows, function(a, b) return a[1] < b[1] end)
     local same = #rows == #list
     for i, d in ipairs(same and rows or {}) do
@@ -45,6 +54,13 @@ local function asBefore()
         if not RailsState.driverToTrain[source] then
             local d = rowOf[source]
             if not d or d[2] ~= rec.trainId or d[3] ~= rec.carIndex or d[4] ~= (rec.seatChild or 'Seat_Pass1') or d[5] ~= true then return false end
+            n = n + 1
+        end
+    end
+    for source, rec in pairs(RailsState.gunners or {}) do
+        if not RailsState.driverToTrain[source] and not (RailsState.passengers and RailsState.passengers[source]) then
+            local d = rowOf[source]
+            if not d or d[2] ~= rec.trainId or d[3] ~= rec.carIndex or d[4] ~= 'Seat_Gunner' or d[5] ~= true then return false end
             n = n + 1
         end
     end
@@ -101,7 +117,7 @@ CreateThread(function()
     local pass, posed = 0, nil -- the list the poses were last seen to for
     while true do
         Wait(250)
-        if next(RailsState.driverToTrain) or next(RailsState.passengers or {}) or #list > 0 or next(posing) then
+        if next(RailsState.driverToTrain) or next(RailsState.passengers or {}) or next(RailsState.gunners or {}) or #list > 0 or next(posing) then
             pass = pass + 1
             RailsSendDrivers()
             if posed ~= list or pass % 2 == 0 then

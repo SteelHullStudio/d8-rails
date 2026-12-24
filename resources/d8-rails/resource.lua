@@ -44,6 +44,7 @@ server_scripts {
     'server/collision.lua',
     'server/look.lua',
     'server/passengers.lua',
+    'server/turrets.lua',
     'server/drivers.lua',
     'server/fx.lua',
 }
@@ -83,5 +84,6 @@ client_scripts {
     'client/effects.lua',
     'client/crossings.lua',
     'client/stations.lua',
+    'client/turrets.lua',
     'client/main.lua',
 }

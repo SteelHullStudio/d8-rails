@@ -278,6 +278,19 @@ Item('d8railWagonPassenger', {
     },
 })
 
+Item('d8railWagonGun', {
+    extends = 'resourceForgedSteel',
+    name = 'Armored Gun Wagon',
+    description = 'A fortified armored rail car mounting a 360-degree twin-barrel heavy machine gun turret and a 24-slot ammo locker. Press F to man the turret, hold left-click to fire 7.62mm or 9mm rounds from the locker, V toggles 1st/3rd person view.',
+    icon = 'icons/Wagon_Gun.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 5200,
+        SellableToTrader = false,
+    },
+})
+
 Item('d8railKitEngine', {
     extends = 'resourceMechanicalParts',
     name = 'Locomotive Engine Repair Kit',

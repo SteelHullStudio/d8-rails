@@ -54,6 +54,39 @@
         </div>
     </div>
 
+    <!-- Gun wagon turret HUD + reticle (visible while manning the turret) -->
+    <div id="turret-reticle" class="turret-reticle hidden">
+        <div class="ret-ring"></div>
+        <div class="ret-dot"></div>
+        <div id="ret-hit" class="ret-hit hidden"></div>
+    </div>
+    <div id="turret-hud" class="panel cab-hud turret-hud hidden">
+        <div class="cab-row">
+            <div class="metric speed-block">
+                <span id="turret-ammo" class="value-lg">0</span>
+                <span class="unit">AMMO</span>
+            </div>
+            <div class="divider"></div>
+            <div class="bars">
+                <div class="bar-line">
+                    <span class="label">HEAT</span>
+                    <div class="bar-track"><div id="bar-heat" class="bar-fill accent"></div></div>
+                    <span id="val-heat" class="val-sm">0%</span>
+                </div>
+            </div>
+            <div class="divider"></div>
+            <div class="badges">
+                <span id="badge-turret" class="badge on">TWIN 7.62</span>
+                <span id="badge-overheat" class="badge warn hidden">OVERHEAT</span>
+            </div>
+        </div>
+        <div class="cab-hints">
+            <span><b>LMB</b> Fire</span>
+            <span><b>V</b> 1st/3rd Cam</span>
+            <span><b>F</b> Exit Turret</span>
+        </div>
+    </div>
+
     <!-- Track build mode bar (bottom-center, visible in build mode) -->
     <div id="build-hud" class="panel build-hud hidden">
         <div class="build-top">

@@ -205,6 +205,7 @@ function RailsDeleteTrainInternal(trainId)
         TriggerEvent('d8-rails:driverExited', drv, trainId)
     end
     if RailsUnseatTrainPassengers then RailsUnseatTrainPassengers(trainId) end
+    if RailsUnseatTrainGunners then RailsUnseatTrainGunners(trainId) end
 
     local live = GetTrain(trainId)
     local ok = DeleteTrain(trainId)
@@ -324,6 +325,9 @@ RegisterNetEvent('d8-rails:enterCab', {
     end
     if RailsState.passengers and RailsState.passengers[source] and RailsUnseatPassenger then
         RailsUnseatPassenger(source, nil, 'entered cab')
+    end
+    if RailsState.gunners and RailsState.gunners[source] and RailsUnseatGunner then
+        RailsUnseatGunner(source, nil, 'entered cab')
     end
 
     st.driver, st.driverCar, st.driverCarId = source, locoIdx, live.cars[locoIdx].id
@@ -799,6 +803,7 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
     RailsState.trains[joinedId] = nil
     RailsState.carStorageMap[joinedId] = nil
     if RailsRebindPassengers then RailsRebindPassengers(trainId, joinedId) end
+    if RailsRebindGunners then RailsRebindGunners(trainId, joinedId) end
     changed(trainId, joinedId)
     RailsMarkDirty('trains')
 end)
@@ -845,6 +850,7 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
         end
     end
     if RailsRebindPassengers then RailsRebindPassengers(trainId, newTrainId) end
+    if RailsRebindGunners then RailsRebindGunners(trainId, newTrainId) end
     changed(trainId, newTrainId)
     if went then
         TriggerEvent('d8-rails:driverExited', drv, trainId)
@@ -1070,6 +1076,7 @@ function RailsCanPickUp(tid, idx, source)
     end
     if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
     if RailsHasPassengers and RailsHasPassengers(tid, idx) then return false, 'Passengers are still seated inside.' end
+    if RailsHasGunner and RailsHasGunner(tid, idx) then return false, 'Someone is manning the turret.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
     if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end
     if D8Rails.HasStorage(carType) and RailsGetCartStorageItems then

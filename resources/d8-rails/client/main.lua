@@ -247,6 +247,19 @@ local function findNearestPassengerCar(maxRange)
     return best.train, best.car, best.object
 end
 
+local function findNearestTurret(maxRange)
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return nil end
+    local best, bestDist = nil, maxRange or 6.5
+    for _, r in ipairs(carsNear(me, bestDist + BESIDE)) do
+        local seatPos = r.object and GetObjectChildPosition(r.object, 'Seat_Gunner')
+        local d = seatPos and #(seatPos - me)
+        if d and d < bestDist then best, bestDist = r, d end
+    end
+    if not best then return nil end
+    return best.train, best.car, best.object
+end
+
 local function findNearestMineCart()
     local me = GetEntityCoords(PlayerPedId())
     if not me then return nil end
@@ -593,6 +606,14 @@ RegisterCommand('d8rail_cab', function()
     local now = GetGameTimer()
     if now - cabKeyAt < 300 and type(AfterServer) == 'function' then return end
     cabKeyAt = now
+    if RailsIsInTurret and RailsIsInTurret() then
+        local _, _, tobj = RailsTurretCar()
+        local p = tobj and RailsStationExit(GetObjectChildPosition(tobj, 'Exit_L'), GetObjectChildPosition(tobj, 'Exit_R'))
+        local exitPos = p and { x = p.x, y = p.y, z = p.z } or nil
+        TriggerServerEvent('d8-rails:leaveTurret', exitPos)
+        if exitPos and willHear() and RailsLeaveTurretLocal then RailsLeaveTurretLocal(exitPos) end
+        return
+    end
     if seatedTrain or entering then
         local obj = seatedTrain and GetTrainCarObject(seatedTrain, seatedCarIdx) or entering
         local p = obj and RailsStationExit(GetObjectChildPosition(obj, 'Exit_L'), GetObjectChildPosition(obj, 'Exit_R'))
@@ -611,9 +632,13 @@ RegisterCommand('d8rail_cab', function()
         end
         return
     end
-    -- Check the looked-at car first: passenger coach, occupied loco with free passenger seat, or free locomotive cab.
+    -- Check the looked-at car first: gun turret, passenger coach, occupied loco with free passenger seat, or free locomotive cab.
     if look then
-        if look.use == 'passenger' or (look.kind == 'passenger') then
+        if look.kind == 'turret' then
+            if buildActive then toggleBuildMode(true) end
+            TriggerServerEvent('d8-rails:enterTurret', look.trainId, look.carIndex)
+            return
+        elseif look.use == 'passenger' or (look.kind == 'passenger') then
             if buildActive then toggleBuildMode(true) end
             TriggerServerEvent('d8-rails:enterPassenger', look.trainId, look.carIndex)
             return
@@ -622,6 +647,12 @@ RegisterCommand('d8rail_cab', function()
             enterCab(look.trainId, look.carIndex)
             return
         end
+    end
+    local gt, gc = findNearestTurret()
+    if gt then
+        if buildActive then toggleBuildMode(true) end
+        TriggerServerEvent('d8-rails:enterTurret', gt, gc)
+        return
     end
     local t, c = findNearestLoco()
     if t then
@@ -772,14 +803,19 @@ RegisterKeyMapping('d8rail_barrier', 'Railway: toggle crossing barrier (within 2
 RegisterKeyMapping('d8rail_barrier', 'Railway: toggle crossing barrier', 'pad_digitalbutton', 'dpad_right')
 
 RegisterCommand('d8rail_camera', function()
-    if not seatedTrain then return end
+    local inTurret = RailsIsInTurret and RailsIsInTurret()
+    if not seatedTrain and not inTurret then return end
     local seen = seenThirdPerson()
     if seen == nil then
         thirdPerson = not thirdPerson
-        local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
-        if obj then attachSeat(obj, seatedSeatChild, seatedCarType) end
+        if inTurret then
+            local _, _, tobj = RailsTurretCar()
+            if tobj then attachSeat(tobj, 'Seat_Gunner', 'gunwagon') end
+        else
+            local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
+            if obj then attachSeat(obj, seatedSeatChild, seatedCarType) end
+        end
     else
-        -- from the view that is on, whoever switched it: one press always changes it
         local ok, why = SetCameraView(seen and 'first' or 'third')
         if not ok then
             Notify('The view stays as it is: ' .. tostring(why), { type = 'error' })
@@ -1274,12 +1310,17 @@ function RailsFindLookedCar()
         local kind = 'loco'
         local p = obj and GetObjectChildPosition(obj, 'Seat_Driver')
         if obj and not p then
-            p = GetObjectChildPosition(obj, 'Seat_Pass1')
+            p = GetObjectChildPosition(obj, 'Seat_Gunner')
             if p then
-                kind = 'passenger'
+                kind = 'turret'
             else
-                kind = 'cargo'
-                p = GetObjectChildPosition(obj, 'Storage')
+                p = GetObjectChildPosition(obj, 'Seat_Pass1')
+                if p then
+                    kind = 'passenger'
+                else
+                    kind = 'cargo'
+                    p = GetObjectChildPosition(obj, 'Storage')
+                end
             end
         end
         if p and math.abs(p.y - me.y) <= 3.0 then
@@ -1321,7 +1362,7 @@ end
 -- Returns true when there is no car around: then the next look can wait a little longer.
 function RailsUpdateLook()
     local entry = activeEntry()
-    if seatedTrain or RailsHudIsStorageOpen() or (entry and entry.kind ~= 'car') then
+    if seatedTrain or (RailsIsInTurret and RailsIsInTurret()) or RailsHudIsStorageOpen() or (entry and entry.kind ~= 'car') then
         hideLook()
         return
     end
@@ -1337,7 +1378,7 @@ function RailsUpdateLook()
     else
         look.pos = target.pos
     end
-    nearbyCart = (target.kind == 'cargo' or target.kind == 'passenger') and { trainId = target.trainId, carIndex = target.carIndex, pos = target.pos } or nil
+    nearbyCart = (target.kind == 'cargo' or target.kind == 'passenger' or target.kind == 'turret') and { trainId = target.trainId, carIndex = target.carIndex, pos = target.pos } or nil
     if now - lookAskedMs >= 1500 then
         lookAskedMs = now
         TriggerServerEvent('d8-rails:lookInfo', look.trainId, look.carIndex)

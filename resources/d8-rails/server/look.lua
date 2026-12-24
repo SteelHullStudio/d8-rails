@@ -49,6 +49,11 @@ function RailsLookInfo(source, trainId, carIndex)
     end
     info.storage = D8Rails.HasStorage(car.type)
     info.tippable = D8Rails.IsTippable(car.type) or nil
+    if D8Rails.IsTurretCar(car.type) then
+        info.turret = true
+        local gunner = RailsHasGunner and RailsHasGunner(trainId, carIndex)
+        info.turretOccupied = gunner ~= nil and gunner ~= source
+    end
     if RailsSeatCount then
         local free, total = RailsSeatCount(trainId, carIndex)
         if total > 0 then

@@ -4501,6 +4501,68 @@
    3304
   ]
  },
+ "Wagon_Gun": {
+  "bundle": "d8rails_rolling",
+  "kind": "gunwagon",
+  "pivot": "centre of the gun wagon on the track centre line, at rail-top height",
+  "length": 7.6,
+  "bogie": 2.15,
+  "wheelRadius": 0.36,
+  "width": 2.64,
+  "height_above_rail": 3.2,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    3.8
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -3.8
+   ]
+  },
+  "seats": [
+   "Seat_Gunner"
+  ],
+  "turret": {
+   "yaw": "Turret_Yaw",
+   "pitch": "Turret_Pitch",
+   "muzzles": [
+    "Muzzle_L",
+    "Muzzle_R"
+   ],
+   "flashes": [
+    "Flash_L",
+    "Flash_R"
+   ],
+   "light": "Light_Muzzle_Beam"
+  },
+  "states": [
+   "Idle",
+   "Fire_L",
+   "Fire_R"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.5327,
+    0.525
+   ],
+   "size": [
+    2.6993,
+    3.1256,
+    8.65
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   18760,
+   11524,
+   4134
+  ]
+ },
  "Wagon_Passenger": {
   "bundle": "d8rails_rolling",
   "kind": "passenger",

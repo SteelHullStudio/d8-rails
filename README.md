@@ -20,8 +20,9 @@ Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing bar
 | `boxcar` | `d8railWagonBox` | 8.2 m | Freight Boxcar: enclosed steel wagon with animated sliding doors, 48 storage slots |
 | `tanker` | `d8railWagonTank` | 7.6 m | Fuel Tanker Wagon: 32 storage slots; gasoline cans inside a coupled tanker can refuel the train directly |
 | `passenger` | `d8railWagonPassenger` | 8.8 m | Armored Passenger Coach: 6 panoramic window seats (`V` toggles 1st/3rd person, `R` switches seats, `F` enters/exits), interior cabin lights synced with train lights, 12-slot luggage chest |
+| `gunwagon` | `d8railWagonGun` | 7.6 m | Armored Gun Wagon: 360° manned twin-barrel heavy machine gun turret (`F` or `/railturret` to man, hold `LMB` to fire 7.62mm/9mm rounds from the 24-slot ammo locker, `V` toggles 1st/3rd person gunner view) |
 
-Admins can spawn any consist with `/railspawn <car1> [car2 ...]`, e.g. `/railspawn freightloco boxcar flatbed tanker passenger`. Players can craft all wagons and locomotives at the workbench (or repair wrecks for a shunter) and board passenger cars with `F` or `/railride` (`/railseat` switches seats).
+Admins can spawn any consist with `/railspawn <car1> [car2 ...]`, e.g. `/railspawn freightloco boxcar flatbed tanker passenger gunwagon`. Players can craft all wagons and locomotives at the workbench (or repair wrecks for a shunter), board passenger cars with `F` or `/railride` (`/railseat` switches seats), and man gun wagons with `F` or `/railturret`.
 
 ## Installation
 

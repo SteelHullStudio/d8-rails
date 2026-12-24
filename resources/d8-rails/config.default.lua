@@ -116,7 +116,32 @@ Config = {
         boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 65, MaxSlots = 48 },
         tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 65, MaxSlots = 32 },
         passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 12 },
+        gunwagon = { Mass = 12500, Brake = 44000, MaxSpeedKmh = 65, MaxSlots = 24 },
         railcar = { MaxSlots = 12 },
+    },
+
+    -- Armored Gun Wagon turret combat tuning.
+    GunWagon = {
+        -- Milliseconds between shots (150 ms = ~400 RPM alternating twin barrels).
+        FireRateMs = 150,
+        -- Base damage per 7.62mm round (AP rounds +25%, HP +15%, 9mm -25%).
+        Damage = 85,
+        -- Probability (0..1) of dismembering a zombie on hit.
+        CritDismemberChance = 0.28,
+        -- Horizontal knockback velocity (m/s) applied to hit zombies/animals.
+        Knockback = 7.5,
+        -- Maximum firing range in metres.
+        MaxRange = 100.0,
+        -- Consume ammunition from the gun wagon's ammo locker (false = unlimited ammo).
+        RequireAmmo = true,
+        -- Vanilla ammo items accepted in the gun wagon locker (consumed in order).
+        AmmoItems = { 'ammo762mmBulletBall', 'ammo762mmBulletAP', 'ammo762mmBulletHP', 'ammo9mmBulletBall' },
+        -- Apply light chip damage to blocks hit by turret fire.
+        DamageBlocks = true,
+        BlockDamage = 25,
+        -- Consecutive shots before barrels overheat, and cooldown duration in seconds.
+        OverheatShots = 32,
+        CooldownSeconds = 3.5,
     },
 
     -- =========================================================================

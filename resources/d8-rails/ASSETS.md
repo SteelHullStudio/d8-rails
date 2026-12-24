@@ -7,7 +7,7 @@ Unity Standard (metallic) shader. Prefab name = asset name; names are unique acr
 | File | Holds |
 |---|---|
 | `data/d8rails_track.unity3d` | track pieces, switches, buffer stop, `Crossing_Barrier` |
-| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Loco_Freight`, `Loco_Draisine`, `Cart_Mine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
+| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Loco_Freight`, `Loco_Draisine`, `Cart_Mine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Wagon_Gun`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
 | `data/d8rails_wrecks.unity3d` | `Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed` |
 | `data/pieces.json` | per prefab: kind, connectors, length, bogie, wheelRadius, bounds, tris, routes and more |
 | `data/validate_report.txt` | result of the bundle check (every prefab loaded back from the built bundles) |
@@ -127,6 +127,7 @@ All rolling stock shares the same metre-gauge track height (`y = 0.20`), coupler
 | `Wagon_Box` | wagon (`boxcar`) | 8.20 m | 2.30 m | 0.36 m | Corrugated steel boxcar with timber interior, roof catwalk, animated sliding `Door_L`/`Door_R`, `Storage` (48 slots) |
 | `Wagon_Tank` | wagon (`tanker`) | 7.60 m | 2.15 m | 0.36 m | Riveted pressure tank car with fill dome, side catwalks, access ladder, drain valves, `Storage` (32 slots, refuel source) |
 | `Wagon_Passenger` | passenger (`passenger`) | 8.80 m | 2.50 m | 0.36 m | Armored survivor coach with open boarding vestibules, 4 panoramic side windows per side, 6 upholstered seats (`Seat_Pass1..6`), `Light_Cab`/`Light_Cab2`, `Door_L`/`Door_R`, `Storage` (12 slots) |
+| `Wagon_Gun` | gunwagon (`gunwagon`) | 7.60 m | 2.15 m | 0.36 m | Fortified armored gun wagon with 360° rotating `Turret_Yaw`, elevating `Turret_Pitch`, alternating recoiling twin barrels (`Fire_L`/`Fire_R`), glowing muzzle flash + tracer (`Flash_L`/`Flash_R`), dynamic `Light_Muzzle_Beam`, `Seat_Gunner`, `Storage` (24-slot ammo locker) |
 
 ## Repair kits (d8rails_rolling)
 Static props with the pivot on the ground under the middle, for the world and for icons:

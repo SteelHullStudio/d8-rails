@@ -323,6 +323,38 @@
         }
     });
 
+    const turretHud = document.getElementById('turret-hud');
+    const turretReticle = document.getElementById('turret-reticle');
+    const turretAmmo = document.getElementById('turret-ammo');
+    const barHeat = document.getElementById('bar-heat');
+    const valHeat = document.getElementById('val-heat');
+    const badgeOverheat = document.getElementById('badge-overheat');
+    const retHit = document.getElementById('ret-hit');
+    let hitTimer = null;
+
+    function renderTurret(visible, data) {
+        if (!visible || !data) {
+            turretHud.classList.add('hidden');
+            turretReticle.classList.add('hidden');
+            return;
+        }
+        turretHud.classList.remove('hidden');
+        turretReticle.classList.remove('hidden');
+        turretAmmo.textContent = data.requireAmmo === false || Number(data.ammo) < 0 ? 'INF' : String(Math.max(0, Math.floor(Number(data.ammo) || 0)));
+        const maxH = Math.max(1, Number(data.maxHeat) || 32);
+        const h = pct((Number(data.heat) || 0) / maxH);
+        barHeat.style.width = `${h}%`;
+        valHeat.textContent = `${h}%`;
+        badgeOverheat.classList.toggle('hidden', !data.overheated);
+    }
+
+    function flashTurretHit(killed) {
+        retHit.classList.remove('hidden');
+        retHit.classList.toggle('kill', Boolean(killed));
+        if (hitTimer) clearTimeout(hitTimer);
+        hitTimer = setTimeout(() => retHit.classList.add('hidden'), killed ? 220 : 120);
+    }
+
     window.addEventListener('message', (event) => {
         const msg = event.data || {};
         if (msg.type === 'cabHud') renderCab(msg.visible, msg.data);
@@ -330,5 +362,7 @@
         else if (msg.type === 'storage') renderStorage(msg.visible, msg.data);
         else if (msg.type === 'stationAsk') renderAsk(msg.visible, msg.data);
         else if (msg.type === 'cartTipped') showTipped(msg.tipped === true);
+        else if (msg.type === 'turretHud') renderTurret(msg.visible, msg.data);
+        else if (msg.type === 'turretHit') flashTurretHit(msg.killed);
     });
 })();

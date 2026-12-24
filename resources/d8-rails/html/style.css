@@ -506,3 +506,44 @@ html, body {
     opacity: 0.45;
     cursor: default;
 }
+
+.turret-reticle {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.ret-ring {
+    position: absolute;
+    inset: 4px;
+    border: 1.5px solid rgba(255, 224, 178, 0.72);
+    border-radius: 50%;
+}
+
+.ret-dot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    transform: translate(-50%, -50%);
+    background: #ff6b2b;
+    border-radius: 50%;
+}
+
+.ret-hit {
+    position: absolute;
+    inset: 0;
+    border: 2px solid #ff4526;
+    border-radius: 50%;
+    opacity: 0.95;
+}
+
+.ret-hit.kill {
+    border-color: #ffd147;
+    box-shadow: 0 0 10px rgba(255, 209, 71, 0.8);
+}

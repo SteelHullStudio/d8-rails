@@ -12,7 +12,7 @@
 local SOUND = { -- volume, range in metres
     engine_idle = { 0.55, 80 }, engine_load = { 0.8, 110 }, engine_start = { 0.8, 80 }, engine_stop = { 0.7, 70 },
     rolling = { 0.7, 70 }, brakes = { 0.35, 70 }, horn = { 1, 200 }, coupling = { 1, 80 }, crash = { 1, 160 },
-    derail = { 1, 160 },
+    derail = { 1, 160 }, gun_fire = { 1.0, 220 }, gun_empty = { 0.65, 30 },
 }
 local ENGINES, TRAINS, SHOTS = 2, 2, 6
 local SMOKE_RANGE = 130

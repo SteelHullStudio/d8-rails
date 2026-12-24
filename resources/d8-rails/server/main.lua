@@ -15,6 +15,7 @@ RailsState = {
     trains = {},           -- trainId -> { id, consist, fuel, maxFuel, lights, driver, persist, owner, meta }
     driverToTrain = {},    -- source -> trainId
     passengers = {},       -- source -> { trainId, carIndex, carId, seatIndex, seatChild, carType }
+    gunners = {},          -- source -> { trainId, carIndex, carId, ... }
     cartStorage = {},      -- storageId -> { items = { { name, count, quality, durability?, maxDurability? }, ... } }
     carStorageMap = {},    -- trainId -> { [carIndex] = storageId }
     wrecks = {},           -- wreckId -> { id, model, pos = {x,y,z}, yaw, handle, repairedAt }
