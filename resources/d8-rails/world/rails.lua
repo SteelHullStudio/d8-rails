@@ -13,6 +13,8 @@ W.Ground = {
     RoadsEvery = 300,                   -- on the level roads cross about every so many metres at most
     Deep = 20,                          -- a tunnel deeper than this keeps nothing free above it
     Gravel = 5,                         -- width of the gravel on the map
+    TunnelWidth = 6, TunnelHeight = 6,  -- the arch of a tunnel in metres; a train needs 4 by 5.5
+    Clear = 8,                          -- no trees or wrecks on a strip so wide along the rails
     Level = 4,                          -- a road at most so far above or below the rails is crossed on the level
     Ramp = 30,                          -- metres of road on both sides that climb or fall to a level crossing
 }
@@ -168,6 +170,23 @@ AddWorldStep('ground', function(w)
     ramps(w, roads, set)
     shape(w, set)
     for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do w:paint({ line = part, width = set.Gravel }) end end
+    -- the tunnels are dug, and nothing the game scatters about (trees, wrecked cars) stands on the rails. An older Day8Core has no w:dig
+    local dug = 0
+    if w.dig then
+        for _, line in ipairs(net.lines) do
+            for _, part in ipairs(onLand(line)) do w:dig({ line = part, width = set.Clear, bare = true }) end
+            for _, s in ipairs(line.stretches) do
+                local part = s.kind == 'tunnel' and piece(line.places, line.step, s.from, s.to)
+                if part then
+                    s.roofs = w:dig({ line = part, width = set.TunnelWidth, height = set.TunnelHeight })
+                    for _, roof in ipairs(s.roofs) do -- from metres along the tunnel to metres along the line
+                        dug = dug + roof.to - roof.from
+                        roof.from, roof.to = s.from + roof.from, s.from + roof.to
+                    end
+                end
+            end
+        end
+    end
     for _, s in ipairs(net.stations) do
         w:paint({ line = ends(s, 0), width = set.Gravel })
         if s.siding then w:paint({ line = piece(s.siding.places, s.siding.step, 0, s.siding.to), width = set.Gravel }) end
@@ -187,7 +206,7 @@ AddWorldStep('ground', function(w)
             crossings[j] = { at = short(c.at), x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), angle = short(c.angle), width = c.width, kind = c.kind, over = short(c.over), level = c.level }
             if c.level then level = level + 1 else bridged = bridged + 1 end
         end
-        for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most), road = s.road, water = s.water } end
+        for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most), road = s.road, water = s.water, roofs = s.roofs and #s.roofs > 0 and s.roofs or nil } end
         for _, f in ipairs(fences) do posts = posts + f.to - f.from end
         out.lines[i] = { id = line.id, from = line.from, to = line.to, step = line.step, length = line.length, places = shortened(line.places), stretches = stretches, crossings = crossings, fences = fences,
             link = line.link, begin = line.begin, finish = line.finish }
@@ -207,5 +226,6 @@ AddWorldStep('ground', function(w)
         out.stations[i] = { id = s.id, x = short(s.x), y = short(s.y), z = short(s.z), yaw = s.yaw, length = s.length, side = s.side, town = town, name = s.name, siding = siding, link = s.link }
     end
     w:save('rails', out)
+    if dug > 0 then print(('railway: %d m of tunnel dug'):format(dug)) end
     print(('railway: %d level crossings, %d roads over or under it, %.1f km of fence'):format(level, bridged, posts / 1000))
 end)
