@@ -99,10 +99,14 @@ local function layWorld(pause)
     if plan.version ~= 1 then return RailsLog('WARNING: the railway of this world was made by a newer d8-rails; it is not laid.') end
 
     local options = { model = model(set), tolerance = set.Tolerance or 0.02, piece = set.Piece or 64, top = D8Rails.RailTop }
+    local bridges, boxes, count = RailsBridgeSettings and RailsBridgeSettings(set.Bridges), {}, 0
+    local function ground(x, z) return tonumber((GetTerrainHeight(x, z))) end
     local failed = {}
     local function lay(line, closed)
         if #line < 8 then return end
         options.closed = closed == true
+        options.build = boxes[1] and boxes or nil
+        boxes = {}
         local ids, metres = PlaceTrackLine(line, options)
         if ids then
             for _, id in ipairs(ids) do Line.pieces[id] = true end
@@ -162,7 +166,15 @@ local function layWorld(pause)
             add(line, s.x, s.y, s.z, s.yaw)
         end
         if part.line then
-            local places = part.line.places
+            local places, before = part.line.places, 0
+            if bridges then
+                -- the metres of track that lie before it in this line
+                for q = 4, #line, 4 do
+                    local x, y, z = line[q + 1] or places[1], line[q + 2] or places[2], line[q + 3] or places[3]
+                    before = before + math.sqrt((x - line[q - 3]) ^ 2 + (y - line[q - 2]) ^ 2 + (z - line[q - 1]) ^ 2)
+                end
+                count = count + RailsBridges(part.line, bridges, before, ground, boxes)
+            end
             for n = 1, #places, 4 do add(line, places[n], places[n + 1], places[n + 2], places[n + 3]) end
         else
             -- the last station of a line that does not close
@@ -184,10 +196,10 @@ local function layWorld(pause)
     end
 
     for _, why in ipairs(failed) do RailsLog('WARNING: a part of the railway of this world could not be laid: ' .. why) end
-    local count, switches = 0, 0
-    for _ in pairs(Line.pieces) do count = count + 1 end
+    local pieces, switches = 0, 0
+    for _ in pairs(Line.pieces) do pieces = pieces + 1 end
     for _ in pairs(Line.switches) do switches = switches + 1 end
-    RailsLog(('The railway of this world: %.1f km of track in %d pieces, %d stations, %d switches.'):format(Line.metres / 1000, count, #Line.stations, switches))
+    RailsLog(('The railway of this world: %.1f km of track in %d pieces, %d stations, %d switches, %d bridges.'):format(Line.metres / 1000, pieces, #Line.stations, switches, count))
     Line.ready = true
     TriggerEvent('d8-rails:worldRailwayReady', Line.metres, #Line.stations)
 end

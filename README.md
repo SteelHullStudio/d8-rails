@@ -142,7 +142,11 @@ At every start the line is laid from that plan as real track: trains ride it, `F
 Config.World.Track.Sidings = false                        -- one track everywhere, no switches
 Config.World.Track.Throw = false                          -- only scripts and staff throw its switches
 Config.World.Track.Detail = { Near = 12, Middle = 40, Solid = 24, Budget = 0.3 } -- for slower computers
+Config.World.Track.Bridges.Span = 32                      -- fewer pillars; 0: none
+Config.World.Track.Bridges = false                        -- nothing under the line where it hangs in the air
 ```
+
+Where the line hangs over a road, a valley or water stands a bridge: a deck with girders, railings and pillars, which keep clear of the road underneath. Players can walk on it. `Config.World.Track.Bridges` has every size and what it is made of; this needs a Day8Core whose `PlaceTrackLine` takes `build`, on an older one the bridges are not there.
 
 For other resources, on the server:
 

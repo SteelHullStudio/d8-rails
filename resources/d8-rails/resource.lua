@@ -26,6 +26,7 @@ server_scripts {
     'server/points.lua',
     'server/economy.lua',
     'server/building.lua',
+    'server/bridges.lua',
     'server/worldline.lua',
     'server/autocomplete.lua',
     'server/barriers.lua',
