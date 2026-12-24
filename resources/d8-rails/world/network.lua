@@ -198,6 +198,7 @@ function W.Network(w, settings)
         while #free > 0 do
             local starts = junctions(set.Junction)
             for _, s in ipairs(stations) do if s.open then starts[#starts + 1] = s.open end end
+            if #starts == 0 then for _, town in ipairs(free) do left[#left + 1] = town end break end
             local best, at = nil, nil
             for i, town in ipairs(free) do
                 local d = 1e18
@@ -230,7 +231,7 @@ function W.Network(w, settings)
         for _, town in ipairs(free) do if not town.station then rest[#rest + 1] = town end end
         free = grow(rest)
     end
-    for _, town in ipairs(free) do note.left[#note.left + 1] = ('town %d: %s'):format(town.id, tostring(town.why)) end
+    for _, town in ipairs(free) do note.left[#note.left + 1] = ('town %d at %d %d: %s'):format(town.id, town.x, town.z, tostring(town.why)) end
 
     -- ---- rounds: where a line ends, it goes on to another one when that saves a long way back ----
     for _, s in ipairs(stations) do
