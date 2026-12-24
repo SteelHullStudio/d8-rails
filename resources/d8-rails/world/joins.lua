@@ -102,8 +102,16 @@ function W.Join(w, net, d, set)
             local one = W.Walk(w, d.grids, sites, false, set, net.note)
             if #one.left == 0 then
                 local list = {}
-                for n, s in ipairs(one.stations) do list[#list + 1] = d.straight(s) list[#list + 1] = one.lines[n] end
+                -- its stations and the track behind its switches stay level, whatever else is done to the line
+                local fixed, gone = {}, 0
+                for n, s in ipairs(one.stations) do
+                    local track, on = d.straight(s), one.lines[n]
+                    list[#list + 1] = track list[#list + 1] = on
+                    fixed[n] = { from = gone, to = gone + s.length }
+                    gone = gone + (#track.places / 4 - 1) * track.step + (on and (#on.places / 4 - 1) * on.step or 0)
+                end
                 whole = d.together(list)
+                whole.fixed = fixed
                 for _, s in ipairs(one.stations) do if not s.stop.switch and not s.stop.tip then
                     local id = #net.stations + 1
                     net.stations[id] = { id = id, x = s.x, y = s.y, z = s.z, yaw = s.yaw, side = s.side, length = s.length, places = s.places, name = s.stop.name, link = true }
