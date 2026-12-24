@@ -88,7 +88,7 @@
   ]
  },
  "Loco_Draisine": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "locomotive",
   "pivot": "centre of the vehicle on the track centre line, at rail-top height",
   "length": 5.4,
@@ -157,7 +157,7 @@
   ]
  },
  "Loco_Freight": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "locomotive",
   "pivot": "centre of the vehicle on the track centre line, at rail-top height",
   "length": 9.2,
@@ -4409,7 +4409,7 @@
   ]
  },
  "Wagon_Box": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "wagon",
   "pivot": "centre of the wagon on the track centre line, at rail-top height",
   "length": 8.2,
@@ -4458,7 +4458,7 @@
   ]
  },
  "Wagon_Caboose": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "caboose",
   "pivot": "centre of the observation caboose on the track centre line, at rail-top height",
   "length": 8.4,
@@ -4518,7 +4518,7 @@
   ]
  },
  "Wagon_Cannon": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "cannonwagon",
   "pivot": "centre of the rail cannon wagon on the track centre line, at rail-top height",
   "length": 7.8,
@@ -4577,7 +4577,7 @@
   ]
  },
  "Wagon_Flat": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "wagon",
   "pivot": "centre of the wagon on the track centre line, at rail-top height",
   "length": 7.2,
@@ -4621,7 +4621,7 @@
   ]
  },
  "Wagon_Gun": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "gunwagon",
   "pivot": "centre of the gun wagon on the track centre line, at rail-top height",
   "length": 7.6,
@@ -4683,7 +4683,7 @@
   ]
  },
  "Wagon_Passenger": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "passenger",
   "pivot": "centre of the passenger coach on the track centre line, at rail-top height",
   "length": 8.8,
@@ -4744,7 +4744,7 @@
   ]
  },
  "Wagon_Tank": {
-  "bundle": "d8rails_rolling",
+  "bundle": "d8rails_rolling_extra",
   "kind": "wagon",
   "pivot": "centre of the wagon on the track centre line, at rail-top height",
   "length": 7.6,
