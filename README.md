@@ -69,6 +69,53 @@ Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 
 **While a piece sits on a track end, R turns it the other ways it can continue that end** (the build bar shows WAY 1/2): a right curve bends left, a ramp goes down instead of up, a switch is entered from its main line or its branch, a buffer stop faces either way. Straights, diagonals and crossings have one way. A diagonal is a straight piece for 45° headings; to turn 45° use a 45° curve.
 
+## Stations
+
+A station is a platform along straight, level track with a storage that loads and unloads the mine carts standing at it.
+
+1. Craft a **Station Plan** (workbench: 10 paper, 2 forged iron) and hold it. Aim at your track: the outline shows where the station comes, on the side where you stand. `R` puts it on the other side, middle-click takes the next kind. Red: it does not fit, the bar says why.
+2. Left-click shows what it costs and what is in the way. Nothing is built before you say **Build**. The plan is not used up. Missing track is laid at the open ends of yours (it is on the list); on flat ground without track all of it is.
+3. `/railstation undo` takes your last station away again within 10 minutes, with the track that was laid for it. `/railstation remove` (stand on it) leaves the track. Both put back what stood there and return what was paid; only trees and other things of several blocks do not come back. Land claims count, and a station with goods in it stays.
+
+- **Storage**: `E` at the crates. Put things in and take them out, or load and unload a whole cart at once.
+- **Lever**: `E` switches it to load, unload or off. It moves 25 items a second while a train stands there, at most 1000 into each cart, and goes on when you are away. It only touches carts that the player who set it may open (`Cargo.Access`).
+- **Name**: `/railstation name <text>`. Stations are on every map that shows the server's marks. `/railstation list` names them.
+- The goods are kept by d8-rails, not in the crates: they stay when the crates are broken.
+- The lamps and the name on the sign need a Day8Core with `SetLight` and `SetSignText`; without them the lamps stay dark and the sign is blank.
+
+All numbers are in `Config.Stations`.
+
+### A station of your own
+
+In `config.lua`, a small halt with a bench wall:
+
+```lua
+Stations = {
+    Kinds = {
+        my_halt = {
+            label = 'Halt', length = 9, slots = 16,
+            cost = { { 'resourceWood', 80 }, { 'resourceConcreteMix', 30 } },
+            parts = {
+                { 'platform', x = 2, width = 3, from = 1, to = 7 },
+                { 'ramp', x = 3, width = 2, z = 0, up = 'ahead' },
+                { 'ramp', x = 3, width = 2, z = 8, up = 'back' },
+                { 'wall', x = 4, from = 3, to = 5, height = 2 },
+                { 'sign', x = 3, y = 2, z = 4, at = 'away' },
+                { 'storage', x = 3, z = 6, length = 1 },
+            },
+        },
+    },
+},
+```
+
+`x` is metres to the right of the track (the platform starts at 2; -1 to 1 is for the trains), `y` blocks above the ground, `z` metres along the track from 0. Parts: `platform`, `ramp`, `wall`, `roof` (with `posts = { { x, z } }`), `storage`, `lever`, `crane`, `lamp`, `sign`, and `blocks` for anything else, drawn in letters:
+
+```lua
+{ 'blocks', x = 4, y = 1, z = 1, layers = { { '#.', '##' }, { '#', '#' } }, legend = { ['#'] = 'woodShapes:cube' } }
+```
+
+Each layer is a list of rows along the track, each letter one block away from it. `block = '...'` in a part takes another block. A station that is in the way of trains or has loose blocks is refused, and the server log says which part. `freight_stop = false` takes the built-in one away. Another resource does the same with `RegisterStationKind('my_halt', { ... })`.
+
 ## Locomotive and mine cart
 
 Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed track. A preview shows where it stands: its front at the crosshair, facing the way you look along the track, the rest of it behind toward you. Left-click puts it on the rails and uses up the item; the build bar says why when it does not fit (a locomotive needs 8.2 m of track behind the aim point, a mine cart 3.6 m). Right-click on a standing, unmanned car (with the item or an empty hand) picks it up again; a loaded mine cart has to be emptied first, coupled cars uncoupled first. `/railpickup` does the same for the nearest car.
@@ -137,7 +184,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 ### Commands
 
-- **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/rerail`
+- **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railstation undo|remove|name <text>|list`, `/rerail`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
 - **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
@@ -177,7 +224,22 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
 | `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |
 
+Stations:
+
+| Export | Description |
+|---|---|
+| `GetStations()` / `GetStation(id)` / `GetStationAt(pos, reach)` | `{ id, name, kind, label, owner, lever, pos, yaw, length, ... }` of all, one, or the one at a place. |
+| `GetStationKinds()` / `RegisterStationKind(name, def)` | The kinds there are; adds one (`true`, or `false, reason`). |
+| `BuildStation(kind, pos, yaw, { name, owner, by, tag })` | Starts building with its middle at `pos` and the platform on the right. `true`, or `false, reason`; then `stationBuilt` or `stationRefused` comes with your `tag`. `by`: the player whose land claims count. |
+| `RemoveStation(id)` / `SetStationName(id, name)` / `SetStationLever(id, 'off'/'load'/'unload')` | `true`, or `false, reason`. |
+| `GetStationGoods(id)` / `AddStationGoods(id, { name, count })` / `TakeStationGoods(id, name, count)` | What lies there; the last two return how many went. |
+| `GetStationCarts(id)` | The cars at the platform now: `{ train, car, id, type, items }`. |
+
 ### Server Events Emitted
+
+- `d8-rails:stationBuilt(id, station, source, tag)`, `d8-rails:stationRefused(reason, tag)`, `d8-rails:stationRemoved(id, name, source)`, `d8-rails:stationRenamed(id, name)`, `d8-rails:stationLever(id, mode)`
+- `d8-rails:trainAtStation(trainId, id)`, `d8-rails:trainLeftStation(trainId, id)`
+- `d8-rails:goodsMoved(id, carId, 'load'/'unload', count, { [item] = count })`
 
 - `d8-rails:trainSpawned(trainId, consist, options)`
 - `d8-rails:trainDeleted(trainId)`

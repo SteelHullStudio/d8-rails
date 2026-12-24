@@ -23,8 +23,12 @@ end
 local function carsAt(st, trains)
     local plan, out = S.Plan(st.kind), {}
     if not plan then return out end
+    local mid = S.Middle(st, 0, 0, plan.length / 2)
     for train in pairs(trains) do
-        local live = GetTrain(train)
+        -- far away by its first car (at most 9 m each): no need to look at all of them
+        local first = GetTrainCarPosition(train, 1)
+        local near = first and RailsDist3(first, mid) < plan.length + 9 * (select(8, D8Rails.Motion(train)) or 1)
+        local live = near and GetTrain(train) or nil
         for i, car in ipairs(live and live.cars or {}) do
             local pos = GetTrainCarPosition(train, i)
             if pos then
