@@ -116,8 +116,12 @@ function W.Network(w, settings)
         local list = {}
         for _, site in ipairs(town.sites) do
             if #list >= set.Doors then break end
+            -- not many times nearly the same place: other sides of the town are worth more
+            local near = false
+            for _, way in ipairs(list) do if way.site.yaw == site.yaw and dist(way.site.x, way.site.z, site.x, site.z) < 95 then near = true break end end
             local a, b = ways(site, L)
-            if not site.tested then
+            if near then site = {} end
+            if not near and not site.tested then
                 site.tested = true
                 site.ahead = site.ahead and away(site, a.ox, a.oz, site.yaw) and site.ahead or nil
                 site.back = site.back and away(site, site.x, site.z, b.yaw) and site.back or nil
