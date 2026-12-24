@@ -1,6 +1,6 @@
 -- d8-rails: standalone buildable railway resource for 7 Days to Die 3.5 on Day8Core (0.7.152+)
 name 'd8-rails'
-version '0.4.0'
+version '0.4.1'
 author 'Steel Hull Studio'
 description 'Buildable railway with locomotives, cargo wagons, passenger coaches, observation caboose, weapon wagons, switches, crossing barriers and repairable wrecks'
 game_version '3.5'

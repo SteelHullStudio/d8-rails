@@ -241,7 +241,7 @@ RegisterNetEvent('d8-rails:turretCar', {
     local rec = RailsState.gunners[source]
     if not rec then return end
     local okCar, car = isTurretCar(trainId, carIndex)
-    if not okCar then return end
+    if not okCar or not rec.carId or car.id ~= rec.carId then return end -- the same wagon in another train, never another wagon
     rec.trainId, rec.carIndex, rec.carId, rec.carType = trainId, carIndex, car.id, car.type
     if RailsSendDrivers then RailsSendDrivers() end
 end)
@@ -259,6 +259,31 @@ RegisterNetEvent('d8-rails:turretAim', {
     rec.yaw, rec.pitch = yaw % 360, pitch
     TriggerClientEvent('d8-rails:turretAim', -1, rec.trainId, rec.carIndex, rec.yaw, rec.pitch, source)
 end)
+
+-- What a player's game says it hit counts only when it can be true: a real place within reach of the wagon, and an entity
+-- that is there. nil: a shot into the air.
+local function checkedHit(rec, spec, hit)
+    local car = GetTrainCarPosition(rec.trainId, rec.carIndex)
+    if not car or type(hit) ~= 'table' or type(hit.pos) ~= 'table' then return nil end
+    local function place(p)
+        local x, y, z = tonumber(p.x or p[1]), tonumber(p.y or p[2]), tonumber(p.z or p[3])
+        if not x or not y or not z or x ~= x or y ~= y or z ~= z then return nil end
+        return { x = x, y = y, z = z }
+    end
+    local pos = place(hit.pos)
+    if not pos or RailsDist3(car, pos) > spec.maxRange + 12.0 then return nil end
+    local good = { pos = pos }
+    if hit.kind == 'entity' and tonumber(hit.entityId) then
+        local id = math.floor(tonumber(hit.entityId))
+        local ok, there = pcall(GetEntityCoords, id)
+        -- it may have run on while the shot was on its way
+        if ok and there and RailsDist3(there, pos) <= 8.0 then good.kind, good.entityId = 'entity', id end
+    elseif hit.kind == 'block' and type(hit.blockPos) == 'table' then
+        local block = place(hit.blockPos)
+        if block and RailsDist3(block, pos) <= 3.0 then good.kind, good.blockPos = 'block', block end
+    end
+    return good
+end
 
 local function fireCannon(source, rec, spec, yaw, pitch, hit, now)
     local c = spec.cfg
@@ -403,6 +428,7 @@ RegisterNetEvent('d8-rails:turretFire', {
     local now = GetGameTimer()
     local spec = turretSpec(rec.carType)
     if now - (rec.lastShotMs or 0) < (spec.fireRateMs - 25) then return end
+    hit = checkedHit(rec, spec, hit)
 
     if spec.mode == 'cannon' then
         fireCannon(source, rec, spec, yaw, pitch, hit, now)
@@ -486,11 +512,11 @@ RegisterNetEvent('d8-rails:turretFire', {
         elseif hit.kind == 'block' and c.DamageBlocks ~= false and type(hit.blockPos) == 'table' then
             local bx, by, bz = math.floor(tonumber(hit.blockPos.x) or 0), math.floor(tonumber(hit.blockPos.y) or 0), math.floor(tonumber(hit.blockPos.z) or 0)
             local dist = RailsDist3(carPos, { x = bx, y = by, z = bz })
-            if dist <= spec.maxRange + 4.0 and type(SetBlockDamage) == 'function' then
+            if dist <= spec.maxRange + 4.0 and type(DamageBlocksInRadius) == 'function' then
                 local b = GetBlock and GetBlock(bx, by, bz)
                 if b and not D8Rails.IsNonSolidBlockName(b.name) then
-                    local cur = tonumber(b.damage) or 0
-                    pcall(SetBlockDamage, bx, by, bz, cur + (tonumber(c.BlockDamage) or 25))
+                    -- leaves land claims, trader areas and protected areas alone
+                    pcall(DamageBlocksInRadius, bx + 0.5, by + 0.5, bz + 0.5, 0.6, tonumber(c.BlockDamage) or 25, { respectProtection = true })
                 end
             end
         end

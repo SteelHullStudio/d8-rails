@@ -212,7 +212,7 @@ RegisterNetEvent('d8-rails:passengerCar', {
     if not rec then return end
     local live = GetTrain(trainId)
     local car = live and live.cars and live.cars[carIndex]
-    if not car or not carSeatList(car.type) then return end
+    if not car or not carSeatList(car.type) or not rec.carId or car.id ~= rec.carId then return end -- the same wagon only
     rec.trainId, rec.carIndex, rec.carId, rec.carType = trainId, carIndex, car.id, car.type
     if RailsSendDrivers then RailsSendDrivers() end
 end)
