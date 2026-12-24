@@ -32,7 +32,7 @@ W.MainLine = {
 -- the map of costs, with what a tunnel costs and how deep a cutting may be
 function W.LineGround(w, set, land)
     local g = w:grid({ cell = 16 })
-    g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, bridge = set.OverWater or W.Rivers.Price, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel })
+    g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, bridge = set.OverWater or W.Rivers.Price, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel, maxBridge = set.MaxBridge })
     g:edge(set.Edge)
     for _, p in ipairs(land.shores) do g:area(p[1], p[2], set.Band or W.Rivers.Band, set.Beside or W.Rivers.Beside) end
     for _, p in ipairs(land.shut) do g:area(p[1], p[2], land.cell * 0.75) end

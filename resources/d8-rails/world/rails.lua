@@ -69,8 +69,7 @@ AddWorldStep('first', function(w)
     main.OverWater, main.Beside, main.Band, main.Square, main.OverAgain = rivers.Price, rivers.Beside, rivers.Band, rivers.Square, rivers.Again
     local drawn = W.Drawn(w, settings)
     if drawn then
-        if type(settings.Drawing) == 'table' then for k, v in pairs(settings.Drawing) do main[k] = v end end
-        net = W.Follow(w, drawn, main)
+        net = W.Follow(w, drawn, main, type(settings.Drawing) == 'table' and settings.Drawing or nil)
     else
         net = W.Main(w, main)
     end

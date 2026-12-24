@@ -55,6 +55,7 @@ function W.Join(w, net, d, set)
                 for k, r in pairs(ring) do
                     local line, no = search(g, d.leaves(r.sw, true), arrive(sw, k == 2), tight, 130)
                     if line then legs[k], got = line, got + 1 else why = no end
+                    if DEBUG then print(('      joint %d way %d, %d m in, place %d at %d %d yaw %d y %.0f from %d %d yaw %d y %.0f hand %d: %s'):format(j, k, s, n, sw.x, sw.z, sw.yaw, sw.y, r.sw.x, r.sw.z, r.sw.yaw, r.sw.y, r.sw.hand, line and math.floor(line.length) .. ' m' or no)) end
                 end
                 if got > 0 and (not best or got > best.got) then best = { sw = sw, legs = legs, got = got, ring = ring, cost = p.cost } end
                 if best and best.got == 2 then return best end
@@ -74,7 +75,7 @@ function W.Join(w, net, d, set)
                 if m.got < 2 then d.say('line %d joins the main line for one direction only: %s', i, tostring(why)) end
             else d.say('line %d does not join the main line: %s', i, tostring(why)) end
         end end
-        local g = W.LineGround(w, set, d.land) d.strip(g, d.curves, d.width)
+        local g = d.grids.get(set.Widths[1])
         -- 20 m of straight track behind the switch, then on to the stations of this line and to its other end
         local sites = {}
         local function site(m, first)
@@ -84,32 +85,28 @@ function W.Join(w, net, d, set)
             p.ox, p.oz = along(p, 20) p.town = { x = p.x, z = p.z }
             return { p }
         end
-        local function tip(s) local found = d.places(w, g, c, s, set.JoinStraight, { 160, min(120, d.width), 20 }, set) for _, p in ipairs(found) do p.stop = { tip = true } end return found end
+        local function tip(s) local found = d.places(w, g, c, s, set.JoinStraight, { 160, 120, 20 }, set) for _, p in ipairs(found) do p.stop = { tip = true } end return found end
         sites[1] = ends[1] and site(ends[1], true) or tip(set.JoinStraight)
         table.sort(d.stops[i], function(a, b) return a.s < b.s end)
         for _, st in ipairs(d.stops[i]) do
-            local found = d.places(w, g, c, st.s, set.StationLength, { 200, min(120, d.width), 20 }, set, st.town)
+            local found = d.places(w, g, c, st.s, set.StationLength, { 200, 120, 20 }, set, st.town)
             for _, p in ipairs(found) do p.stop = st end
             if #found > 0 then sites[#sites + 1] = found else d.say('no place for the station of %s', tostring(st.name)) end
         end
         sites[#sites + 1] = ends[2] and site(ends[2], false) or tip(c.length - set.JoinStraight)
         local whole, why = nil, 'no place to begin or end'
         if #sites[1] > 0 and #sites[#sites] > 0 then
-            for _, wide in ipairs(set.Widths) do if wide >= d.width and not whole then
-                local own = {} for k, v in pairs(set) do own[k] = v end
-                own.Prepare, own.Open = function(grid) d.strip(grid, d.curves, wide) end, true
-                local one = W.Loop(w, d.land, sites, 1, own, net.note, math.huge)
-                if one and #one.left == 0 then
-                    local list = {}
-                    for n, s in ipairs(one.stations) do list[#list + 1] = d.straight(s) list[#list + 1] = one.lines[n] end
-                    whole = d.together(list)
-                    for _, s in ipairs(one.stations) do if not s.stop.switch and not s.stop.tip then
-                        local id = #net.stations + 1
-                        net.stations[id] = { id = id, x = s.x, y = s.y, z = s.z, yaw = s.yaw, side = s.side, length = s.length, places = s.places, name = s.stop.name, link = true }
-                        net.towns[id] = { x = s.stop.town.x, z = s.stop.town.z, radius = set.TownRadius, station = id, own = true }
-                    end end
-                elseif one then why = one.left[1] end
-            end end
+            local one = W.Walk(w, d.grids, sites, false, set, net.note)
+            if #one.left == 0 then
+                local list = {}
+                for n, s in ipairs(one.stations) do list[#list + 1] = d.straight(s) list[#list + 1] = one.lines[n] end
+                whole = d.together(list)
+                for _, s in ipairs(one.stations) do if not s.stop.switch and not s.stop.tip then
+                    local id = #net.stations + 1
+                    net.stations[id] = { id = id, x = s.x, y = s.y, z = s.z, yaw = s.yaw, side = s.side, length = s.length, places = s.places, name = s.stop.name, link = true }
+                    net.towns[id] = { x = s.stop.town.x, z = s.stop.town.z, radius = set.TownRadius, station = id, own = true }
+                end end
+            else why = one.left[1] end
         end
         if whole then
             local at = {}
