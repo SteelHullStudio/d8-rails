@@ -179,6 +179,7 @@ AddWorldStep('ground', function(w)
         end end
         return false
     end
+    W.Together(net.lines, 24)
     local out, level, bridged, posts = { version = 1, closed = net.closed, stations = {}, lines = {} }, 0, 0, 0
     for i, line in ipairs(net.lines) do
         local crossings, fences, stretches = {}, W.FenceLine(line, near, fence, set.Bed, set.Slope), {}

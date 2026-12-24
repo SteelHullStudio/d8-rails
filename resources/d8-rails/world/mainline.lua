@@ -271,7 +271,6 @@ function W.Main(w, settings)
     for i = 1, min(set.Rounds, #order) do
         local net = loop(w, land, sites, order[i], set, note, best and best.cost or math.huge)
         if net and (not best or net.cost < best.cost) then best = net end
-        if DEBUG then print(('round %d: %.1f s, work %d, %s'):format(i, note.time(), note.work, net and ('%.0f, %s'):format(net.cost, net.closed and 'closed' or 'open') or 'given up')) end
         if W.Late(note) then break end
     end
     note.took = note.time()

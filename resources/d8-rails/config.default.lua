@@ -249,7 +249,20 @@ Config = {
             MaxCut = 12, Tunnel = 4, -- a cutting deeper than this becomes a tunnel; Tunnel = 0: no tunnels
             LongTunnel = 300, TunnelWish = 1500, -- how much longer or dearer the line may get for one tunnel of so many metres
             TownRadius = 500, -- how far from its place beside the station a town may begin
+            Work = 2000000, Seconds = 80, -- looks at so many places in all, then the best line so far stays; the same after so many
+            -- seconds on a slow machine (a world step may take day8_worldStepSeconds, 120)
         },
+        -- A railway along lines you draw, instead of one that looks for its own way: metres in the world, the first line is the
+        -- main line, every other one joins it with switches for trains from both directions. nil: none drawn. See the README.
+        -- Lines = {
+        --     lines = { { closed = true, points = { { -3500, 0 }, { 0, -2900 }, { 3700, 500 }, { 250, 3250 } } },
+        --               { points = { { 600, 3500 }, { -130, 0 }, { 800, -3100 } } } },
+        --     stations = { { name = 'Harbour', x = 250, z = 2830 }, { name = 'Capital', x = -120, z = -2890 } },
+        -- },
+        Lines = nil,
+        -- Widths: metres the line may lie beside the drawing, the narrowest that can be ridden is taken, piece by piece.
+        -- MaxBridge: the highest bridge. Reach: how far a station, or the end of another line, may lie from a line.
+        Drawing = { Widths = { 160, 320, 640 }, MaxBridge = 42, Reach = 700, SwitchRadius = 150, SwitchAngle = 6 },
         -- The second track at a station, with a switch at both ends.
         Siding = { Enabled = true, Away = 5, Radius = 60 },
         -- Fences on both sides; Hole: the share that is gone in the wild, Town: so near to a town they are whole.

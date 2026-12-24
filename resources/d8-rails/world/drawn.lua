@@ -228,7 +228,6 @@ function W.Walk(w, grids, sites, closed, set, note)
         for _, t in ipairs(set.Tries) do
             local wide, bend = set.Widths[min(t[1], #set.Widths)], set.Bends[min(t[2], #set.Bends)]
             local line, no = W.Search(grids.get(wide), from, to, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = set.StationLength, Limit = set.Limit }, note)
-            if DEBUG then print(('      %d m, bend %d: %s'):format(wide, bend.radius, line and ('%d looked, %d m'):format(line.looked or 0, line.length) or no)) end
             if line then
                 line.radius = bend.radius
                 if line.length < drawn * set.Longer + 100 then return line end
@@ -245,7 +244,6 @@ function W.Walk(w, grids, sites, closed, set, note)
     while k <= last do
         local here, ends = way[#way], {}
         if W.Late(note) and #way > 1 and closed ~= false then net.left[#net.left + 1] = 'no more time for the rest of the line' break end
-        if DEBUG then print(('   %s -> %s'):format(tostring(here.place.stop.name or here.place.stop.joint), tostring(((sites[k + 1] or sites[1])[1].stop.name)))) end
         if k == #sites then ends[1] = way[1].place else for _, p in ipairs(sites[k + 1]) do if not p.dead then ends[#ends + 1] = p end end end
         local line, why = nil, 'no place left'
         local ready = here.place.onward
@@ -361,9 +359,7 @@ function W.Follow(w, drawn, settings, own)
     end end end end
     if ring.closed then for _, st in ipairs(stops[1]) do st.s = st.s % ring.length end end
 
-    if DEBUG then print('surveyed') end
     local grids = W.Strips(w, set, land, curves)
-    if DEBUG then grids.get(160) print('one strip') end
     local sites = {}
     table.sort(stops[1], function(a, b) return a.s < b.s end)
     for _, st in ipairs(stops[1]) do
@@ -375,7 +371,6 @@ function W.Follow(w, drawn, settings, own)
         st.found = found
         if #found > 0 then sites[#sites + 1] = found else say('no place for %s', st.joint and 'a switch' or 'the station of ' .. tostring(st.name)) end
     end
-    if DEBUG then print('places') end
     -- the two places for the switches of one joint are chosen together: between them is little room to climb
     for i in ipairs(joints) do
         local one, two for _, st in ipairs(stops[1]) do if st.joint == i then if st.k == 1 then one = st else two = st end end end
@@ -385,7 +380,6 @@ function W.Follow(w, drawn, settings, own)
             for _, t in ipairs(set.Tries) do
                 local wide, bend = set.Widths[min(t[1], #set.Widths)], set.Bends[min(t[2], #set.Bends)]
                 local line, no = W.Search(grids.get(wide), from, two.found, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = 100, Limit = set.Limit }, note)
-                if DEBUG then print(('joint %d, try %d %d: %s'):format(i, wide, bend.radius, line and floor(line.length) .. ' m' or tostring(no))) end
                 local a, b = line and one.found[line.start], line and two.found[line.goal]
                 -- no round trip to climb a few metres
                 if line then
@@ -399,7 +393,6 @@ function W.Follow(w, drawn, settings, own)
                 for n = #one.found, 1, -1 do one.found[n] = nil end for n = #two.found, 1, -1 do two.found[n] = nil end
                 one.found[1], two.found[1] = short.a, short.b
                 short.a.onward = short.line
-                if DEBUG then print(('joint %d: %d m, %.0f to %.0f high'):format(i, short.line.length, short.a.y, short.b.y)) end
             end
         end
     end

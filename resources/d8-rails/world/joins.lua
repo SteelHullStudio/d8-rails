@@ -59,7 +59,6 @@ function W.Join(w, net, d, set)
                 for k, r in pairs(ring) do
                     local line, no = search(g, d.leaves(r.sw, true), arrive(sw, k == 2), tight, 130)
                     if line then legs[k], got = line, got + 1 else why = no end
-                    if DEBUG then print(('      joint %d way %d, %d m in, place %d at %d %d yaw %d y %.0f from %d %d yaw %d y %.0f hand %d: %s'):format(j, k, s, n, sw.x, sw.z, sw.yaw, sw.y, r.sw.x, r.sw.z, r.sw.yaw, r.sw.y, r.sw.hand, line and math.floor(line.length) .. ' m' or no)) end
                 end
                 if got > 0 and (not best or got > best.got) then best = { sw = sw, legs = legs, got = got, ring = ring, cost = p.cost } end
                 if best and best.got == 2 then return best end
@@ -71,7 +70,6 @@ function W.Join(w, net, d, set)
     local function add(sw, line, at) net.junctions[#net.junctions + 1] = { sw = sw, line = line, at = at } return #net.junctions end
     local function put(line, from, to) line.id, line.link, line.begin, line.finish = #net.lines + 1, true, from, to line.crossings = {} net.lines[line.id] = line return line end
 
-    if DEBUG then print(('ring done: work %d, %.1f s'):format(net.note.work, net.note.time())) end
     for i = 2, #d.curves do
         local c, ends, ways = d.curves[i], {}, {}
         for j, joint in ipairs(d.joints) do if joint.line == i then

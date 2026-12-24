@@ -18,6 +18,33 @@ W.Fences = {
     Shortest = 8,                       -- a shorter piece is not worth it
 }
 
+--- Where another line lies within so many metres: line.open = { { from, to }, ... }. Between two tracks stands no fence.
+function W.Together(lines, near)
+    local any = false
+    for _, l in ipairs(lines) do any = any or l.link end
+    if not any then return end
+    local cells = {}
+    local function key(x, z) return floor(x / near) * 65536 + floor(z / near) end
+    for i, l in ipairs(lines) do for k = 1, #l.places, 8 do
+        local c = key(l.places[k], l.places[k + 2])
+        cells[c] = cells[c] or {}
+        cells[c][#cells[c] + 1] = { l.places[k], l.places[k + 2], i, l.link }
+    end end
+    for i, l in ipairs(lines) do
+        l.open = {}
+        for k = 0, #l.places / 4 - 1, 2 do
+            local x, z, found = l.places[k * 4 + 1], l.places[k * 4 + 3], false
+            for a = -near, near, near do for b = -near, near, near do
+                for _, p in ipairs(cells[key(x + a, z + b)] or {}) do if p[3] ~= i and (p[4] or l.link) and (p[1] - x) ^ 2 + (p[2] - z) ^ 2 < near * near then found = true end end
+            end end
+            if found then
+                local at, last = k * l.step, l.open[#l.open]
+                if last and at - last.to < 12 then last.to = at else l.open[#l.open + 1] = { from = at, to = at } end
+            end
+        end
+    end
+end
+
 --- line: { places, step, length, stretches, crossings, beside = { [-1] = height of the ground over the rails on the left, every
 --- Every metres, [1] = on the right } }. near(x, z): is a town near? Gives { { side, kind = 'wire' | 'old', from, to, away = { ... } }, ... }.
 function W.FenceLine(line, near, settings, bed, slope)
@@ -32,6 +59,7 @@ function W.FenceLine(line, near, settings, bed, slope)
     for _, s in ipairs(line.stretches) do
         if s.kind == 'bridge' then open(s.from - set.Bridge, s.to + set.Bridge) elseif s.kind == 'tunnel' then open(s.from - set.Tunnel, s.to + set.Tunnel) end
     end
+    for _, s in ipairs(line.open or {}) do open(s.from - set.Every, s.to + set.Every) end
     for _, c in ipairs(line.crossings or {}) do if c.level then
         local half = (c.width or 10) / 2 / math.sin(math.rad(max(30, c.angle or 90))) + set.Crossing
         open(c.at - half - set.Every / 2, c.at + half + set.Every / 2)

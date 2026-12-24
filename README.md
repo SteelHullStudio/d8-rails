@@ -130,6 +130,32 @@ One long loop is planned over the bare land: gentle slopes, wide bends, bridges 
 
 Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.
 
+### Along lines you draw
+
+The railway can follow your own drawing instead: points in metres, joined to one flowing curve. The first line is the main line, closed or open. Every other line joins it where one of its ends comes near, with three switches in a triangle, so trains get onto it from both directions and leave it to both sides. Stations have a name and a place, and stand at the line they are nearest to.
+
+```lua
+Config.World.Lines = {
+    lines = {
+        { closed = true, points = { { -3500, 0 }, { 0, -2900 }, { 3700, 500 }, { 250, 3250 } } },
+        { points = { { 600, 3500 }, { -130, 0 }, { 800, -3100 } } },
+    },
+    stations = { { name = 'Harbour', x = 250, z = 2830 }, { name = 'Capital', x = -120, z = -2890 } },
+}
+```
+
+A resource that makes the land can hand them over itself, in a step before `first` (or in `first`, when it starts before d8-rails):
+
+```lua
+AddWorldStep('land', function(w)
+    w:save('raillines', { lines = { ... }, stations = { ... } })   -- the same form; Config.World.Lines goes before it
+end)
+```
+
+The line keeps its own bends, slopes, cuttings, tunnels and bridges (`Config.World.MainLine`). Where the drawing cannot be ridden it goes beside it, as little as possible: `Config.World.Drawing.Widths` says how far it may, and the log says how far it went and where. A station gives way to a switch, so it can stand some hundred metres further along. No towns are asked for at the stations you name: a drawing has its own. Without `stations` there is one about every `Drawing.Every` metres.
+
+On very large worlds the search stops after `MainLine.Work` places, with the best line so far.
+
 The plan is saved with the world. Any resource can read it, on the server and on the client:
 
 ```lua
@@ -137,8 +163,9 @@ local rails = GetWorldFile('rails')                 -- nil in a world without a 
 for _, s in ipairs(rails and rails.stations or {}) do print(s.id, s.x, s.y, s.z, s.yaw, s.town) end
 ```
 
-- `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`.
-- `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. A `bridge` with `water = true` goes over a river or a lake, one with `road = true` is an opening in a low bank, made for a road to go under the line: near one, roads do not cross on the level (`Config.World.Underpasses`). `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
+- `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`. A station that was drawn has its `name`; one on a line that joins the main line has `link = true`.
+- `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. A line that joins the main line has `link = true` instead of the two stations, with the switches it runs between: `begin` and `finish` = `{ junction, connector }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. A `bridge` with `water = true` goes over a river or a lake, one with `road = true` is an opening in a low bank, made for a road to go under the line: near one, roads do not cross on the level (`Config.World.Underpasses`). `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
+- `junctions`, with drawn lines: the switches where one line joins another, `{ x, y, z, yaw, hand, radius, angle, line, at }`; `line` and `at` say on which line of the main line and how many metres along it.
 
 At every start the line is laid from that plan as real track: trains ride it, `FindTrack` finds it, and at a station with a passing loop there is a switch at both ends (`E` beside it, the lever block and `/railswitch` throw it; how it lies is kept over a restart). Nobody can take the track up. A player's game only gets the part around them and draws it with less detail further away. This needs a Day8Core with `PlaceTrackLine`; on an older one the line stays bare ground and the log says so. `Config.World.Track` sets it:
 
