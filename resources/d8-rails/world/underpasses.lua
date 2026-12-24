@@ -47,6 +47,7 @@ function W.Raise(w, line, settings)
     for _, s in ipairs(line.stretches) do
         if s.kind == 'bridge' or s.kind == 'tunnel' then for i = max(0, floor(s.from / step) - 5), min(n, floor(s.to / step) + 6) do shut[i] = true end end
     end
+    for _, s in ipairs(line.fixed or {}) do for i = max(0, floor(s.from / step) - 2), min(n, floor(s.to / step) + 3) do shut[i] = true end end
     -- What a place costs, and how much the line is lifted there: from the opening it goes down with one slope until it meets
     -- the line that was there, and every change of slope is spread over Rounding metres.
     local round = max(1, floor(set.Rounding / 2 / step + 0.5))

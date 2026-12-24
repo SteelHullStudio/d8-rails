@@ -30,19 +30,22 @@ W.MainLine = {
 }
 
 -- the map of costs, with what a tunnel costs and how deep a cutting may be
-local function ground(w, set, land)
+function W.LineGround(w, set, land)
     local g = w:grid({ cell = 16 })
     g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, bridge = set.OverWater or W.Rivers.Price, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel })
     g:edge(set.Edge)
     for _, p in ipairs(land.shores) do g:area(p[1], p[2], set.Band or W.Rivers.Band, set.Beside or W.Rivers.Beside) end
     for _, p in ipairs(land.shut) do g:area(p[1], p[2], land.cell * 0.75) end
+    if set.Prepare then set.Prepare(g) end
     return g
 end
+local ground = W.LineGround
 
 local function dist(ax, az, bx, bz) return sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) end
 
 -- the land in squares: heights, where it is wet, and its middle
-local function survey(w, set)
+-- curves: only what lies along these is looked at for shores
+function W.Survey(w, set, curves)
     local cell, half = 64, w.size / 2
     local n = floor(w.size / cell)
     local land = { cell = cell, n = n, half = half, y = {}, wet = {}, shut = {}, out = {} }
@@ -138,7 +141,7 @@ local function places(w, g, land, a, step, set)
 end
 
 -- the loop once, begun at one of the sites: { stations, lines, towns, closed, cost }; nil when it gets dearer than bound
-local function loop(w, land, sites, first, set, note, bound)
+function W.Loop(w, land, sites, first, set, note, bound)
     local g = ground(w, set, land)
     local net = { stations = {}, lines = {}, towns = {}, closed = false, cost = 0, left = {} }
 
@@ -169,11 +172,11 @@ local function loop(w, land, sites, first, set, note, bound)
     local function exit(s) return { x = s.ox, z = s.oz, yaw = s.yaw, y = s.y } end
     local function track(p)
         local t = {}
-        for d = 0, set.StationLength, 4 do local q = #t t[q + 1], t[q + 2], t[q + 3], t[q + 4] = p.x + sin(rad(p.yaw)) * d, p.y, p.z + cos(rad(p.yaw)) * d, p.yaw end
+        for d = 0, p.length or set.StationLength, 4 do local q = #t t[q + 1], t[q + 2], t[q + 3], t[q + 4] = p.x + sin(rad(p.yaw)) * d, p.y, p.z + cos(rad(p.yaw)) * d, p.yaw end
         return t
     end
     local function stand(p)
-        local s = { id = #net.stations + 1, x = p.x, y = p.y, z = p.z, yaw = p.yaw, side = p.side, length = set.StationLength, places = track(p) }
+        local s = { id = #net.stations + 1, x = p.x, y = p.y, z = p.z, yaw = p.yaw, side = p.side, stop = p.stop, length = p.length or set.StationLength, places = track(p) }
         net.stations[s.id] = s
         net.towns[s.id] = { x = p.town.x, z = p.town.z, radius = set.TownRadius, station = s.id }
         return s
@@ -187,7 +190,8 @@ local function loop(w, land, sites, first, set, note, bound)
     if not begin then net.cost = 1e9 return net end
     g:line({ places = track(begin) }, 20)
     local way, again, k = { { place = begin } }, {}, 1
-    while k <= #sites do
+    local last = set.Open and #sites - 1 or #sites -- an open line does not come back
+    while k <= last do
         local spent = 0
         for _, one in ipairs(way) do spent = spent + (one.line and one.line.cost or 0) end
         if spent > bound + set.TunnelWish then return nil end
@@ -221,6 +225,10 @@ local function loop(w, land, sites, first, set, note, bound)
     net.cost = net.cost - wish + (net.closed and 0 or 1e6) + (#sites - #net.stations) * set.Every
     return net
 end
+
+local loop = W.Loop
+
+local survey = W.Survey
 
 --- The main line: { stations, lines, towns, closed, note }. towns are wishes, one beside every station.
 function W.Main(w, settings)

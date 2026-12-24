@@ -67,7 +67,13 @@ AddWorldStep('first', function(w)
     local set, fence = options('Ground'), options('Fences')
     local main, rivers, over = options('MainLine'), options('Rivers'), 0
     main.OverWater, main.Beside, main.Band, main.Square, main.OverAgain = rivers.Price, rivers.Beside, rivers.Band, rivers.Square, rivers.Again
-    net = W.Main(w, main)
+    local drawn = W.Drawn(w, settings)
+    if drawn then
+        if type(settings.Drawing) == 'table' then for k, v in pairs(settings.Drawing) do main[k] = v end end
+        net = W.Follow(w, drawn, main)
+    else
+        net = W.Main(w, main)
+    end
     if #net.lines == 0 then print('no railway in this world: ' .. (net.note.left[1] or 'no place for two stations')) net = nil return end
     -- places where a road goes under the line
     local under, unders, earth = options('Underpasses'), 0, 0
@@ -92,7 +98,7 @@ AddWorldStep('first', function(w)
         end
     end
     local siding = type(settings.Siding) == 'table' and settings.Siding or {}
-    for _, s in ipairs(net.stations) do s.siding = siding.Enabled ~= false and W.PassingLoop(s, siding) or nil end
+    for _, s in ipairs(net.stations) do s.siding = siding.Enabled ~= false and not s.link and W.PassingLoop(s, siding) or nil end
 
     local cut, fill = shape(w, set)
     for _, line in ipairs(net.lines) do
@@ -113,7 +119,8 @@ AddWorldStep('first', function(w)
         W.KeepRoads(w, line, from, line.length, set.Strip, set.RoadsEvery, under)
     end
     for _, s in ipairs(net.stations) do w:keep({ line = ends(s, set.Quiet), width = set.StationStrip, cross = false }) end
-    for _, t in ipairs(net.towns) do w:town({ x = t.x, z = t.z, radius = t.radius }) end
+    -- a drawing that names its stations has its own towns
+    for _, t in ipairs(net.towns) do if not t.own then w:town({ x = t.x, z = t.z, radius = t.radius }) end end
     local length, tunnels, bridges = 0, 0, 0
     for _, line in ipairs(net.lines) do length = length + line.length
         for _, s in ipairs(line.stretches) do if s.kind == 'tunnel' then tunnels = tunnels + 1 elseif s.kind == 'bridge' and not s.road then bridges = bridges + 1 end end
@@ -189,7 +196,7 @@ AddWorldStep('ground', function(w)
         for _, t in ipairs(towns) do local d = (t.x - net.towns[i].x) ^ 2 + (t.z - net.towns[i].z) ^ 2 if not least or d < least then town, least = t.id, d end end
         local siding = s.siding
         if siding then siding.places = shortened(siding.places) end
-        out.stations[i] = { id = s.id, x = short(s.x), y = short(s.y), z = short(s.z), yaw = s.yaw, length = s.length, side = s.side, town = town, siding = siding }
+        out.stations[i] = { id = s.id, x = short(s.x), y = short(s.y), z = short(s.z), yaw = s.yaw, length = s.length, side = s.side, town = town, name = s.name, siding = siding }
     end
     w:save('rails', out)
     print(('railway: %d level crossings, %d roads over or under it, %.1f km of fence'):format(level, bridged, posts / 1000))

@@ -50,6 +50,8 @@ server_scripts {
 world_scripts {
     'world/network.lua',
     'world/mainline.lua',
+    'world/drawn.lua',
+    'world/joins.lua',
     'world/sidings.lua',
     'world/rivers.lua',
     'world/underpasses.lua',

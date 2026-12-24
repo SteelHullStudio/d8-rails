@@ -1,0 +1,129 @@
+-- d8-rails: where a drawn line joins the main line. Trains from either direction get onto it: two switches on the main line,
+-- one for each, whose branches come together in a third on the line itself. Only thinks.
+D8World = D8World or {}
+local W = D8World
+local sin, cos, rad, max, min = math.sin, math.cos, math.rad, math.max, math.min
+
+local function along(p, d) return p.x + sin(rad(p.yaw)) * d, p.z + cos(rad(p.yaw)) * d end
+
+-- d: what W.Follow found: curves, joints, spots (the straights for switches on the main line) and its helpers.
+function W.Join(w, net, d, set)
+    local ahead = set.SwitchRadius * sin(rad(set.SwitchAngle))
+    local function switch(x, y, z, yaw, hand) return { x = x, y = y, z = z, yaw = yaw % 360, hand = hand, radius = set.SwitchRadius, angle = set.SwitchAngle, length = ahead } end
+    local function arrive(sw, branch) local p = d.leaves(sw, branch) p.yaw = (p.yaw + 180) % 360 return p end
+
+    local function search(g, from, to, bends, free)
+        local why
+        for _, bend in ipairs(bends) do
+            local line, no = W.Search(g, from, to, { Radius = bend.radius, Grade = bend.grade, Ease = bend.ease or set.Ease, Rounding = bend.rounding or set.Rounding, Free = free, Limit = set.Limit }, net.note)
+            if line then line.radius = bend.radius return line end
+            why = no
+        end
+        return nil, why
+    end
+    local grade = set.Bends[#set.Bends].grade
+    local tight = {}
+    for _, f in ipairs({ 1, 0.8, 0.6 }) do tight[#tight + 1] = { radius = set.JoinRadius * f, grade = grade, ease = 30 * f, rounding = 60 } end
+
+    -- the switch on the line itself, with a way to it from both sides; { sw, legs } or nil
+    local function meet(j, joint)
+        local c, on = d.curves[joint.line], {}
+        for _, s in ipairs(d.spots) do if s.stop.joint == j then on[s.stop.k] = s end end
+        if not on[1] and not on[2] then return nil, 'no room on the main line for a switch' end
+        local ring = {}
+        for k, s in pairs(on) do
+            if k == 1 then local x, z = along(s.p, 6) ring[k] = { sw = switch(x, s.p.y, z, s.p.yaw, joint.hand), line = s.line, at = s.at + 6 }
+            else local x, z = along(s.p, s.p.length - 6) ring[k] = { sw = switch(x, s.p.y, z, s.p.yaw + 180, -joint.hand), line = s.line, at = s.at + s.p.length - 6 } end
+        end
+        local tip = c.at(joint.e == 1 and 0 or c.length)
+        local home = d.curves[1].at((d.curves[1].near(tip.x, tip.z)))
+        local best, why = nil, 'no way from the main line'
+        for _, more in ipairs({ 0, 120, 260 }) do
+            local s = 0
+            while s < c.length / 2 do local q = c.at(joint.e == 1 and s or c.length - s) if d.dist(q.x, q.z, home.x, home.z) >= joint.far + more then break end s = s + 16 end
+            local g = W.LineGround(w, set, d.land)
+            for _, l in ipairs(net.lines) do g:line(l, 12) end
+            local found = d.places(w, g, c, joint.e == 1 and s or c.length - s, 50, { 50, 80, 16 }, set)
+            for n = 1, min(3, #found) do
+                local p = found[n]
+                local inward = joint.e == 1 and { x = p.x, z = p.z, yaw = p.yaw } or { x = p.ox, z = p.oz, yaw = (p.yaw + 180) % 360 }
+                local x, z = along(inward, 5 + ahead)
+                local face = (inward.yaw + 180) % 360
+                local function right(q) return q and (q.sw.x - x) * cos(rad(face)) - (q.sw.z - z) * sin(rad(face)) or 0 end
+                local sw = switch(x, p.y, z, face, right(ring[2]) > right(ring[1]) and 1 or -1)
+                local legs, got = {}, 0
+                for k, r in pairs(ring) do
+                    local line, no = search(g, d.leaves(r.sw, true), arrive(sw, k == 2), tight, 130)
+                    if line then legs[k], got = line, got + 1 else why = no end
+                end
+                if got > 0 and (not best or got > best.got) then best = { sw = sw, legs = legs, got = got, ring = ring, cost = p.cost } end
+                if best and best.got == 2 then return best end
+            end
+        end
+        return best, why
+    end
+
+    local function add(sw, line, at) net.junctions[#net.junctions + 1] = { sw = sw, line = line, at = at } return #net.junctions end
+    local function put(line, from, to) line.id, line.link, line.begin, line.finish = #net.lines + 1, true, from, to line.crossings = {} net.lines[line.id] = line return line end
+
+    for i = 2, #d.curves do
+        local c, ends, ways = d.curves[i], {}, {}
+        for j, joint in ipairs(d.joints) do if joint.line == i then
+            local m, why = meet(j, joint)
+            if m then ends[joint.e] = m
+                if m.got < 2 then d.say('line %d joins the main line for one direction only: %s', i, tostring(why)) end
+            else d.say('line %d does not join the main line: %s', i, tostring(why)) end
+        end end
+        local g = W.LineGround(w, set, d.land) d.strip(g, d.curves, d.width)
+        -- 20 m of straight track behind the switch, then on to the stations of this line and to its other end
+        local sites = {}
+        local function site(m, first)
+            local yaw = (m.sw.yaw + (first and 180 or 0)) % 360
+            local p = { x = m.sw.x, y = m.sw.y, z = m.sw.z, yaw = yaw, length = 20, side = 1, cost = 0, stop = { switch = true } }
+            if not first then p.x, p.z = along(p, -20) end
+            p.ox, p.oz = along(p, 20) p.town = { x = p.x, z = p.z }
+            return { p }
+        end
+        local function tip(s) local found = d.places(w, g, c, s, set.JoinStraight, { 160, min(120, d.width), 20 }, set) for _, p in ipairs(found) do p.stop = { tip = true } end return found end
+        sites[1] = ends[1] and site(ends[1], true) or tip(set.JoinStraight)
+        table.sort(d.stops[i], function(a, b) return a.s < b.s end)
+        for _, st in ipairs(d.stops[i]) do
+            local found = d.places(w, g, c, st.s, set.StationLength, { 200, min(120, d.width), 20 }, set, st.town)
+            for _, p in ipairs(found) do p.stop = st end
+            if #found > 0 then sites[#sites + 1] = found else d.say('no place for the station of %s', tostring(st.name)) end
+        end
+        sites[#sites + 1] = ends[2] and site(ends[2], false) or tip(c.length - set.JoinStraight)
+        local whole, why = nil, 'no place to begin or end'
+        if #sites[1] > 0 and #sites[#sites] > 0 then
+            for _, wide in ipairs(set.Widths) do if wide >= d.width and not whole then
+                local own = {} for k, v in pairs(set) do own[k] = v end
+                own.Prepare, own.Open = function(grid) d.strip(grid, d.curves, wide) end, true
+                local one = W.Loop(w, d.land, sites, 1, own, net.note, math.huge)
+                if one and #one.left == 0 then
+                    local list = {}
+                    for n, s in ipairs(one.stations) do list[#list + 1] = d.straight(s) list[#list + 1] = one.lines[n] end
+                    whole = d.together(list)
+                    for _, s in ipairs(one.stations) do if not s.stop.switch and not s.stop.tip then
+                        local id = #net.stations + 1
+                        net.stations[id] = { id = id, x = s.x, y = s.y, z = s.z, yaw = s.yaw, side = s.side, length = s.length, places = s.places, name = s.stop.name, link = true }
+                        net.towns[id] = { x = s.stop.town.x, z = s.stop.town.z, radius = set.TownRadius, station = id, own = true }
+                    end end
+                elseif one then why = one.left[1] end
+            end end
+        end
+        if whole then
+            local at = {}
+            for e = 1, 2 do if ends[e] then
+                local m = ends[e]
+                at[e] = add(m.sw)
+                for k, leg in pairs(m.legs) do
+                    local r = m.ring[k]
+                    put(leg, { add(r.sw, r.line, r.at), 'Conn_C' }, { at[e], k == 2 and 'Conn_C' or 'Conn_B' })
+                end
+            end end
+            put(whole, at[1] and { at[1], 'Conn_A' } or nil, at[2] and { at[2], 'Conn_A' } or nil)
+            local most, x, z = d.beside(whole, c)
+            d.say('line %d: %.1f km, at most %d m beside the drawing%s', i, whole.length / 1000, math.floor(most), x and (', at %d, %d'):format(math.floor(x), math.floor(z)) or '')
+        else d.say('line %d is not laid: %s', i, tostring(why)) end
+    end
+end

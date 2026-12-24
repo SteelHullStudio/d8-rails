@@ -1,0 +1,335 @@
+-- d8-rails: a railway along lines somebody drew, instead of one that looks for its own way. The lines come from Config.World.Lines
+-- or from another resource, which saves them with the world before the step 'first': w:save('raillines', {
+--     lines = { { points = { { x, z }, ... }, closed = true }, { points = { ... }, joins = true } },
+--     stations = { { name = 'Harbour', x = , z = }, ... } })
+-- The first line is the main line. A line with joins ends at the main line, with a switch for trains from either direction.
+-- Between the stations the line is looked for like every other, but only in a strip along the drawing: so it has the same
+-- bends, slopes, cuttings and bridges, and leaves the drawing no further than it has to. Only thinks.
+D8World = D8World or {}
+local W = D8World
+local sin, cos, rad, deg, sqrt, abs, max, min, floor, atan2 = math.sin, math.cos, math.rad, math.deg, math.sqrt, math.abs, math.max, math.min, math.floor, math.atan2 or math.atan
+
+W.Drawing = {
+    Widths = { 160, 320, 640 },         -- metres the line may lie beside the drawing: the first that gives a line is taken
+    Reach = 700,                        -- a station belongs to a line at most so far from it (m)
+    Limit = 250000,                     -- the most places one search looks at
+    Every = 1900,                       -- metres between stations when the drawing names none
+    JoinRadius = 150, JoinStraight = 60, -- where a line joins another: the bend, and the straight, level track for a switch
+    SwitchRadius = 150, SwitchAngle = 6, -- the switch itself: the bend, and the degrees at which its branch leaves
+}
+
+local function dist(ax, az, bx, bz) return sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) end
+local function turn(a, b) return (b - a + 540) % 360 - 180 end -- from one heading to another, -180 to 180
+
+-- A flowing curve through the points: { x, z, yaw } every step metres, with at(s) for any metre of it.
+local function curve(points, closed)
+    local p, n, list = {}, #points, {}
+    for i, q in ipairs(points) do p[i] = { x = q.x or q[1], z = q.z or q[2] } end
+    local function get(i) if closed then return p[(i - 1) % n + 1] end if i < 1 then return { x = 2 * p[1].x - p[2].x, z = 2 * p[1].z - p[2].z } end if i > n then return { x = 2 * p[n].x - p[n - 1].x, z = 2 * p[n].z - p[n - 1].z } end return p[i] end
+    for i = 1, closed and n or n - 1 do
+        local a, b, c, d = get(i - 1), get(i), get(i + 1), get(i + 2)
+        -- the turn at a point lies between its neighbours; its strength goes by the root of the distance, so nothing loops
+        local t1, t2, t3 = sqrt(dist(a.x, a.z, b.x, b.z)) + 1e-6, sqrt(dist(b.x, b.z, c.x, c.z)) + 1e-6, sqrt(dist(c.x, c.z, d.x, d.z)) + 1e-6
+        local function m(k)
+            local one = ((b[k] - a[k]) / t1 - (c[k] - a[k]) / (t1 + t2) + (c[k] - b[k]) / t2) * t2
+            local two = ((c[k] - b[k]) / t2 - (d[k] - b[k]) / (t2 + t3) + (d[k] - c[k]) / t3) * t2
+            return one, two
+        end
+        local mx, nx = m('x') local mz, nz = m('z')
+        local parts = max(2, floor(t2 * t2 / 4))
+        for j = 0, parts - 1 do
+            local t = j / parts local tt, ttt = t * t, t * t * t
+            local h1, h2, h3, h4 = 2 * ttt - 3 * tt + 1, ttt - 2 * tt + t, 3 * tt - 2 * ttt, ttt - tt
+            list[#list + 1] = { x = h1 * b.x + h2 * mx + h3 * c.x + h4 * nx, z = h1 * b.z + h2 * mz + h3 * c.z + h4 * nz }
+        end
+    end
+    list[#list + 1] = closed and { x = list[1].x, z = list[1].z } or p[n]
+    local out, gone, step = { closed = closed, step = 16 }, 0, 16
+    local want = 0
+    for i = 2, #list do
+        local a, b = list[i - 1], list[i]
+        local d = dist(a.x, a.z, b.x, b.z)
+        while want <= gone + d and d > 0 do
+            local f = (want - gone) / d
+            out[#out + 1] = { x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f }
+            want = want + step
+        end
+        gone = gone + d
+    end
+    out.length = gone
+    for i, q in ipairs(out) do
+        local a, b = out[i - 1] or closed and out[#out - 1] or q, out[i + 1] or closed and out[2] or q
+        q.yaw = deg(atan2(b.x - a.x, b.z - a.z)) % 360
+    end
+    function out.at(s)
+        if closed then s = s % gone else s = max(0, min(gone, s)) end
+        return out[max(1, min(#out, floor(s / step + 0.5) + 1))]
+    end
+    function out.near(x, z)
+        local best, at = 1e18, 0
+        for i, q in ipairs(out) do local d = (q.x - x) ^ 2 + (q.z - z) ^ 2 if d < best then best, at = d, (i - 1) * step end end
+        return at, sqrt(best)
+    end
+    return out
+end
+
+-- Both sides of the drawing are shut, width metres away, and get dearer halfway there.
+local function strip(g, curves, width)
+    local squares, cell = {}, 200
+    for _, c in ipairs(curves) do for _, q in ipairs(c) do
+        local k = floor(q.x / cell) .. ':' .. floor(q.z / cell)
+        squares[k] = squares[k] or {} squares[k][#squares[k] + 1] = q
+    end end
+    local function free(x, z, least)
+        local r = math.ceil(least / cell)
+        local cx, cz = floor(x / cell), floor(z / cell)
+        for i = cx - r, cx + r do for j = cz - r, cz + r do
+            for _, q in ipairs(squares[i .. ':' .. j] or {}) do if (q.x - x) ^ 2 + (q.z - z) ^ 2 < least * least then return false end end
+        end end
+        return true
+    end
+    for _, c in ipairs(curves) do for i = 1, #c, 3 do
+        local q = c[i] local rx, rz = cos(rad(q.yaw)), -sin(rad(q.yaw))
+        for side = -1, 1, 2 do
+            local x, z = q.x + rx * side * (width + 40), q.z + rz * side * (width + 40)
+            if free(x, z, width + 30) then g:area(x, z, 40) end
+            x, z = q.x + rx * side * width * 0.7, q.z + rz * side * width * 0.7
+            if free(x, z, width * 0.6) then g:area(x, z, width * 0.2, 0.4) end
+        end
+    end end
+end
+
+-- Straight, level places of L metres near metre s of the drawing, the best first. spread: metres along it and beside it, degrees.
+local function places(w, g, c, s, L, spread, set, town)
+    local list = {}
+    for _, most in ipairs({ 7, 14 }) do
+        for i = -4, 4 do for j = -2, 2 do for k = -2, 2 do
+            local at = s + i / 4 * spread[1]
+            local q = c.at(at)
+            local yaw = (q.yaw + k / 2 * spread[3]) % 360
+            local fx, fz, off = sin(rad(yaw)), cos(rad(yaw)), j / 2 * spread[2]
+            local x, z = q.x + fz * off, q.z - fx * off
+            local bx, bz = x - fx * L / 2, z - fz * L / 2
+            local cost, y, low, high = g:straight(bx, bz, yaw, L)
+            if cost and high - low < most then
+                local dry = true
+                for e = -L / 2, L / 2, 20 do for _, d in ipairs({ -12, 12 }) do if dry and w:water(x + fx * e + fz * d, z + fz * e - fx * d) then dry = false end end end
+                if dry then
+                    local side = 1
+                    if town and (town.x - x) * fz - (town.z - z) * fx < 0 then side = -1 end
+                    list[#list + 1] = { x = bx, z = bz, y = y, yaw = yaw, ox = bx + fx * L, oz = bz + fz * L, side = side, length = L, town = town or { x = x, z = z },
+                        cost = 20 * (high - low) + abs(i / 4 * spread[1]) * 0.4 + abs(off) + abs(k / 2 * spread[3]) * 3 }
+                end
+            end
+        end end end
+        if #list > 0 then break end
+    end
+    table.sort(list, function(p, q) if p.cost ~= q.cost then return p.cost < q.cost end if p.x ~= q.x then return p.x < q.x end if p.z ~= q.z then return p.z < q.z end return p.yaw < q.yaw end)
+    local good, bend = {}, set.Bends[#set.Bends]
+    local function away(x, z, yaw, y) return g:escape({ from = { x = x, z = z, yaw = yaw, y = y }, radius = bend.radius, grade = bend.grade, ease = set.Ease, distance = 200, limit = 3000 }) end
+    for _, p in ipairs(list) do
+        if #good >= set.Choice then break end
+        if away(p.ox, p.oz, p.yaw, p.y) and away(p.x, p.z, (p.yaw + 180) % 360, p.y) then good[#good + 1] = p end
+    end
+    return good
+end
+
+-- Lines and straights one after the other as one line with one step. Places between two others lie on the bend between them.
+local function together(list)
+    local p, at, stretches, crossed = {}, 0, {}, {}
+    for _, l in ipairs(list) do
+        local n = #l.places / 4
+        for i = (#p > 0 and 1 or 0), n - 1 do
+            local q = i * 4
+            p[#p + 1] = { s = at + i * l.step, x = l.places[q + 1], y = l.places[q + 2], z = l.places[q + 3], yaw = l.places[q + 4] }
+        end
+        for _, s in ipairs(l.stretches or {}) do
+            local last = stretches[#stretches]
+            if last and last.kind == s.kind and s.kind == 'ground' then last.to = at + s.to last.most = max(last.most or 0, s.most or 0)
+            else local t = {} for k, v in pairs(s) do t[k] = v end t.from, t.to = at + s.from, at + s.to stretches[#stretches + 1] = t end
+        end
+        at = at + (n - 1) * l.step
+    end
+    local n = max(1, floor(at / list[1].step + 0.5))
+    local out = { places = {}, step = at / n, length = at, stretches = stretches, crossings = {}, cost = 0, faults = {} }
+    local k = 1
+    for i = 0, n do
+        local s = min(at, i * out.step)
+        while p[k + 2] and p[k + 1].s <= s do k = k + 1 end
+        local a, b = p[k], p[k + 1]
+        local d = b.s - a.s local t = d > 0 and max(0, min(1, (s - a.s) / d)) or 0
+        local tt, ttt, ya, yb = t * t, t * t * t, rad(a.yaw), rad(b.yaw)
+        local h1, h2, h3, h4 = 2 * ttt - 3 * tt + 1, ttt - 2 * tt + t, 3 * tt - 2 * ttt, ttt - tt
+        local q = #out.places
+        out.places[q + 1] = h1 * a.x + h2 * d * sin(ya) + h3 * b.x + h4 * d * sin(yb)
+        out.places[q + 2] = a.y + (b.y - a.y) * t
+        out.places[q + 3] = h1 * a.z + h2 * d * cos(ya) + h3 * b.z + h4 * d * cos(yb)
+        out.places[q + 4] = (a.yaw + turn(a.yaw, b.yaw) * t) % 360
+    end
+    for _, l in ipairs(list) do out.cost = out.cost + (l.cost or 0) out.radius = l.radius and min(out.radius or 1e9, l.radius) or out.radius end
+    return out
+end
+
+local function straight(p) -- as a line
+    local n = max(1, floor(p.length / 4 + 0.5))
+    local t = { places = {}, step = p.length / n, stretches = { { kind = 'ground', from = 0, to = p.length, most = 0 } } }
+    for i = 0, n do local q, d = #t.places, i * t.step t.places[q + 1], t.places[q + 2], t.places[q + 3], t.places[q + 4] = p.x + sin(rad(p.yaw)) * d, p.y, p.z + cos(rad(p.yaw)) * d, p.yaw end
+    return t
+end
+
+-- How far a line leaves the drawing: the most, and where.
+local function beside(line, c)
+    local most, x, z = 0, nil, nil
+    for i = 1, #line.places, 4 * 8 do
+        local _, d = c.near(line.places[i], line.places[i + 2])
+        if d > most then most, x, z = d, line.places[i], line.places[i + 2] end
+    end
+    return most, x, z
+end
+
+-- The end of a switch: its straight way (Conn_B) or its branch (Conn_C), as a place to go on from.
+local function leaves(sw, branch)
+    local a, R = rad(sw.angle), sw.radius
+    local ahead, off = R * sin(a), branch and sw.hand * R * (1 - cos(a)) or 0
+    local s, c = sin(rad(sw.yaw)), cos(rad(sw.yaw))
+    return { x = sw.x + s * ahead + c * off, z = sw.z + c * ahead - s * off, y = sw.y, yaw = (sw.yaw + (branch and sw.hand * sw.angle or 0)) % 360 }
+end
+
+--- What was drawn, or nil.
+function W.Drawn(w, settings)
+    local own = settings.Lines
+    if type(own) ~= 'table' then
+        local ok, saved = pcall(function() return w:load('raillines') end)
+        own = ok and saved or nil
+    end
+    if type(own) ~= 'table' then return nil end
+    local lines = own.lines or own
+    local good = {}
+    for i, l in ipairs(lines) do
+        local points = type(l) == 'table' and (l.points or l) or nil
+        local fine = type(points) == 'table' and #points >= (l.closed and 3 or 2)
+        if fine then for _, q in ipairs(points) do if type(q) ~= 'table' or type(q.x or q[1]) ~= 'number' or type(q.z or q[2]) ~= 'number' then fine = false end end end
+        if fine then good[#good + 1] = { points = points, closed = l.closed == true, joins = l.joins == true or #good > 0 }
+        else print(('railway: drawn line %d is left out: it needs points { x, z }, two or more, three for a closed one'):format(i)) end
+    end
+    return good[1] and { lines = good, stations = type(own.stations) == 'table' and own.stations or {} } or nil
+end
+
+--- The railway along the drawing, in the same form as W.Main: { stations, lines, towns, closed, junctions, note }.
+function W.Follow(w, drawn, settings)
+    local set = {} for k, v in pairs(W.MainLine) do set[k] = v end
+    for k, v in pairs(W.Drawing) do set[k] = v end
+    for k, v in pairs(settings or {}) do set[k] = v end
+    local note = { searched = 0, looked = 0, faults = {}, left = {} }
+    local function say(...) note.left[#note.left + 1] = string.format(...) end
+    local curves = {}
+    for i, l in ipairs(drawn.lines) do curves[i] = curve(l.points, l.closed) end
+    local land = W.Survey(w, set, curves)
+    local ring = curves[1]
+
+    -- who stops where: every station at the line it is nearest to
+    local stops = {} for i in ipairs(curves) do stops[i] = {} end
+    for _, st in ipairs(drawn.stations) do
+        local line, at, least = nil, nil, set.Reach
+        for i, c in ipairs(curves) do local s, d = c.near(st.x or st[1], st.z or st[2]) if d < least then line, at, least = i, s, d end end
+        if line then stops[line][#stops[line] + 1] = { s = at, name = st.name, town = { x = st.x or st[1], z = st.z or st[2] } }
+        else say('no station for %s: no line within %d m', tostring(st.name), set.Reach) end
+    end
+    if #stops[1] == 0 then
+        local n = max(ring.closed and 3 or 2, floor(ring.length / set.Every + 0.5))
+        for i = 1, n do stops[1][i] = { s = ring.closed and (i - 0.5) * ring.length / n or (i - 1) * ring.length / (n - 1) } end
+    end
+
+    -- where the other lines join: two places on the main line, one for each direction, and one on the line itself
+    local joints = {}
+    for i = 2, #curves do for e = 1, 2 do
+        local c = curves[i]
+        local tip = c.at(e == 1 and 0 or c.length)
+        local s, d = ring.near(tip.x, tip.z)
+        if d < set.Reach then
+            local in_ = c.at(e == 1 and 250 or c.length - 250)
+            local home = ring.at(s)
+            local way = deg(atan2(in_.x - home.x, in_.z - home.z)) % 360
+            local with = turn(home.yaw, way) -- how far a train that goes along the drawing turns to get onto it
+            local function room(a) return set.JoinRadius * math.tan(rad(min(140, abs(a)) / 2)) + 100 end
+            local one, two = room(with), room(180 - abs(with))
+            joints[#joints + 1] = { line = i, e = e, far = max(one, two), hand = with > 0 and 1 or -1 }
+            for k, off in ipairs({ -one, two }) do stops[1][#stops[1] + 1] = { s = s + off, joint = #joints, k = k } end
+        end
+    end end
+    if ring.closed then for _, st in ipairs(stops[1]) do st.s = st.s % ring.length end end
+    -- a station gives way to a switch
+    for _, st in ipairs(stops[1]) do if not st.joint then for _, o in ipairs(stops[1]) do if o.joint then
+        local gap = st.s - o.s if ring.closed then gap = (gap + ring.length / 2) % ring.length - ring.length / 2 end
+        local need = set.StationLength / 2 + set.JoinStraight / 2 + 120
+        if abs(gap) < need then st.s = o.s + (gap < 0 and -need or need) st.moved = true end
+    end end end end
+    if ring.closed then for _, st in ipairs(stops[1]) do st.s = st.s % ring.length end end
+
+    local best, width
+    for _, wide in ipairs(set.Widths) do
+        local g = W.LineGround(w, set, land) strip(g, curves, wide)
+        local sites = {}
+        table.sort(stops[1], function(a, b) return a.s < b.s end)
+        for _, st in ipairs(stops[1]) do
+            local L = st.joint and set.JoinStraight or set.StationLength
+            local found = places(w, g, ring, st.s, L, st.joint and { 60, 40, 8 } or { 200, min(120, wide), 20 }, set, st.town)
+            for _, p in ipairs(found) do p.stop = st end
+            if #found > 0 then sites[#sites + 1] = found elseif wide == set.Widths[#set.Widths] then say('no place for %s', st.joint and 'a switch' or 'the station of ' .. tostring(st.name)) end
+        end
+        if #sites >= 2 then
+            local own = {} for k, v in pairs(set) do own[k] = v end
+            own.Prepare, own.Open = function(grid) strip(grid, curves, wide) end, not ring.closed
+            local one = W.Loop(w, land, sites, 1, own, note, math.huge)
+            if one and (not best or one.cost < best.cost) then best, width = one, wide end
+            if one and #one.left == 0 then break end
+        end
+    end
+    if not best then return { stations = {}, lines = {}, towns = {}, junctions = {}, closed = false, note = note } end
+    for _, l in ipairs(best.left) do note.left[#note.left + 1] = l end
+
+    -- the places of the switches are no stations: the line goes on through them
+    local net = { stations = {}, lines = {}, towns = {}, closed = best.closed, junctions = {}, note = note, cost = best.cost, drawn = true }
+    local all, from = best.stations, {}
+    for _, l in ipairs(best.lines) do from[l.from] = l end
+    local first = nil
+    for _, s in ipairs(all) do if not s.stop.joint and not first then first = s end end
+    if not best.closed then first = all[1] end
+    local here, line, on = first, nil, {}
+    local spots = {}
+    local function station(s)
+        local id = #net.stations + 1
+        net.stations[id] = { id = id, x = s.x, y = s.y, z = s.z, yaw = s.yaw, side = s.side, length = s.length, places = s.places, name = s.stop.name }
+        net.towns[id] = { x = s.stop.town and s.stop.town.x or s.x, z = s.stop.town and s.stop.town.z or s.z, radius = set.TownRadius, station = id, own = s.stop.town ~= nil }
+        return id
+    end
+    if first then
+        local id, seen = station(first), 0
+        while from[here.id] and seen <= #all do
+            seen = seen + 1
+            line = line or { from = id, list = {} }
+            local leg = from[here.id]
+            line.list[#line.list + 1] = leg
+            here = all[leg.to]
+            if here.stop.joint and here ~= first then
+                local before = 0 for _, l in ipairs(line.list) do before = before + (#l.places / 4 - 1) * l.step end
+                spots[#spots + 1] = { stop = here.stop, line = #net.lines + 1, at = before, p = here }
+                line.list[#line.list + 1] = straight(here)
+            end
+            if not here.stop.joint or here == first or not from[here.id] then
+                local whole = together(line.list)
+                whole.id, whole.from, whole.to = #net.lines + 1, line.from, here == first and 1 or station(here)
+                -- the straights with switches stay as they are, whatever else is done to the line
+                whole.fixed = {}
+                for _, s in ipairs(spots) do if s.line == whole.id then whole.fixed[#whole.fixed + 1] = { from = s.at, to = s.at + s.p.length } end end
+                net.lines[whole.id], line, id = whole, nil, whole.to
+            end
+            if here == first then break end
+        end
+    end
+    local most, x, z = 0, nil, nil
+    for _, l in ipairs(net.lines) do local d, a, b = beside(l, ring) if d > most then most, x, z = d, a, b end end
+    say('the drawn line is followed in a strip of %d m; at most %d m beside it%s', width, floor(most), x and (', at %d, %d'):format(floor(x), floor(z)) or '')
+    W.Join(w, net, { drawn = drawn, curves = curves, joints = joints, spots = spots, stops = stops, width = width, land = land, straight = straight, places = places, strip = strip, leaves = leaves, beside = beside, together = together, dist = dist, say = say }, set)
+    return net
+end
