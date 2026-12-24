@@ -108,7 +108,7 @@ Stations = {
 },
 ```
 
-`x` is metres to the right of the track (the platform starts at 2; -1 to 1 is for the trains), `y` blocks above the ground, `z` metres along the track from 0. Parts: `platform`, `ramp`, `wall`, `roof` (with `posts = { { x, z } }`), `storage`, `lever`, `crane`, `lamp`, `sign`, and `blocks` for anything else, drawn in letters:
+`x` is metres to the right of the track (the platform starts at 2; -1 to 1 is for the trains), `y` blocks above the ground, `z` metres along the track from 0. Parts: `platform`, `ramp`, `wall`, `roof` (with `posts = { { x, z } }`), `storage`, `lever`, `crane`, `lamp`, `sign`, `place` (keeps room for something of yours, such as a hopper: `{ 'place', name = 'hopper', x = -5, z = 5, width = 4, length = 5, height = 9 }`), and `blocks` for anything else, drawn in letters:
 
 ```lua
 { 'blocks', x = 4, y = 1, z = 1, layers = { { '#.', '##' }, { '#', '#' } }, legend = { ['#'] = 'woodShapes:cube' } }
@@ -228,7 +228,7 @@ Stations:
 
 | Export | Description |
 |---|---|
-| `GetStations()` / `GetStation(id)` / `GetStationAt(pos, reach)` | `{ id, name, kind, label, owner, lever, pos, yaw, length, ... }` of all, one, or the one at a place. |
+| `GetStations()` / `GetStation(id)` / `GetStationAt(pos, reach)` | `{ id, name, kind, label, owner, lever, pos, yaw, length, places, ... }` of all, one, or the one at a place. `places.hopper = { from, to }`: the corners of the room the freight stop keeps for a hopper, across the track. |
 | `GetStationKinds()` / `RegisterStationKind(name, def)` | The kinds there are; adds one (`true`, or `false, reason`). |
 | `BuildStation(kind, pos, yaw, { name, owner, by, tag })` | Starts building with its middle at `pos` and the platform on the right. `true`, or `false, reason`; then `stationBuilt` or `stationRefused` comes with your `tag`. `by`: the player whose land claims count. |
 | `RemoveStation(id)` / `SetStationName(id, name)` / `SetStationLever(id, 'off'/'load'/'unload')` | `true`, or `false, reason`. |

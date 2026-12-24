@@ -100,6 +100,18 @@ function Parts.crane(plan, p)
     plan:box('crane', x - whole(p.reach, x), h, z, x, h, z)
 end
 
+-- A place kept for something that comes later, such as the hopper of a mine: no blocks, but no other station there, and
+-- GetStation tells where it is. The room of the train stays free here too.
+function Parts.place(plan, p)
+    if type(p.name) ~= 'string' or p.name == '' then error('a place needs a name', 0) end
+    if plan.places[p.name] then error(('there are two places called %s'):format(p.name), 0) end
+    local x, y, z = whole(p.x), whole(p.y, 0), whole(p.z)
+    local x1, y1, z1 = x + whole(p.width, 1) - 1, y + whole(p.height, 1) - 1, z + whole(p.length, 1) - 1
+    if x1 < x or y1 < y or z1 < z or z < 0 or z1 >= plan.length or math.max(math.abs(x), math.abs(x1)) > 40 then error('the place is outside the station', 0) end
+    if x <= S.TrackRow and x1 >= -S.TrackRow and y < S.TrackHeight then error('the place is where the train goes', 0) end
+    plan.places[p.name] = { x, y, z, x1, y1, z1 }
+end
+
 -- A lamp on a wall; at: the side the wall is on.
 function Parts.lamp(plan, p)
     local x, y, z = whole(p.x), whole(p.y, 3), whole(p.z)
@@ -190,7 +202,7 @@ function S.Plan(kind)
     if plans[kind] and plans[kind].def == def then return plans[kind] end
     local length = tonumber(def.length)
     if not length or length < 3 or length > 64 or length ~= math.floor(length) then return nil, 'length is a whole number from 3 to 64' end
-    local plan = setmetatable({ def = def, kind = kind, label = def.label or kind, length = length, map = {}, boxes = {}, floors = {}, points = {}, lamps = {}, signs = {} }, Plan)
+    local plan = setmetatable({ def = def, kind = kind, label = def.label or kind, length = length, map = {}, boxes = {}, floors = {}, points = {}, lamps = {}, signs = {}, places = {} }, Plan)
     for i, p in ipairs(type(def.parts) == 'table' and def.parts or {}) do
         local make = type(p) == 'table' and Parts[p[1]]
         if not make then return nil, ('part %d: there is no part called %s'):format(i, tostring(type(p) == 'table' and p[1] or p)) end
@@ -227,6 +239,9 @@ function S.Plan(kind)
         return a.x < b.x
     end)
     plan.cells, plan.clear, plan.from, plan.to, plan.map = cells, clear, rows[1], rows[2], nil
+    -- the rows no other station may have: its blocks and the places it keeps
+    plan.keepFrom, plan.keepTo = rows[1], rows[2]
+    for _, b in pairs(plan.places) do plan.keepFrom, plan.keepTo = math.min(plan.keepFrom, b[1]), math.max(plan.keepTo, b[4]) end
     plans[kind] = plan
     return plan
 end
@@ -300,6 +315,7 @@ S.Register('freight_stop', {
         { 'sign', x = 4, y = 2, z = 4, at = 'away' },
         { 'lever', x = 3, z = 10 },
         { 'crane', x = 3, z = 12, height = 5 },
+        { 'place', name = 'hopper', x = -5, z = 5, width = 4, length = 5, height = 9 }, -- across the track, for the loading place of a mine
     },
 })
 
