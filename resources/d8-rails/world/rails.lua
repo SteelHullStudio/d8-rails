@@ -10,7 +10,7 @@ W.Ground = {
     Strip = 14,                         -- metres kept free of buildings and streets along the line
     StationStrip = 44, StationBed = 22, -- the same at a station, with room for a platform, a passing loop and a hopper
     Quiet = 40,                         -- no road crosses so close to a station, a bridge or a tunnel
-    RoadsEvery = 150,                   -- roads cross about every so many metres at most
+    RoadsEvery = 300,                   -- on the level roads cross about every so many metres at most
     Deep = 20,                          -- a tunnel deeper than this keeps nothing free above it
     Gravel = 5,                         -- width of the gravel on the map
     Level = 4,                          -- a road at most so far above or below the rails is crossed on the level
@@ -67,6 +67,9 @@ AddWorldStep('first', function(w)
     local set, fence = options('Ground'), options('Fences')
     net = W.Main(w, options('MainLine'))
     if #net.lines == 0 then print('no railway in this world: ' .. (net.note.left[1] or 'no place for two stations')) net = nil return end
+    -- places where a road goes under the line
+    local under, unders, earth = options('Underpasses'), 0, 0
+    for _, line in ipairs(net.lines) do local n, m = W.Raise(w, line, under) unders, earth = unders + n, earth + m end
     -- how the ground lies beside the line, before it is changed: the fences stand past the cuttings and banks
     for _, line in ipairs(net.lines) do
         line.beside = { [-1] = {}, [1] = {} }
@@ -87,28 +90,27 @@ AddWorldStep('first', function(w)
         for _, s in ipairs(line.stretches) do
             -- no strip over a deep tunnel; roads stay away from bridges and mouths
             if s.kind == 'tunnel' and s.most >= set.Deep then
-                local part = piece(line.places, line.step, from, s.from + 12)
-                if part then w:keep({ line = part, width = set.Strip, every = set.RoadsEvery }) end
+                W.KeepRoads(w, line, from, s.from + 12, set.Strip, set.RoadsEvery, under)
                 from = s.to - 12
             end
-            if s.kind == 'bridge' or s.kind == 'tunnel' then
+            if s.kind == 'bridge' and not s.road or s.kind == 'tunnel' then
                 for _, at in ipairs({ s.from, s.to }) do
                     local part = piece(line.places, line.step, at - set.Quiet / 2, at + set.Quiet / 2)
                     if part then w:keep({ line = part, width = set.Strip, cross = false }) end
                 end
             end
         end
-        local part = piece(line.places, line.step, from, line.length)
-        if part then w:keep({ line = part, width = set.Strip, every = set.RoadsEvery }) end
+        W.KeepRoads(w, line, from, line.length, set.Strip, set.RoadsEvery, under)
     end
     for _, s in ipairs(net.stations) do w:keep({ line = ends(s, set.Quiet), width = set.StationStrip, cross = false }) end
     for _, t in ipairs(net.towns) do w:town({ x = t.x, z = t.z, radius = t.radius }) end
     local length, tunnels, bridges = 0, 0, 0
     for _, line in ipairs(net.lines) do length = length + line.length
-        for _, s in ipairs(line.stretches) do if s.kind == 'tunnel' then tunnels = tunnels + 1 elseif s.kind == 'bridge' then bridges = bridges + 1 end end
+        for _, s in ipairs(line.stretches) do if s.kind == 'tunnel' then tunnels = tunnels + 1 elseif s.kind == 'bridge' and not s.road then bridges = bridges + 1 end end
     end
     print(('railway: %.1f km, %d stations, %d tunnels, %d bridges, %s; %d m3 dug, %d m3 filled'):format(length / 1000, #net.stations, tunnels, bridges,
         net.closed and 'one closed loop' or 'not a closed loop', cut, fill))
+    if under.Enabled then print(('railway: %d places for a road to go under it, %d m3 of bank'):format(unders, earth)) end
     for _, why in ipairs(net.note.left) do print('railway: ' .. why) end
 end)
 
@@ -166,7 +168,7 @@ AddWorldStep('ground', function(w)
             crossings[j] = { at = short(c.at), x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), angle = short(c.angle), width = c.width, kind = c.kind, over = short(c.over), level = c.level }
             if c.level then level = level + 1 else bridged = bridged + 1 end
         end
-        for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most) } end
+        for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most), road = s.road } end
         for _, f in ipairs(fences) do posts = posts + f.to - f.from end
         out.lines[i] = { id = line.id, from = line.from, to = line.to, step = line.step, length = line.length, places = shortened(line.places), stretches = stretches, crossings = crossings, fences = fences }
     end

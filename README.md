@@ -124,7 +124,7 @@ On a server that makes its own world, d8-rails can lay a railway into it. It is 
 Config.World.Enabled = true
 ```
 
-One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes less than ten seconds of the time a world needs, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
+One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes less than ten seconds of the time a world needs, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many roads go under the line instead of over it, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
 
 The plan is saved with the world. Any resource can read it, on the server and on the client:
 
@@ -134,7 +134,7 @@ for _, s in ipairs(rails and rails.stations or {}) do print(s.id, s.x, s.y, s.z,
 ```
 
 - `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`.
-- `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
+- `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. A `bridge` with `road = true` is an opening in a low bank, made for a road to go under the line: near one, roads do not cross on the level (`Config.World.Underpasses`). `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
 
 At every start the line is laid from that plan as real track: trains ride it, `FindTrack` finds it, and at a station with a passing loop there is a switch at both ends (`E` beside it, the lever block and `/railswitch` throw it; how it lies is kept over a restart). Nobody can take the track up. A player's game only gets the part around them and draws it with less detail further away. This needs a Day8Core with `PlaceTrackLine`; on an older one the line stays bare ground and the log says so. `Config.World.Track` sets it:
 

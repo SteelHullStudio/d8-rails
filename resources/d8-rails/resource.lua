@@ -48,6 +48,7 @@ world_scripts {
     'world/network.lua',
     'world/mainline.lua',
     'world/sidings.lua',
+    'world/underpasses.lua',
     'world/fences.lua',
     'world/crossings.lua',
     'world/rails.lua',

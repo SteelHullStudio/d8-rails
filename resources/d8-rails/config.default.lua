@@ -227,8 +227,11 @@ Config = {
         Siding = { Enabled = true, Away = 5, Radius = 60 },
         -- Fences on both sides; Hole: the share that is gone in the wild, Town: so near to a town they are whole.
         Fences = { Enabled = true, Away = 4, Hole = 0.35, Town = 420 },
-        -- Metres kept free of buildings along the line and at a station, and between two roads that cross it.
-        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 150 },
+        -- Metres kept free of buildings along the line and at a station, and between two roads that cross it on the level.
+        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300 },
+        -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
+        -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
+        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
         -- The track of the world's railway. Enabled = false: the line stays bare ground. Sidings: lay the second track at
         -- the stations. Throw = false: players cannot throw its switches on foot (scripts and /railswitch still can).
         -- Tolerance: metres the track may pass from the plan. Model: one straight of track that is bent along the line
