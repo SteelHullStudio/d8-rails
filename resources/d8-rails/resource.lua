@@ -2,7 +2,7 @@
 name 'd8-rails'
 version '0.4.0'
 author 'Steel Hull Studio'
-description 'Buildable railway with multiple locomotives, cargo wagons, passenger coaches, switches, crossing barriers and repairable wrecks'
+description 'Buildable railway with locomotives, cargo wagons, passenger coaches, observation caboose, weapon wagons, switches, crossing barriers and repairable wrecks'
 game_version '3.5'
 
 config 'config.lua'
