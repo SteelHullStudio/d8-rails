@@ -106,8 +106,10 @@ function pack.barriers(g)
             yaw = b.yaw or 0,
             kind = b.kind or 'gate',
             name = b.name or 'Crossing',
-            closed = m and (m.state == 'closed' or m.state == 'closing') or (not m and b.closed == true),
+            -- one that worked by itself starts open: a train may not find it shut after a restart
+            closed = not b.auto and (m and (m.state == 'closed' or m.state == 'closing') or (not m and b.closed == true)),
             owner = b.owner,
+            electric = b.electric,
         }
     end
     for _, b in ipairs(g.kept) do list[#list + 1] = b end

@@ -112,6 +112,14 @@ Config = {
     BarrierRange = 25.0,
     -- Kept with a road crossing; since Crossings below the seconds count, not this distance (metres).
     RoadCrossingRadius = 30.0,
+    -- Electricity: a barrier players placed and a switch work by themselves while a wired power block with power stands
+    -- beside them (relay, Railway Switch Control Box, any block of a mod that is on the grid). Without it: by hand.
+    Electric = {
+        Reach = 4,                   -- metres from the barrier or switch to that block
+        KeepSeconds = 2,             -- how long an answer is used again
+        RemoteNeedsPower = true,     -- from the cab (more than 8 m away) and with a control box only with power
+        SwitchesByThemselves = true, -- a switch with power sets itself for a train that comes out of a branch
+    },
     -- Level crossings: barriers of kind 'road' work by themselves, at the speed the train really has.
     Crossings = {
         Enabled = true,      -- false: road barriers follow Day8Core's own rule (RoadCrossingRadius)

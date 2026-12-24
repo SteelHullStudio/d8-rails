@@ -311,6 +311,7 @@ local function restorePersistence()
                     name = b.name or 'Crossing',
                     closed = b.closed == true,
                     owner = b.owner,
+                    electric = b.electric == nil and b.owner ~= nil or b.electric == true, -- those players placed
                     skipSave = true,
                 })
                 if bid then

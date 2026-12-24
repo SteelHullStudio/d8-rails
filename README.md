@@ -30,6 +30,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `AllowRaisedTrack` (`true`): pieces that continue the end of existing track need no ground below, so ramps stack and lines run over bridges and viaducts. A block in the way still refuses the piece. `false`: they need solid ground too.
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
 - `Crossings`: level crossings that work by themselves (barriers of kind `road`). Lamps and bell `Warn` (`20`) seconds before the train at its real speed and at least `WarnMetres` (`60`) before it, arms down after `Arm` (`5`) seconds, down at the latest `Closed` (`8`) seconds before the train, up `Open` (`3`) seconds after the last wagon. An arm waits for a player or a vehicle under it, and goes up again for a vehicle on the rails. `Power = false`: dead and silent.
+- `Electric`: barriers players place and switches work by themselves while they are connected to electricity, else by hand. Connected: a wired power block with power within `Reach` (`4`) metres, such as an electric wire relay or the Railway Switch Control Box. It works with the game's own power, Day8's grid and blocks of mods on either. With power a barrier follows the trains, a switch sets itself for a train that comes out of a branch, and both can be worked from the cab or a control box. Without it a barrier shut by hand stops trains, and the driver has to get out (`RemoteNeedsPower = false`: not).
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
 
@@ -267,7 +268,8 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `SetManagedSwitch(pieceId, branch)` | Throws a switch and updates persistence & interaction prompts. |
 | `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. A barrier already on that side of the crossing is returned instead: `barrierId, nil, true`. `options.persist = false` keeps it out of the save. |
 | `GetCrossings()` | The level crossings: `{ { id, name, position, state, seconds, power, barriers } }`. `state` is `open`, `warning`, `closing` or `closed`; `seconds` is how long until the next train, `nil` when none comes. |
-| `SetCrossingPower(id, on)` | Takes the power of one crossing away or gives it back. Kept until the resource restarts. |
+| `SetCrossingPower(id, on)` | Says whether a crossing has power; `nil` looks at the network again. Kept until the resource restarts. |
+| `SetSwitchPower(pieceId, on)` / `IsSwitchPowered(pieceId)` | The same for a switch. For electricity Day8 cannot see: `true` or `false` says so, `nil` looks at the network again. |
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
 | `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |
 
@@ -289,6 +291,7 @@ Stations:
 - `d8-rails:goodsMoved(id, carId, 'load'/'unload', count, { [item] = count })`
 
 - `d8-rails:crossingClosing(id, seconds, trainId)`: a level crossing begins to warn, the train is there in `seconds`; `d8-rails:crossingOpened(id)`: it is free again
+- `d8-rails:switchSetItself(pieceId, branch, trainId)`: a switch with power set itself for a train
 - `d8-rails:trainSpawned(trainId, consist, options)`
 - `d8-rails:trainDeleted(trainId)`
 - `d8-rails:driverEntered(source, trainId)`

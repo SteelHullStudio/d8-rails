@@ -429,6 +429,10 @@ AddEventHandler('blockActivated', function(player, block)
             Notify(source, 'No railway switch within 20 m.')
             return true
         end
+        if not RailsRemoteWorks(RailsSwitchPowered(bestId), bpos) then
+            RailsNoPower(source)
+            return true
+        end
         local ok, branchOrErr = RailsSetSwitchInternal(bestId, nil)
         if ok then
             local rec = RailsState.switches[bestId]
@@ -695,6 +699,11 @@ RegisterNetEvent('d8-rails:toggleSwitch', {
         return
     end
 
+    local rec = RailsState.switches[targetId]
+    if rec and rec.pos and RailsDist3(rec.pos, p.position) > 8.0 and not RailsRemoteWorks(RailsSwitchPowered(targetId)) then
+        RailsNoPower(source)
+        return
+    end
     local ok, branchOrErr = RailsSetSwitchInternal(targetId, nil)
     if ok then
         local rec = RailsState.switches[targetId]

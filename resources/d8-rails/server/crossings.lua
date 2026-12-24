@@ -44,7 +44,7 @@ local near = {} -- train id -> { at, reach, length, list = { { c, need, at, v } 
 local function gather()
     stale, near = false, {}
     local ids, old = {}, crossings
-    for id, b in pairs(RailsState.barriers) do if b.kind == 'road' and b.markerId then ids[#ids + 1] = id end end
+    for id, b in pairs(RailsState.barriers) do if (b.kind == 'road' or b.electric) and b.markerId then ids[#ids + 1] = id end end
     table.sort(ids)
     crossings = {}
     for _, id in ipairs(ids) do
@@ -54,7 +54,7 @@ local function gather()
             for _, c in pairs(crossings) do if not home and dist(c.pos, m.position) <= C('Together') then home = c end end
             if not home then
                 local at = FindTrack(m.position, 3.0)
-                home = old[id] or { id = id, state = 'open', power = true }
+                home = old[id] or { id = id, state = 'open' }
                 home.pos, home.yaw, home.barriers, home.points, home.wide, home.name = m.position, at and at.heading or 0, {}, {}, 0, b.name
                 crossings[id] = home
             end
@@ -67,9 +67,27 @@ local function gather()
                 home.points[#home.points + 1] = m.position
             end
             -- the core would work it by itself, always at the same distance; from here on it waits for this file
-            if not b.auto and C('Enabled') then b.auto = true SetRailBarrier(b.markerId, b.down == true) end
+            if not b.auto and C('Enabled') and b.kind == 'road' then b.auto = true SetRailBarrier(b.markerId, b.down == true) end
         end
     end
+end
+
+-- Has a crossing power? What a resource said of it, else a barrier that needs none (kind 'road'), else the network: one
+-- barrier that is connected is enough for all of them.
+local function hasPower(c)
+    if not C('Power') then return false end
+    if c.power ~= nil then return c.power end
+    for _, b in ipairs(c.barriers) do if not b.electric or RailsBarrierPowered(b) then return true end end
+    return false
+end
+
+function RailsCrossingPowered(b)
+    if not C('Enabled') then return false end
+    if stale then gather() end
+    for _, c in pairs(crossings) do
+        for _, o in ipairs(c.barriers) do if o == b then return hasPower(c) end end
+    end
+    return RailsBarrierPowered(b) and true or false
 end
 
 -- How far the core looks along the track. An older one stops at 100 m; from there on it is guessed out of the direction.
@@ -174,6 +192,7 @@ local function open(c)
     for _, b in ipairs(c.barriers) do b.byHand = nil arm(b, false) end
     c.state, c.since = 'open', nil
     lamps(c, false)
+    if not hasPower(c) then for _, b in ipairs(c.barriers) do RailsBarrierWorks(b, false) end end
     TriggerEvent('d8-rails:crossingOpened', c.id)
 end
 
@@ -185,6 +204,7 @@ local function work(c, at)
     c.last = at
     if c.state == 'open' then
         c.state, c.since = 'warning', at
+        for _, b in ipairs(c.barriers) do RailsBarrierWorks(b, true) end
         lamps(c, true)
         TriggerEvent('d8-rails:crossingClosing', c.id, c.need, c.train)
     end
@@ -210,7 +230,7 @@ local function look()
     if not next(crossings) then return end
     local at = now()
     for _, c in pairs(crossings) do c.need, c.covered = nil, false end
-    if C('Power') then
+    do
         local warn, metres = C('Warn') + C('Tick'), C('WarnMetres')
         for train in pairs(RailsState.trains) do
             local kmh = GetTrainMotion(train)
@@ -230,8 +250,8 @@ local function look()
                 end
                 for _, e in ipairs(mine.list) do
                     local c = e.c
-                    if c.power then
-                        local d, need = dist(lead, c.pos), nil
+                    local d, need = dist(lead, c.pos), nil
+                    if d <= max(reach * 1.4, mine.length + C('Together')) and hasPower(c) then
                         if d <= mine.length + C('Together') then
                             live = live or GetTrain(train)
                             for _, p in ipairs(c.points) do if live and covers(live, p) then need, c.covered = 0, true break end end
@@ -275,17 +295,18 @@ exports('GetCrossings', function()
     for id, c in pairs(crossings) do
         local list = {}
         for i, b in ipairs(c.barriers) do list[i] = b.id end
-        out[#out + 1] = { id = id, name = c.name, position = c.pos, state = c.state, seconds = c.need, power = C('Power') and c.power, barriers = list }
+        out[#out + 1] = { id = id, name = c.name, position = c.pos, state = c.state, seconds = c.need, power = hasPower(c), barriers = list }
     end
     table.sort(out, function(a, b) return a.id < b.id end)
     return out
 end)
 
---- Power of one crossing. Without it the arms stand up and the lamps are dark, whatever comes.
+--- Power of one crossing, for electricity that Day8 cannot see: true, false, or nil to look at the network again. Without
+--- it the lamps are dark, the arms go up, and who placed them works them by hand.
 exports('SetCrossingPower', function(id, on)
     if stale then gather() end
     local c = crossings[tonumber(id) or 0]
     if not c then return false end
-    c.power = on ~= false
+    if on == nil then c.power = nil else c.power = on == true end
     return true
 end)

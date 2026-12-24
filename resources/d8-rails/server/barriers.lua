@@ -237,6 +237,7 @@ function RailsSpawnBarrier(pos, yaw, options)
         name = name,
         closed = closed,
         owner = options.owner,
+        electric = kind == 'gate' and options.electric == true or nil, -- works by itself while it is connected to power
     }
     -- options.persist = false: kept out of the save (a barrier another resource puts up for a while)
     if options.persist == false then barrier.persist = false end
@@ -275,8 +276,26 @@ function RailsRemoveBarrier(barrierId)
     end
     RailsRemovePoint('d8rails:bar:' .. tostring(barrierId))
     RailsState.barriers[barrierId] = nil
+    if RailsForgetPower then RailsForgetPower('b' .. barrierId) end
     if RailsCrossingsChanged then RailsCrossingsChanged() end
     RailsSaveDrop('barriers', b)
+    return true
+end
+
+-- A barrier that players placed is a gate (shut, it stops trains) and with power a road barrier (shut, it stops the road).
+function RailsBarrierWorks(b, itself)
+    local kind = itself and 'road' or 'gate'
+    if not b.electric or (b.mark or 'gate') == kind then return true end
+    local old = GetTrackMarker(b.markerId)
+    local at = FindTrack(old and vector3(old.position.x, old.position.y, old.position.z) or vector3(b.pos.x, b.pos.y, b.pos.z), 8.0)
+    local marker = at and AddTrackMarker(kind, at, { name = b.name, closed = b.closed == true, radius = Config.RoadCrossingRadius or 30.0 })
+    if not marker then return false end
+    RemoveTrackMarker(b.markerId)
+    RailsState.barrierByMarker[b.markerId] = nil
+    RailsState.barrierByMarker[marker] = b.id
+    b.markerId, b.mark, b.auto, b.byHand, b.warns = marker, kind, itself or nil, nil, false
+    b.down = itself and b.closed == true or false
+    if itself then SetRailBarrier(marker, b.down) end -- a road marker always begins open
     return true
 end
 
@@ -288,6 +307,7 @@ function RailsToggleBarrier(barrierId, closed)
     if wantClosed == nil then
         wantClosed = not (m and (m.state == 'closed' or m.state == 'closing'))
     end
+    if b.electric then RailsBarrierWorks(b, RailsCrossingPowered(b)) end
     local ok = SetRailBarrier(b.markerId, wantClosed)
     if ok then
         b.closed = wantClosed
@@ -307,7 +327,7 @@ AddEventHandler('railBarrierChanged', function(markerId, state)
     b.closed = (state == 'closed' or state == 'closing')
     applyBarrierVisuals(b, state)
     -- a road crossing follows the trains by itself: nothing to remember
-    if b.kind ~= 'road' then RailsSaveTouch('barriers', b) end
+    if b.kind ~= 'road' and not b.auto then RailsSaveTouch('barriers', b) end
 end)
 
 -- On-foot interaction at the barrier post.
@@ -337,12 +357,14 @@ RegisterNetEvent('d8-rails:toggleCabBarrier', {
     if not train or not train.front then return end
 
     local range = Config.BarrierRange or 25.0
-    local toggled = 0
+    local toggled, dead = 0, false
     for bid, b in pairs(RailsState.barriers) do
         local m = b.markerId and GetTrackMarker(b.markerId)
         local refPos = (m and m.position) or b.pos
         if RailsDist3(refPos, train.front) <= range then
-            if RailsToggleBarrier(bid, nil) then
+            if b.electric and not RailsRemoteWorks(RailsCrossingPowered(b)) then
+                dead = true
+            elseif RailsToggleBarrier(bid, nil) then
                 toggled = toggled + 1
             end
         end
@@ -350,6 +372,8 @@ RegisterNetEvent('d8-rails:toggleCabBarrier', {
 
     if toggled > 0 then
         Notify(source, toggled == 1 and 'Toggled crossing barrier.' or ('Toggled %d crossing barriers.'):format(toggled))
+    elseif dead then
+        RailsNoPower(source)
     else
         Notify(source, ('No crossing barrier within %d m.'):format(math.floor(range)))
     end
@@ -386,6 +410,7 @@ RegisterNetEvent('d8-rails:placeBarrier', {
         end
         local bid, err, reusedExisting = RailsSpawnBarrier(pos, D8Rails.SnapYaw45(yaw), {
             kind = autoRoad and 'road' or 'gate',
+            electric = true,
             owner = GetPlayerSteamId(source),
         })
         if not bid then
