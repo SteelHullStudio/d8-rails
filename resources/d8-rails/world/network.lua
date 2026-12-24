@@ -76,7 +76,7 @@ end
 function W.Search(g, from, to, set, note)
     local why = nil
     for try = 1, 4 do
-        local line, no = g:path({ from = from, to = to, radius = set.Radius, grade = set.Grade, ease = set.Ease, free = set.Free or 60, limit = set.Limit })
+        local line, no = g:path({ from = from, to = to, radius = set.Radius, grade = set.Grade, ease = set.Ease, rounding = set.Rounding, free = set.Free or 60, limit = set.Limit })
         note.searched = note.searched + 1
         note.looked = note.looked + (line and line.looked or 0)
         if not line then return nil, why or no end
