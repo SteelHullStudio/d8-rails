@@ -84,6 +84,13 @@ local RECIPES = {
         ingredients = { resourceForgedIron = 4, resourceWood = 10 },
     },
     {
+        item = 'd8railStationPlan',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 10,
+        ingredients = { resourcePaper = 10, resourceForgedIron = 2 },
+    },
+    {
         item = 'd8railSwitchControlBox',
         count = 1,
         craft_area = 'workbench',

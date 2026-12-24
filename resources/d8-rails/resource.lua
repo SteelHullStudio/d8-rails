@@ -30,6 +30,8 @@ server_scripts {
     'server/barriers.lua',
     'server/trains.lua',
     'server/storage.lua',
+    'server/stations.lua',
+    'server/freight.lua',
     'server/cars.lua',
     'server/owners.lua',
     'server/wrecks.lua',
@@ -43,5 +45,6 @@ server_scripts {
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
+    'client/stations.lua',
     'client/main.lua',
 }

@@ -380,3 +380,129 @@ html, body {
     color: var(--faint);
     font-size: 12px;
 }
+
+.mini-btn:disabled {
+    color: var(--faint);
+    background: none;
+    cursor: default;
+}
+
+.mini-btn.on {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+}
+
+.col-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+}
+
+/* Station: the lever and the carts at the platform */
+.lever {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.lever .col-label {
+    margin-right: 4px;
+}
+
+.station-carts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 132px;
+    padding: 8px;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--border);
+}
+
+/* Station: the question before it is built */
+.ask-modal {
+    width: 440px;
+    max-width: 92vw;
+    background: var(--bg);
+}
+
+.ask-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 64vh;
+    padding: 14px 16px;
+    overflow-y: auto;
+}
+
+.ask-name {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 4px;
+}
+
+.ask-name input {
+    padding: 7px 9px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    outline: none;
+}
+
+.ask-name input:focus {
+    border-color: var(--accent);
+}
+
+.ask-changed {
+    padding: 7px 9px;
+    font-size: 12px;
+    border-left: 3px solid var(--accent);
+    background: var(--panel);
+}
+
+.ask-list {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 4px;
+}
+
+.ask-line {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 0;
+    font-size: 13px;
+    border-bottom: 1px solid var(--border);
+}
+
+.ask-line span:last-child {
+    color: var(--muted);
+    text-align: right;
+}
+
+.ask-line.bad span:last-child {
+    color: var(--accent-hover);
+}
+
+.ask-note {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.ask-foot {
+    justify-content: flex-end;
+    gap: 8px;
+    border-top: 1px solid var(--border);
+    border-bottom: none;
+}
+
+.btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}

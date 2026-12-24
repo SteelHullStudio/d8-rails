@@ -264,6 +264,7 @@ D8Rails.Items = {
     LocoShunter = 'd8railLocoShunter',
     KitEngine = 'd8railKitEngine',
     KitRunningGear = 'd8railKitRunningGear',
+    StationPlan = 'd8railStationPlan',
 }
 
 -- Rolling stock definitions (exact dimensions from data/pieces.json).

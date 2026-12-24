@@ -178,6 +178,35 @@ Config = {
     OwnerCheck = { resource = 'orp-railways', export = 'CanUseRailCar' },
 
     -- =========================================================================
+    -- Stations: a platform along the track with a storage that loads and unloads the carts standing at it
+    -- =========================================================================
+    Stations = {
+        Enabled = true,
+        -- Who may build one with the station plan in hand: 'everyone' or 'staff' (admins and the ace d8-rails.staff).
+        Build = 'everyone',
+        -- Who may open the storage and set the lever of a player's station: 'everyone', 'owner' or 'party', as Cargo.Access
+        -- above; nil: the same as Cargo.Access. A cart keeps its own rule: nobody empties somebody else's cart with a station.
+        Access = nil,
+        -- true: the builder pays what the kind of station costs. What was paid comes back when it is taken away.
+        Cost = true,
+        -- For so many minutes /railstation undo takes the last station away again, with the track that was laid for it.
+        UndoMinutes = 10,
+        -- How far (metres) from the builder the middle of a station may be.
+        Reach = 16,
+        -- What a builder may be asked about at most: so many blocks of ground dug away, so many other blocks replaced, and so
+        -- many blocks filled in under a floor where the ground is lower. More than that: choose a flatter place.
+        MaxGround = 150, MaxReplace = 60, Foundation = 4,
+        -- The lever: so many items a second go between the storage and the cart, and so many at most into one cart
+        -- (0: as many as there are). By hand everything goes at once.
+        ItemsPerSecond = 25, MaxPerCart = 1000,
+        -- Stations on the map (every map that shows the server's marks, such as d8-map and d8-minimap) and on the compass.
+        Map = { Show = true, Compass = false, Icon = 'ui_game_symbol_map_trader', Color = { r = 227, g = 86, b = 26 } },
+        -- Kinds of stations of your own, and false for one you do not want: Kinds = { freight_stop = false, my_halt = { ... } }.
+        -- The README shows how to make one.
+        Kinds = {},
+    },
+
+    -- =========================================================================
     -- The driver's view in the cab (V switches between outside and first person). Without this section, or with a value
     -- Day8 does not take, the values below are used. A Day8Core older than these views ignores Eye, Camera and Hands.
     -- =========================================================================

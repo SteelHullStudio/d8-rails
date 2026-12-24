@@ -405,6 +405,7 @@ CreateThread(function()
     if RailsInitEconomy then RailsInitEconomy() end
     if RailsInitWrecks then RailsInitWrecks() end
     if RailsInitFirstWrecks then RailsInitFirstWrecks() end
+    if RailsInitStations then RailsInitStations() end
     RailsState.ready = true
     RailsLog('Ready.')
 
@@ -414,6 +415,7 @@ CreateThread(function()
         pass = pass + 1
         if RailsState.drove and pass % 4 == 0 then RailsMarkDirty('trains') end
         if RailsSettleStorage then RailsSettleStorage() end
+        if RailsSaveMoved then RailsSaveMoved() end
         RailsSaveAll(false, function() Wait(0) end)
     end
 end)

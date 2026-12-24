@@ -148,6 +148,31 @@ function RailsMoveGoods(from, to, count, slots)
     return moved, what
 end
 
+-- For scripts: puts items into a storage with room for `slots` kinds, and takes them out by name. Both return how many.
+function RailsStoreAdd(sid, item, slots)
+    local store = RailsState.cartStorage[sid]
+    local count = math.floor(tonumber(item.count) or 0)
+    if not store or count < 1 or type(item.name) ~= 'string' then return 0 end
+    if not hasKind(store, item) and #store.items >= slots then return 0 end
+    putIn(store, newItem(item.name, count, item))
+    RailsSaveStore(sid)
+    return count
+end
+
+function RailsStoreTake(sid, name, count)
+    local store, taken = RailsState.cartStorage[sid], 0
+    for i = #(store and store.items or {}), 1, -1 do
+        local e = store.items[i]
+        if e.name == name and e.save ~= false and taken < count then
+            local n = math.min(count - taken, tonumber(e.count) or 0)
+            taken = taken + n
+            takeOut(store.items, e, n)
+        end
+    end
+    if taken > 0 then RailsSaveStore(sid) end
+    return taken
+end
+
 -- How many items lie in a storage, and how many kinds.
 function RailsStoreSize(sid)
     local store, n = RailsState.cartStorage[sid], 0
