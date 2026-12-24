@@ -202,7 +202,8 @@ function RailsSpawnBarrier(pos, yaw, options)
     end
 
     local kind = (options.kind == 'road') and 'road' or 'gate'
-    local closed = options.closed == true
+    -- a road crossing follows the trains: it begins open
+    local closed = options.closed == true and kind ~= 'road'
     local name = options.name or ('Crossing #' .. tostring(RailsState.nextBarrierId))
     local markerId, err = AddTrackMarker(kind, tp, {
         name = name,
@@ -240,6 +241,7 @@ function RailsSpawnBarrier(pos, yaw, options)
     if options.persist == false then barrier.persist = false end
     RailsState.barriers[id] = barrier
     RailsState.barrierByMarker[markerId] = id
+    if RailsCrossingsChanged then RailsCrossingsChanged() end
 
     local initialState = closed and 'closed' or 'open'
     RailsAddPoint('d8rails:bar:' .. tostring(id), {
@@ -272,6 +274,7 @@ function RailsRemoveBarrier(barrierId)
     end
     RailsRemovePoint('d8rails:bar:' .. tostring(barrierId))
     RailsState.barriers[barrierId] = nil
+    if RailsCrossingsChanged then RailsCrossingsChanged() end
     RailsSaveDrop('barriers', b)
     return true
 end
@@ -287,6 +290,8 @@ function RailsToggleBarrier(barrierId, closed)
     local ok = SetRailBarrier(b.markerId, wantClosed)
     if ok then
         b.closed = wantClosed
+        -- worked by hand: it stays so until the crossing has opened again
+        if b.auto then b.byHand, b.down = true, wantClosed end
         RailsSaveTouch('barriers', b)
     end
     return ok

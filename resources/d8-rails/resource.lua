@@ -30,6 +30,7 @@ server_scripts {
     'server/worldline.lua',
     'server/autocomplete.lua',
     'server/barriers.lua',
+    'server/crossings.lua',
     'server/trains.lua',
     'server/storage.lua',
     'server/stations.lua',
