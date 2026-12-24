@@ -187,11 +187,11 @@ Look at a locomotive or mine cart within about 5 m and the game's own interactio
 
 On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what stands on the track in front of its leading end, within `HalfWidth` (1.6 m) of the centre line:
 
-- **Zombies and animals** are knocked off the track. Damage (`speed x DamagePerKmh`, 30 km/h = 120) needs a Day8Core with `DamageEntity`; on older cores they are only pushed.
+- **Zombies and animals** are run over: `speed x DamagePerKmh x ZombieDamageScale` (30 km/h = 240), thrown ahead and off the track as a ragdoll from `RagdollKmh` (`ThrowForward`, `ThrowAside`, `ThrowUp`), and from `GoreKmh` (25 km/h) they lose limbs, at most `GoreLimbs`. `Gore = false` keeps them whole and without blood. The driver gets the kill, with `KillXp` of the experience. This needs Day8Core 0.7.246 (`DamageEntity`); on older cores they are only pushed aside.
 - **Players** take `PlayerDamageScale` of it (30 km/h = 60) as bashing damage, are knocked over from `RagdollKmh` (8 km/h) and pushed aside. Players kept safe or held by a resource (`SetPlayerSafe`, `SetPlayerHeld`) are never hit; with `RespectPvP` and the game's Player Killing set to No Killing they are pushed but not hurt. The driver and the hit player are told.
 - **Vehicles** take `VehicleDamageScale` of it (health never below 1), are pushed, and stop the train for `VehicleStopMs` (`StopOnVehicle`).
 
-After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage)`. `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
+After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)` (`died` for zombies and animals). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
 
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
 

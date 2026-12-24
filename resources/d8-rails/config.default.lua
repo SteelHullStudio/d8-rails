@@ -291,10 +291,24 @@ Config = {
         Vehicles = true,
         -- slower than this nothing is hit (a train creeping up just stops against it)
         MinSpeedKmh = 3,
-        -- damage = speed (km/h) x DamagePerKmh, at most MaxDamage (30 km/h: 120). Zombies and animals take damage only
-        -- on a Day8Core with DamageEntity; until then they are knocked aside.
+        -- damage = speed (km/h) x DamagePerKmh, at most MaxDamage (30 km/h: 120)
         DamagePerKmh = 4,
         MaxDamage = 1000,
+        -- zombies and animals take this multiple of it (30 km/h: 240). This and what follows needs a Day8Core with
+        -- DamageEntity (0.7.246); before it they are only pushed aside.
+        ZombieDamageScale = 2.0,
+        -- from RagdollKmh up they are thrown as a ragdoll: these shares of the train's speed ahead, aside and up. One that
+        -- lives lies there for RagdollSeconds.
+        ThrowForward = 1.1,
+        ThrowAside = 0.35,
+        ThrowUp = 0.15,
+        RagdollSeconds = 3,
+        -- blood, and from GoreKmh up limbs come off: one, and one more for every 15 km/h on top, at most GoreLimbs (0 to 5)
+        Gore = true,
+        GoreKmh = 25,
+        GoreLimbs = 3,
+        -- the share of the experience the driver gets for a kill (0: none)
+        KillXp = 0.5,
         -- players take this share of it (30 km/h: 60) and are knocked over from RagdollKmh up. Safe or held players
         -- (SetPlayerSafe / SetPlayerHeld) are never hit; with RespectPvP and the game's Player Killing set to
         -- "No Killing" they are only pushed off the track, not hurt.
@@ -305,7 +319,7 @@ Config = {
         VehicleDamageScale = 2.0,
         StopOnVehicle = true,
         VehicleStopMs = 2500,
-        -- how hard things are pushed off the track (0: not at all)
+        -- how hard everything is thrown or pushed off the track (0: not at all)
         Knockback = 1.0,
         -- after hitting a zombie, animal or player the train brakes this hard for HitBrakeMs
         SlowOnHit = 0.6,

@@ -1,5 +1,6 @@
 -- d8-rails collisions: a moving train or cart hits what stands on the track in front of it (Config.Collision).
--- Zombies and animals are pushed aside (and damaged when Day8Core has DamageEntity), players are hurt and knocked
+-- Zombies and animals are run over: damaged, thrown ahead as a ragdoll and torn (Day8Core with DamageEntity; before it
+-- they are only pushed aside), players are hurt and knocked
 -- over (never while safe or held, and not hurt when PvP is off), vehicles are damaged and pushed and stop the train.
 -- The train brakes on every hit. With Collision.Enabled = false nothing is hit.
 
@@ -174,7 +175,32 @@ local function push(id, t, kmh, scale)
     if k <= 0 then return end
     local power = math.min(12, 1.5 + kmh / 6) * k
     local sx, sz = t.dz * t.side, -t.dx * t.side -- right-hand normal times side
-    ApplyForceToEntity(id, (sx + t.dx * 0.5) * power, math.min(4, 1 + kmh / 20) * k, (sz + t.dz * 0.5) * power)
+    -- low: who is not a ragdoll sails through the air standing up
+    ApplyForceToEntity(id, (sx + t.dx * 0.5) * power, math.min(1.5, 0.5 + kmh / 40) * k, (sz + t.dz * 0.5) * power)
+end
+
+-- Runs over a zombie or animal: hurt the game's own way, thrown ahead and off the track as a ragdoll, and from GoreKmh up
+-- it loses limbs. Returns the health it took and whether it died; nil when it was dead already.
+local function runOver(t, kmh, damage, driver)
+    local cfg = C()
+    local speed, throw = kmh / 3.6, math.max(0, num(cfg.Knockback, 1.0))
+    local falls = kmh >= num(cfg.RagdollKmh, 8)
+    local velocity = nil
+    if falls and throw > 0 then
+        local ahead, aside = speed * num(cfg.ThrowForward, 1.1) * throw, speed * num(cfg.ThrowAside, 0.35) * throw
+        local sx, sz = t.dz * t.side, -t.dx * t.side -- right-hand normal times side
+        velocity = vector3(t.dx * ahead + sx * aside, math.min(6, speed * num(cfg.ThrowUp, 0.15)) * throw, t.dz * ahead + sz * aside)
+    end
+    local limbs, gore = 0, num(cfg.GoreKmh, 25)
+    if cfg.Gore ~= false and kmh >= gore then
+        -- one limb at GoreKmh, one more for every 15 km/h on top of it
+        limbs = math.min(5, math.max(0, math.floor(num(cfg.GoreLimbs, 3))), 1 + math.floor((kmh - gore) / 15))
+    end
+    local amount = math.max(1, math.min(num(cfg.MaxDamage, 1000), math.floor(damage * num(cfg.ZombieDamageScale, 2.0) + 0.5)))
+    return DamageEntity(t.e.id, amount, {
+        type = 'crushing', velocity = velocity, ragdoll = falls and num(cfg.RagdollSeconds, 3) or 0,
+        dismember = limbs, blood = cfg.Gore ~= false, by = driver, xp = num(cfg.KillXp, 0.5),
+    })
 end
 
 -- One hit. Returns how the train should react: 'stop' (vehicle), 'slow', or nil (not hit after all).
@@ -221,15 +247,16 @@ function RailsCollisionHit(trainId, t, kmh)
     end
 
     -- zombie or animal
-    hitAt[e.id] = now
-    local dealt = 0
-    if type(DamageEntity) == 'function' and damage >= 1 then
-        -- Day8Core with DamageEntity: hurt (or kill) it the game's way
-        local ok = pcall(DamageEntity, e.id, damage, { type = 'bashing' })
-        if ok then dealt = damage end
+    if type(DamageEntity) == 'function' then
+        local dealt, died = runOver(t, kmh, damage, st and st.driver)
+        if not dealt then return nil end -- it was dead already: the train rolls on
+        hitAt[e.id] = now
+        TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, dealt, died == true)
+        return 'slow'
     end
+    hitAt[e.id] = now
     push(e.id, t, kmh, 1.0)
-    TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, dealt)
+    TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, 0, false)
     return 'slow'
 end
 
