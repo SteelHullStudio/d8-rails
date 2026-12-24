@@ -36,6 +36,17 @@ local function resolveBlastParticle()
     return nil
 end
 
+local function spawnMuzzleSmoke(pos)
+    if type(pos) ~= 'table' or not pos.x or type(CreateObject) ~= 'function' then return end
+    local ok, obj = pcall(CreateObject, 'game:ParticleEffects/p_smokePlume.prefab', { x = pos.x, y = pos.y, z = pos.z })
+    if ok and obj then
+        CreateThread(function()
+            Wait(1100)
+            pcall(DeleteObject, obj)
+        end)
+    end
+end
+
 local function spawnImpactBlast(pos)
     if type(pos) ~= 'table' or not pos.x or type(CreateObject) ~= 'function' then return end
     local pname = resolveBlastParticle()
@@ -104,7 +115,7 @@ local function flashMuzzle(obj, barrel, mode)
     end
     SetObjectChildVisible(obj, flashChild, true)
     SetObjectChildVisible(obj, 'Light_Muzzle_Beam', true)
-    SetObjectEmission(obj, 'Lamp', 1.0)
+    SetObjectEmission(obj, 'MuzzleFlash', 1.0)
     flashTimers[obj] = { child = flashChild, untilMs = GetGameTimer() + dur }
 end
 
@@ -191,6 +202,7 @@ RegisterNetEvent('d8-rails:turretShot', function(trainId, carIdx, barrel, yaw, p
         local muz = GetObjectChildPosition(obj, 'Muzzle_Main') or GetObjectChildPosition(obj)
         if muz and RailsPlaySound then
             RailsPlaySound('cannon_fire', muz, 1.0)
+            spawnMuzzleSmoke(muz)
             CreateThread(function()
                 Wait(950)
                 local cur = GetTrainCarObject(trainId, carIdx)
@@ -253,7 +265,7 @@ CreateThread(function()
             if now >= f.untilMs then
                 SetObjectChildVisible(obj, f.child, false)
                 SetObjectChildVisible(obj, 'Light_Muzzle_Beam', false)
-                SetObjectEmission(obj, 'Lamp', 0.0)
+                SetObjectEmission(obj, 'MuzzleFlash', 0.0)
                 flashTimers[obj] = nil
             else
                 anyFlash = true

@@ -7,7 +7,8 @@ Unity Standard (metallic) shader. Prefab name = asset name; names are unique acr
 | File | Holds |
 |---|---|
 | `data/d8rails_track.unity3d` | track pieces, switches, buffer stop, `Crossing_Barrier` |
-| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Loco_Freight`, `Loco_Draisine`, `Cart_Mine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Wagon_Caboose`, `Wagon_Gun`, `Wagon_Cannon`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
+| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Cart_Mine`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
+| `data/d8rails_rolling_extra.unity3d` | `Loco_Freight`, `Loco_Draisine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Wagon_Caboose`, `Wagon_Gun`, `Wagon_Cannon` |
 | `data/d8rails_wrecks.unity3d` | `Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed` |
 | `data/pieces.json` | per prefab: kind, connectors, length, bogie, wheelRadius, bounds, tris, routes and more |
 | `data/validate_report.txt` | result of the bundle check (every prefab loaded back from the built bundles) |
