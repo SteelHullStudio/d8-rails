@@ -178,6 +178,85 @@ Config = {
     OwnerCheck = { resource = 'orp-railways', export = 'CanUseRailCar' },
 
     -- =========================================================================
+    -- Stations: a platform along the track with a storage that loads and unloads the carts standing at it
+    -- =========================================================================
+    Stations = {
+        Enabled = true,
+        -- Who may build one with the station plan in hand: 'everyone' or 'staff' (admins and the ace d8-rails.staff).
+        Build = 'everyone',
+        -- Who may open the storage and set the lever of a player's station: 'everyone', 'owner' or 'party', as Cargo.Access
+        -- above; nil: the same as Cargo.Access. A cart keeps its own rule: nobody empties somebody else's cart with a station.
+        Access = nil,
+        -- true: the builder pays what the kind of station costs. What was paid comes back when it is taken away.
+        Cost = true,
+        -- For so many minutes /railstation undo takes the last station away again, with the track that was laid for it.
+        UndoMinutes = 10,
+        -- How far (metres) from the builder the middle of a station may be.
+        Reach = 16,
+        -- What a builder may be asked about at most: so many blocks of ground dug away, so many other blocks replaced, and so
+        -- many blocks filled in under a floor where the ground is lower. More than that: choose a flatter place.
+        MaxGround = 150, MaxReplace = 60, Foundation = 4,
+        -- The lever: so many items a second go between the storage and the cart, and so many at most into one cart
+        -- (0: as many as there are). By hand everything goes at once.
+        ItemsPerSecond = 25, MaxPerCart = 1000,
+        -- Stations on the map (every map that shows the server's marks, such as d8-map and d8-minimap) and on the compass.
+        Map = { Show = true, Compass = false, Icon = 'ui_game_symbol_map_trader', Color = { r = 227, g = 86, b = 26 } },
+        -- Kinds of stations of your own, and false for one you do not want: Kinds = { freight_stop = false, my_halt = { ... } }.
+        -- The README shows how to make one.
+        Kinds = {},
+    },
+
+    -- =========================================================================
+    -- A railway in the world itself, for servers that make their own world: one long line over the land, through mountains
+    -- and over rivers, with stations, and towns beside them. It is planned while the world is made and saved with it, so
+    -- this does nothing in a world that is there already. Needs a Day8Core with world scripts. Track below is for a
+    -- world that has such a railway: it is laid again at every start.
+    -- =========================================================================
+    World = {
+        Enabled = false,
+        -- Everything below may be left out. The full lists with what each means are at the top of the files in world/.
+        MainLine = {
+            Every = 1900, Least = 4, Most = 12, -- metres between two stations (about), and how many there are
+            Place = 0.62, -- where the loop lies: 0 is the middle of the land, 1 its shore
+            Edge = 450, Coast = 330, -- metres from the edge of the world, and inland on an island
+            MaxCut = 12, Tunnel = 4, -- a cutting deeper than this becomes a tunnel; Tunnel = 0: no tunnels
+            LongTunnel = 300, TunnelWish = 1500, -- how much longer or dearer the line may get for one tunnel of so many metres
+            TownRadius = 500, -- how far from its place beside the station a town may begin
+        },
+        -- The second track at a station, with a switch at both ends.
+        Siding = { Enabled = true, Away = 5, Radius = 60 },
+        -- Fences on both sides; Hole: the share that is gone in the wild, Town: so near to a town they are whole.
+        Fences = { Enabled = true, Away = 4, Hole = 0.35, Town = 420 },
+        -- Metres kept free of buildings along the line and at a station, and between two roads that cross it on the level.
+        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300 },
+        -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
+        -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
+        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
+        -- Bridges over rivers. Price: what a metre over water costs beside a metre of flat line; more makes the line look further
+        -- for a narrow place. Beside: what a metre costs more within Band metres of water, so that it goes over it square and
+        -- not along it; a crossing under Square degrees is tried again elsewhere, Again times. Free: dry metres between the
+        -- water and the bank. Longest: metres a bridge goes on past the water.
+        Rivers = { Price = 24, Beside = 4, Band = 56, Square = 65, Again = 3, Free = 2, Longest = 60 },
+        -- The track of the world's railway. Enabled = false: the line stays bare ground. Sidings: lay the second track at
+        -- the stations. Throw = false: players cannot throw its switches on foot (scripts and /railswitch still can).
+        -- Tolerance: metres the track may pass from the plan. Model: one straight of track that is bent along the line
+        -- (nil: the track of d8-rails). Nobody can take this track up.
+        -- Detail is for the players' games: metres up to where the finest and the middle shape show, metres around the
+        -- player where the track can be stood on, and the milliseconds a frame may take at most to bring new track on.
+        Track = {
+            Enabled = true, Sidings = true, Throw = true, Tolerance = 0.02, Model = nil,
+            Detail = { Near = 18, Middle = 60, Solid = 24, Budget = 0.5 },
+            -- What stands where the line hangs over a road, a valley or water; metres. Bridges = false: nothing.
+            -- Girders, Railing, Span = 0: none. Span: at most so far between two pillars (a road underneath stays free).
+            -- Deck and Steel are 'concrete', 'metal' or 'wood'.
+            Bridges = {
+                Enabled = true, Width = 4.2, Thick = 0.5, Girders = 1.1, Railing = 1.0, Posts = 2,
+                Span = 24, Pillar = 1.2, Deck = 'concrete', Steel = 'metal',
+            },
+        },
+    },
+
+    -- =========================================================================
     -- The driver's view in the cab (V switches between outside and first person). Without this section, or with a value
     -- Day8 does not take, the values below are used. A Day8Core older than these views ignores Eye, Camera and Hands.
     -- =========================================================================

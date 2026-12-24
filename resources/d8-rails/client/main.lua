@@ -9,6 +9,16 @@ local thirdPerson = true
 
 function RailsCabObject() return seatHandle end
 
+-- How much of a long line this game shows (Config.World.Track.Detail).
+do
+    local world = type(Config.World) == 'table' and Config.World or {}
+    local detail = type(world.Track) == 'table' and world.Track.Detail or nil
+    if type(detail) == 'table' and type(SetTrackDetail) == 'function' then
+        local ok, why = pcall(SetTrackDetail, { near = detail.Near, middle = detail.Middle, solid = detail.Solid, budget = detail.Budget })
+        if not ok then print('[d8-rails] Config.World.Track.Detail is not used: ' .. tostring(why)) end
+    end
+end
+
 -- The view that is really on: true from outside, false in first person, nil when Day8Core cannot say (before 0.7.196).
 local function seenThirdPerson()
     local view = type(GetCameraView) == 'function' and GetCameraView() or nil
@@ -289,7 +299,7 @@ local function activeEntry()
 end
 
 local function updateBuildHud()
-    if complete then return end -- the bar shows the auto-complete preview
+    if complete or RailsStationBar() then return end -- the bar shows the auto-complete preview, or where a station goes
     local entry = activeEntry()
     if not entry then
         RailsHudSetBuild(nil)
@@ -413,6 +423,7 @@ local heldHintShown = false
 local function setHeldItem(state)
     local name = type(state) == 'table' and state.name or nil
     heldName = name
+    RailsStationHold(name == D8Rails.Items.StationPlan)
     local idx = name and buildByItem[name] or nil
     local entry = idx and buildList[idx] or nil
     heldCount = entry and (tonumber(state.count) or 1) or 0
@@ -573,7 +584,7 @@ RegisterCommand('d8rail_cab', function()
     cabKeyAt = now
     if seatedTrain or entering then
         local obj = seatedTrain and GetTrainCarObject(seatedTrain, seatedCarIdx) or entering
-        local p = obj and (GetObjectChildPosition(obj, 'Exit_L') or GetObjectChildPosition(obj, 'Exit_R'))
+        local p = obj and RailsStationExit(GetObjectChildPosition(obj, 'Exit_L'), GetObjectChildPosition(obj, 'Exit_R'))
         local exitPos = p and { x = p.x, y = p.y, z = p.z } or nil
         if exitPos and willHear() then
             -- without the place: they may be walking already when the server gets this
@@ -640,13 +651,14 @@ local function startComplete()
 end
 
 RegisterCommand('d8rail_complete', function()
-    if RailsHudIsStorageOpen() or nuiFocused() or not activeEntry() then return end
+    if RailsHudIsStorageOpen() or nuiFocused() or RailsStationKey('next') or not activeEntry() then return end
     startComplete()
 end)
 RegisterKeyMapping('d8rail_complete', 'Railway: auto-complete the track from the end aimed at', 'mouse_button', keys.Complete or 'MOUSE_MIDDLE')
 RegisterCommand('railcomplete', startComplete)
 
 RegisterCommand('d8rail_reverse', function()
+    if not nuiFocused() and RailsStationKey('turn') then return end
     if complete then
         if #complete.options > 1 then
             complete.choice = complete.choice % #complete.options + 1
@@ -763,7 +775,7 @@ RegisterKeyMapping('d8rail_build', 'Railway: toggle track build mode', 'keyboard
 -- Left mouse: place the previewed piece (held track item or build mode). Right mouse: remove the piece aimed at
 -- (only while a track item is in hand). Key mappings already skip text input and focused NUI pages.
 RegisterCommand('d8rail_place', function()
-    if RailsHudIsStorageOpen() or nuiFocused() then return end
+    if RailsHudIsStorageOpen() or nuiFocused() or RailsStationKey('place') then return end
     if complete then
         local o = complete.options[complete.choice]
         if o.missing then
@@ -781,7 +793,7 @@ end)
 RegisterKeyMapping('d8rail_place', 'Railway: place the track piece in hand', 'mouse_button', keys.Place or 'MOUSE_LEFT')
 
 RegisterCommand('d8rail_remove', function()
-    if RailsHudIsStorageOpen() or nuiFocused() then return end
+    if RailsHudIsStorageOpen() or nuiFocused() or RailsStationKey('remove') then return end
     if complete then
         endComplete(true)
         updateBuildHud()

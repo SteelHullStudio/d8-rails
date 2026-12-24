@@ -146,8 +146,21 @@ for _, t in ipairs(TRACK_ITEMS) do
 end
 
 -- =============================================================================
--- Crossing barrier, mine cart, locomotive & repair kits
+-- Station plan, crossing barrier, mine cart, locomotive & repair kits
 -- =============================================================================
+Item('d8railStationPlan', {
+    extends = 'resourceForgedIron',
+    name = 'Station Plan',
+    description = 'The drawing of a railway station with a loading platform. Hold it in the toolbelt, aim at straight track (or flat ground) and left-click: it shows what it costs before anything is built. R puts it on the other side, middle-click takes the next kind. The plan is not used up.',
+    icon = 'icons/Station_Plan.png',
+    tags = 'd8rail,d8railStation',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 60,
+        SellableToTrader = true,
+    },
+})
+
 Item('d8railCrossingBarrier', {
     extends = 'resourceForgedIron',
     name = 'Rail Crossing Barrier',

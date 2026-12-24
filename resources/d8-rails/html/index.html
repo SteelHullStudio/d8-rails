@@ -71,22 +71,57 @@
         </div>
     </div>
 
-    <!-- Mine cart storage modal (centered, visible when opened) -->
+    <!-- What building a station takes (centered, before anything is built) -->
+    <div id="ask-overlay" class="overlay hidden">
+        <div class="panel ask-modal">
+            <div class="modal-header">
+                <div>
+                    <div class="modal-title">BUILD A STATION</div>
+                    <div id="ask-subtitle" class="modal-sub"></div>
+                </div>
+            </div>
+            <div class="ask-body">
+                <label class="ask-name">
+                    <span class="col-label">NAME</span>
+                    <input id="ask-name" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+                </label>
+                <div id="ask-changed" class="ask-changed hidden">Something changed here since you asked. This is what it takes now.</div>
+                <div class="col-label">IT TAKES</div>
+                <div id="ask-cost" class="ask-list"></div>
+                <div id="ask-ground-head" class="col-label">IN THE WAY</div>
+                <div id="ask-ground" class="ask-list"></div>
+                <div id="ask-undo" class="ask-note"></div>
+            </div>
+            <div class="modal-header ask-foot">
+                <button id="ask-no" class="btn secondary">Cancel</button>
+                <button id="ask-yes" class="btn">Build</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Storage of a mine cart or a station (centered, visible when opened) -->
     <div id="storage-overlay" class="overlay hidden">
         <div class="panel storage-modal">
             <div class="modal-header">
                 <div>
-                    <div class="modal-title">MINE CART STORAGE</div>
+                    <div id="storage-title" class="modal-title">MINE CART STORAGE</div>
                     <div id="storage-subtitle" class="modal-sub">Train #1 · Car #2 · 0 / 16 slots</div>
                 </div>
                 <div class="modal-actions">
+                    <div id="lever" class="lever hidden">
+                        <span class="col-label">LEVER</span>
+                        <button class="mini-btn" data-mode="off">Off</button>
+                        <button class="mini-btn" data-mode="load">Load carts</button>
+                        <button class="mini-btn" data-mode="unload">Unload carts</button>
+                    </div>
                     <button id="btn-tip" class="btn secondary">Tip Tub</button>
                     <button id="btn-close" class="btn">Close</button>
                 </div>
             </div>
+            <div id="station-carts" class="station-carts hidden"></div>
             <div class="storage-grid">
                 <div class="storage-col">
-                    <div class="col-head">CART CARGO</div>
+                    <div id="cart-head" class="col-head">CART CARGO</div>
                     <div id="cart-list" class="item-list"></div>
                 </div>
                 <div class="storage-col">

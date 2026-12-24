@@ -22,6 +22,7 @@
         held: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
         snapped: [['LMB', 'Place'], ['R', 'Other way'], ['MMB', 'Auto-complete'], ['RMB', 'Remove'], ['/railsnap', 'Snap']],
         complete: [['LMB', 'Confirm'], ['RMB', 'Cancel'], ['R', 'Other way']],
+        station: [['LMB', 'Look what it takes'], ['R', 'Other side'], ['MMB', 'Next kind'], ['/railstation', 'Undo, name, remove']],
         car: [['LMB', 'Place on track'], ['RMB', 'Pick up'], ['F', 'Cab'], ['K', 'Couple']],
         build: [['LMB', 'Place'], ['R', 'Rotate 45°'], ['/railnext', 'Next'], ['/railsnap', 'Snap'], ['/railremove', 'Remove'], ['B', 'Exit']],
     };
@@ -47,6 +48,12 @@
     const playerList = document.getElementById('player-list');
     const btnClose = document.getElementById('btn-close');
     const btnTip = document.getElementById('btn-tip');
+    const storageTitle = document.getElementById('storage-title');
+    const cartHead = document.getElementById('cart-head');
+    const lever = document.getElementById('lever');
+    const stationCarts = document.getElementById('station-carts');
+    // what the player carries, for a page that is told only what lies in the station
+    let carried = [];
 
     // how the cart of this page stands, and which one that is
     let isTipped = false;
@@ -112,6 +119,13 @@
             renderHints('complete');
             return;
         }
+        if (data.mode === 'station') {
+            buildTag.textContent = 'STATION';
+            buildLabel.textContent = data.label;
+            buildMeta.textContent = data.reason ? `Not here: ${data.reason}` : data.length ? `${data.length} m · FITS` : 'aim at straight track';
+            renderHints('station');
+            return;
+        }
         buildLabel.textContent = data.label || data.prefab || '';
         const held = data.mode === 'held';
         buildTag.textContent = held ? 'PLACING' : 'BUILD MODE';
@@ -133,10 +147,12 @@
         const left = document.createElement('div');
         left.className = 'item-name';
         left.textContent = name;
-        const cnt = document.createElement('span');
-        cnt.className = 'item-count';
-        cnt.textContent = `x${count}`;
-        left.appendChild(cnt);
+        if (count !== null) {
+            const cnt = document.createElement('span');
+            cnt.className = 'item-count';
+            cnt.textContent = `x${count}`;
+            left.appendChild(cnt);
+        }
 
         const right = document.createElement('div');
         right.className = 'item-btns';
@@ -144,7 +160,8 @@
             const btn = document.createElement('button');
             btn.className = 'mini-btn';
             btn.textContent = label;
-            btn.addEventListener('click', onClick);
+            if (onClick) btn.addEventListener('click', onClick);
+            else btn.disabled = true;
             right.appendChild(btn);
         });
 
@@ -162,6 +179,84 @@
         return parts.join(' · ');
     }
 
+    // The carts that stand at the station, and what its lever does.
+    function renderStation(data) {
+        for (const btn of lever.querySelectorAll('button')) btn.classList.toggle('on', btn.dataset.mode === data.lever);
+        stationCarts.textContent = '';
+        const carts = Array.isArray(data.carts) ? data.carts : [];
+        if (carts.length === 0) {
+            const note = document.createElement('div');
+            note.className = 'empty-note';
+            note.textContent = 'No mine cart stands at the platform.';
+            stationCarts.appendChild(note);
+        }
+        carts.forEach((c, i) => {
+            const what = c.items > 0 ? `${c.items} items, ${c.kinds} of ${c.slots} slots` : 'empty';
+            stationCarts.appendChild(makeItemRow(`Cart ${i + 1} · ${what}`, null, c.may ? [
+                { label: 'Load all', onClick: () => postNui('stationMove', { car: c.id, load: true }) },
+                { label: 'Unload all', onClick: () => postNui('stationMove', { car: c.id, load: false }) },
+            ] : [{ label: 'Not yours' }]));
+        });
+    }
+
+    const askOverlay = document.getElementById('ask-overlay');
+    const askName = document.getElementById('ask-name');
+    const askYes = document.getElementById('ask-yes');
+
+    function lines(id, texts) {
+        const box = document.getElementById(id);
+        box.textContent = '';
+        for (const { text, value, bad } of texts) {
+            const row = document.createElement('div');
+            row.className = bad ? 'ask-line bad' : 'ask-line';
+            for (const part of [text, value]) {
+                const span = document.createElement('span');
+                span.textContent = part || '';
+                row.appendChild(span);
+            }
+            box.appendChild(row);
+        }
+        return texts.length;
+    }
+
+    // What a station takes and what has to go for it: the builder says yes or no.
+    function renderAsk(visible, data) {
+        if (!visible || !data) {
+            askOverlay.classList.add('hidden');
+            return;
+        }
+        document.getElementById('ask-subtitle').textContent = `${data.label} · ${data.length} m`;
+        document.getElementById('ask-changed').classList.toggle('hidden', !data.changed);
+        // the name that was typed stays when the question comes again
+        if (!data.changed || !askName.value) askName.value = data.name || '';
+        const cost = Array.isArray(data.cost) ? data.cost : [];
+        lines('ask-cost', cost.length ? cost.map((c) => ({ text: `${c.count}x ${c.label}`, value: `you have ${c.have}`, bad: c.have < c.count })) : [{ text: 'Nothing' }]);
+        const other = Array.isArray(data.other) ? data.other : [];
+        const ground = [];
+        if (data.ground > 0) ground.push({ text: `${data.ground}x ground`, value: 'dug away' });
+        other.slice(0, 6).forEach(([name, n]) => ground.push({ text: `${n}x ${name}`, value: 'taken away' }));
+        if (other.length > 6) ground.push({ text: `and ${other.length - 6} other kinds`, value: 'taken away' });
+        if (data.gone > 0) ground.push({ text: `${data.gone}x too large to put back`, value: 'gone for good', bad: true });
+        if (data.filled > 0) ground.push({ text: `${data.filled}x concrete`, value: 'under it, where the ground is lower' });
+        document.getElementById('ask-ground-head').textContent = ground.length ? 'IN THE WAY' : 'NOTHING IS IN THE WAY';
+        lines('ask-ground', ground);
+        document.getElementById('ask-undo').textContent = `/railstation undo takes it away again within ${data.undo} minutes and gives back what it cost.`;
+        askYes.disabled = cost.some((c) => c.have < c.count);
+        askOverlay.classList.remove('hidden');
+        askName.focus();
+        askName.select();
+    }
+
+    function build() {
+        if (!askYes.disabled) postNui('stationBuild', { name: askName.value });
+    }
+    askYes.addEventListener('click', build);
+    document.getElementById('ask-no').addEventListener('click', () => postNui('stationCancel'));
+    lever.addEventListener('click', (e) => {
+        const mode = e.target.dataset && e.target.dataset.mode;
+        if (mode) postNui('stationLever', { mode });
+    });
+
     function renderStorage(visible, data) {
         if (!visible || !data) {
             storageOverlay.classList.add('hidden');
@@ -172,13 +267,22 @@
         if (typeof data.tipped === 'boolean') showTipped(data.tipped);
         else if (cart !== shownCart) showTipped(false);
         shownCart = cart;
+        if (Array.isArray(data.playerItems)) carried = data.playerItems;
         const cartItems = Array.isArray(data.cartItems) ? data.cartItems : [];
-        const playerItems = Array.isArray(data.playerItems) ? data.playerItems : [];
-        storageSubtitle.textContent = `Train #${data.trainId} · Car #${data.carIndex} · ${cartItems.length} / ${data.maxSlots || 16} slots`;
+        const playerItems = data.station ? carried : Array.isArray(data.playerItems) ? data.playerItems : [];
+        const station = Boolean(data.station);
+        storageTitle.textContent = station ? data.name : 'MINE CART STORAGE';
+        cartHead.textContent = station ? 'IN THE STATION' : 'CART CARGO';
+        btnTip.classList.toggle('hidden', station);
+        lever.classList.toggle('hidden', !station);
+        stationCarts.classList.toggle('hidden', !station);
+        storageSubtitle.textContent = station ? `Station storage · ${cartItems.length} / ${data.maxSlots} slots`
+            : `Train #${data.trainId} · Car #${data.carIndex} · ${cartItems.length} / ${data.maxSlots || 16} slots`;
+        if (station) renderStation(data);
 
         cartList.innerHTML = '';
         if (cartItems.length === 0) {
-            cartList.innerHTML = '<div class="empty-note">Cart is empty.</div>';
+            cartList.innerHTML = `<div class="empty-note">${station ? 'Nothing is stored here.' : 'Cart is empty.'}</div>`;
         } else {
             cartItems.forEach((it, idx) => {
                 const slot = idx + 1;
@@ -211,7 +315,10 @@
     });
 
     window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !storageOverlay.classList.contains('hidden')) {
+        if (!askOverlay.classList.contains('hidden')) {
+            if (e.key === 'Escape') postNui('stationCancel');
+            else if (e.key === 'Enter') build();
+        } else if (e.key === 'Escape' && !storageOverlay.classList.contains('hidden')) {
             postNui('closeStorage');
         }
     });
@@ -221,6 +328,7 @@
         if (msg.type === 'cabHud') renderCab(msg.visible, msg.data);
         else if (msg.type === 'buildHud') renderBuild(msg.visible, msg.data);
         else if (msg.type === 'storage') renderStorage(msg.visible, msg.data);
+        else if (msg.type === 'stationAsk') renderAsk(msg.visible, msg.data);
         else if (msg.type === 'cartTipped') showTipped(msg.tipped === true);
     });
 })();

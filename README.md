@@ -69,6 +69,97 @@ Put a track piece (or a Rail Crossing Barrier) in the toolbelt and select it:
 
 **While a piece sits on a track end, R turns it the other ways it can continue that end** (the build bar shows WAY 1/2): a right curve bends left, a ramp goes down instead of up, a switch is entered from its main line or its branch, a buffer stop faces either way. Straights, diagonals and crossings have one way. A diagonal is a straight piece for 45° headings; to turn 45° use a 45° curve.
 
+## Stations
+
+A station is a platform along straight, level track with a storage that loads and unloads the mine carts standing at it.
+
+1. Craft a **Station Plan** (workbench: 10 paper, 2 forged iron) and hold it. Aim at your track: the outline shows where the station comes, on the side where you stand. `R` puts it on the other side, middle-click takes the next kind. Red: it does not fit, the bar says why.
+2. Left-click shows what it costs and what is in the way. Nothing is built before you say **Build**. The plan is not used up. Missing track is laid at the open ends of yours (it is on the list); on flat ground without track all of it is.
+3. `/railstation undo` takes your last station away again within 10 minutes, with the track that was laid for it. `/railstation remove` (stand on it) leaves the track. Both put back what stood there and return what was paid; only trees and other things of several blocks do not come back. Land claims count, and a station with goods in it stays.
+
+- **Storage**: `E` at the crates. Put things in and take them out, or load and unload a whole cart at once.
+- **Lever**: `E` switches it to load, unload or off. It moves 25 items a second while a train stands there, at most 1000 into each cart, and goes on when you are away. It only touches carts that the player who set it may open (`Cargo.Access`).
+- **Name**: `/railstation name <text>`. Stations are on every map that shows the server's marks. `/railstation list` names them.
+- The goods are kept by d8-rails, not in the crates: they stay when the crates are broken.
+- The lamps and the name on the sign need a Day8Core with `SetLight` and `SetSignText`; without them the lamps stay dark and the sign is blank.
+
+All numbers are in `Config.Stations`.
+
+### A station of your own
+
+In `config.lua`, a small halt with a bench wall:
+
+```lua
+Stations = {
+    Kinds = {
+        my_halt = {
+            label = 'Halt', length = 9, slots = 16,
+            cost = { { 'resourceWood', 80 }, { 'resourceConcreteMix', 30 } },
+            parts = {
+                { 'platform', x = 2, width = 3, from = 1, to = 7 },
+                { 'ramp', x = 3, width = 2, z = 0, up = 'ahead' },
+                { 'ramp', x = 3, width = 2, z = 8, up = 'back' },
+                { 'wall', x = 4, from = 3, to = 5, height = 2 },
+                { 'sign', x = 3, y = 2, z = 4, at = 'away' },
+                { 'storage', x = 3, z = 6, length = 1 },
+            },
+        },
+    },
+},
+```
+
+`x` is metres to the right of the track (the platform starts at 2; -1 to 1 is for the trains), `y` blocks above the ground, `z` metres along the track from 0. Parts: `platform`, `ramp`, `wall`, `roof` (with `posts = { { x, z } }`), `storage`, `lever`, `crane`, `lamp`, `sign`, `place` (keeps room for something of yours, such as a hopper: `{ 'place', name = 'hopper', x = -5, z = 5, width = 4, length = 5, height = 9 }`), and `blocks` for anything else, drawn in letters:
+
+```lua
+{ 'blocks', x = 4, y = 1, z = 1, layers = { { '#.', '##' }, { '#', '#' } }, legend = { ['#'] = 'woodShapes:cube' } }
+```
+
+Each layer is a list of rows along the track, each letter one block away from it. `block = '...'` in a part takes another block. A station that is in the way of trains or has loose blocks is refused, and the server log says which part. `freight_stop = false` takes the built-in one away. Another resource does the same with `RegisterStationKind('my_halt', { ... })`.
+
+## A railway in the world itself
+
+On a server that makes its own world, d8-rails can lay a railway into it. It is off by default. In `config.lua`, before the world is made:
+
+```lua
+Config.World.Enabled = true
+```
+
+One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes ten to twenty-five seconds of the time a world needs, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many roads go under the line instead of over it, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
+
+Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.
+
+The plan is saved with the world. Any resource can read it, on the server and on the client:
+
+```lua
+local rails = GetWorldFile('rails')                 -- nil in a world without a railway
+for _, s in ipairs(rails and rails.stations or {}) do print(s.id, s.x, s.y, s.z, s.yaw, s.town) end
+```
+
+- `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`.
+- `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. A `bridge` with `water = true` goes over a river or a lake, one with `road = true` is an opening in a low bank, made for a road to go under the line: near one, roads do not cross on the level (`Config.World.Underpasses`). `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
+
+At every start the line is laid from that plan as real track: trains ride it, `FindTrack` finds it, and at a station with a passing loop there is a switch at both ends (`E` beside it, the lever block and `/railswitch` throw it; how it lies is kept over a restart). Nobody can take the track up. A player's game only gets the part around them and draws it with less detail further away. This needs a Day8Core with `PlaceTrackLine`; on an older one the line stays bare ground and the log says so. `Config.World.Track` sets it:
+
+```lua
+Config.World.Track.Sidings = false                        -- one track everywhere, no switches
+Config.World.Track.Throw = false                          -- only scripts and staff throw its switches
+Config.World.Track.Detail = { Near = 12, Middle = 40, Solid = 24, Budget = 0.3 } -- for slower computers
+Config.World.Track.Bridges.Span = 32                      -- fewer pillars; 0: none
+Config.World.Track.Bridges = false                        -- nothing under the line where it hangs in the air
+```
+
+Where the line hangs over a road, a valley or water stands a bridge: a deck with girders, railings and pillars, which keep clear of the road underneath. Players can walk on it. `Config.World.Track.Bridges` has every size and what it is made of; this needs a Day8Core whose `PlaceTrackLine` takes `build`, on an older one the bridges are not there.
+
+For other resources, on the server:
+
+```lua
+AddEventHandler('d8-rails:worldRailwayReady', function(metres, stations) print(metres, stations) end)
+local line = exports['d8-rails']:GetWorldRailway()        -- nil as long as there is none
+for _, s in ipairs(line.stations) do print(s.id, s.position, s.yaw, s.length, #s.switches) end
+exports['d8-rails']:SetManagedSwitch(line.switches[1].id, 2) -- 1 straight on, 2 into the loop
+print(exports['d8-rails']:IsWorldTrack(pieceId))
+```
+
 ## Locomotive and mine cart
 
 Hold the **Diesel Shunter Locomotive** or **Mine Cart** item and aim at a placed track. A preview shows where it stands: its front at the crosshair, facing the way you look along the track, the rest of it behind toward you. Left-click puts it on the rails and uses up the item; the build bar says why when it does not fit (a locomotive needs 8.2 m of track behind the aim point, a mine cart 3.6 m). Right-click on a standing, unmanned car (with the item or an empty hand) picks it up again; a loaded mine cart has to be emptied first, coupled cars uncoupled first. `/railpickup` does the same for the nearest car.
@@ -137,7 +228,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 ### Commands
 
-- **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/rerail`
+- **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railstation undo|remove|name <text>|list`, `/rerail`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
 - **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
@@ -177,7 +268,22 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
 | `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |
 
+Stations:
+
+| Export | Description |
+|---|---|
+| `GetStations()` / `GetStation(id)` / `GetStationAt(pos, reach)` | `{ id, name, kind, label, owner, lever, pos, yaw, length, places, ... }` of all, one, or the one at a place. `places.hopper = { from, to }`: the corners of the room the freight stop keeps for a hopper, across the track. |
+| `GetStationKinds()` / `RegisterStationKind(name, def)` | The kinds there are; adds one (`true`, or `false, reason`). |
+| `BuildStation(kind, pos, yaw, { name, owner, by, tag })` | Starts building with its middle at `pos` and the platform on the right. `true`, or `false, reason`; then `stationBuilt` or `stationRefused` comes with your `tag`. `by`: the player whose land claims count. |
+| `RemoveStation(id)` / `SetStationName(id, name)` / `SetStationLever(id, 'off'/'load'/'unload')` | `true`, or `false, reason`. |
+| `GetStationGoods(id)` / `AddStationGoods(id, { name, count })` / `TakeStationGoods(id, name, count)` | What lies there; the last two return how many went. |
+| `GetStationCarts(id)` | The cars at the platform now: `{ train, car, id, type, items }`. |
+
 ### Server Events Emitted
+
+- `d8-rails:stationBuilt(id, station, source, tag)`, `d8-rails:stationRefused(reason, tag)`, `d8-rails:stationRemoved(id, name, source)`, `d8-rails:stationRenamed(id, name)`, `d8-rails:stationLever(id, mode)`
+- `d8-rails:trainAtStation(trainId, id)`, `d8-rails:trainLeftStation(trainId, id)`
+- `d8-rails:goodsMoved(id, carId, 'load'/'unload', count, { [item] = count })`
 
 - `d8-rails:trainSpawned(trainId, consist, options)`
 - `d8-rails:trainDeleted(trainId)`

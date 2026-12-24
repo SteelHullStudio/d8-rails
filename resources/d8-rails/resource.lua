@@ -26,10 +26,14 @@ server_scripts {
     'server/points.lua',
     'server/economy.lua',
     'server/building.lua',
+    'server/bridges.lua',
+    'server/worldline.lua',
     'server/autocomplete.lua',
     'server/barriers.lua',
     'server/trains.lua',
     'server/storage.lua',
+    'server/stations.lua',
+    'server/freight.lua',
     'server/cars.lua',
     'server/owners.lua',
     'server/wrecks.lua',
@@ -40,8 +44,20 @@ server_scripts {
     'server/drivers.lua',
     'server/fx.lua',
 }
+-- a railway in worlds the server makes itself (Config.World); needs a Day8Core that knows world scripts, others skip it
+world_scripts {
+    'world/network.lua',
+    'world/mainline.lua',
+    'world/sidings.lua',
+    'world/rivers.lua',
+    'world/underpasses.lua',
+    'world/fences.lua',
+    'world/crossings.lua',
+    'world/rails.lua',
+}
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
+    'client/stations.lua',
     'client/main.lua',
 }

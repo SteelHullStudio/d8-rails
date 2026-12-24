@@ -1,7 +1,7 @@
 -- d8-rails client NUI bridge: cab telemetry bar, build-mode indicator and mine cart storage modal.
 
 local storageOpen = false
-local activeCart = nil
+local activeCart = nil -- of which the page is open: { trainId, carIndex }, or { station = id }
 
 -- The cab bar. What only the server knows (fuel, lights) comes from there; speed and controls are those of the train as
 -- this game shows it, where Day8Core can tell (D8Rails.Motion), so the bar goes along with the train.
@@ -92,6 +92,7 @@ end
 
 function RailsHudCloseStorage()
     if not storageOpen then return end
+    if activeCart and activeCart.station then TriggerServerEvent('d8-rails:stationClose') end
     storageOpen = false
     activeCart = nil
     SetNuiFocus(false, false)
@@ -122,6 +123,33 @@ RegisterNetEvent('d8-rails:cartStorageData', function(payload)
     })
 end)
 
+-- The storage of a station: the same page. Without what the player carries it only brings an open page up to date.
+RegisterNetEvent('d8-rails:stationData', function(payload)
+    if type(payload) ~= 'table' then return end
+    local open = storageOpen and activeCart and activeCart.station == payload.station
+    if not open then
+        if not payload.playerItems then return end
+        storageOpen = true
+        activeCart = { station = payload.station }
+        SetNuiFocus(true, true)
+    end
+    SendNUIMessage({ type = 'storage', visible = true, data = payload })
+end)
+
+RegisterNUICallback('stationMove', function(data, cb)
+    if activeCart and activeCart.station and type(data) == 'table' and tonumber(data.car) then
+        TriggerServerEvent('d8-rails:stationMove', activeCart.station, math.floor(tonumber(data.car)), data.load == true)
+    end
+    if cb then cb({ ok = true }) end
+end)
+
+RegisterNUICallback('stationLever', function(data, cb)
+    if activeCart and activeCart.station and type(data) == 'table' and type(data.mode) == 'string' then
+        TriggerServerEvent('d8-rails:stationLever', activeCart.station, data.mode)
+    end
+    if cb then cb({ ok = true }) end
+end)
+
 -- A cart of this train was tipped or put back, by whoever: the button of the open page says the other thing now.
 function RailsHudTipped(trainId)
     if not storageOpen or not activeCart or activeCart.trainId ~= trainId then return end
@@ -139,7 +167,9 @@ end)
 RegisterNUICallback('deposit', function(data, cb)
     if activeCart and type(data) == 'table' and type(data.item) == 'string' then
         local count = math.floor(tonumber(data.count) or 1)
-        if count > 0 then
+        if count > 0 and activeCart.station then
+            TriggerServerEvent('d8-rails:stationDeposit', activeCart.station, data.item, count)
+        elseif count > 0 then
             TriggerServerEvent('d8-rails:depositCartItem', activeCart.trainId, activeCart.carIndex, data.item, count)
         end
     end
@@ -150,7 +180,9 @@ RegisterNUICallback('withdraw', function(data, cb)
     if activeCart and type(data) == 'table' then
         local slot = math.floor(tonumber(data.slot) or 0)
         local count = math.floor(tonumber(data.count) or 1)
-        if slot > 0 and count > 0 then
+        if slot > 0 and count > 0 and activeCart.station then
+            TriggerServerEvent('d8-rails:stationWithdraw', activeCart.station, slot, count)
+        elseif slot > 0 and count > 0 then
             TriggerServerEvent('d8-rails:withdrawCartItem', activeCart.trainId, activeCart.carIndex, slot, count)
         end
     end
@@ -158,7 +190,7 @@ RegisterNUICallback('withdraw', function(data, cb)
 end)
 
 RegisterNUICallback('tipCart', function(data, cb)
-    if activeCart and type(data) == 'table' then
+    if activeCart and activeCart.trainId and type(data) == 'table' then
         TriggerServerEvent('d8-rails:tipCart', activeCart.trainId, activeCart.carIndex, data.tipped == true)
         RailsExpectTip(activeCart.trainId, activeCart.carIndex, data.tipped == true)
     end

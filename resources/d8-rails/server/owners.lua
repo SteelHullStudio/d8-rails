@@ -61,6 +61,14 @@ do
     end
 end
 
+-- Who may use a player's station: Config.Stations.Access in the same three words, or the rule for carts when it is not set.
+function RailsStationAccess()
+    local access = type(Config.Stations) == 'table' and Config.Stations.Access
+    if access == nil or access == false then return (RailsCargoAccess()) end
+    access = tostring(access):lower()
+    return (access == 'everyone' or access == 'party') and access or 'owner'
+end
+
 -- In the owner's party or an ally in the game's own player list.
 local function together(source, owner)
     return type(GetPlayerRelation) == 'function' and GetPlayerRelation(source, owner) ~= nil
@@ -70,7 +78,7 @@ end
 function RailsSharesWith(source, owner, action)
     local me = GetPlayerSteamId(source)
     local rule
-    if action == 'cargo' then rule = RailsCargoAccess() else rule = (Config.Ownership or {})[action == 'drive' and 'Drive' or 'PickUp'] end
+    if action == 'cargo' then rule = RailsCargoAccess() elseif action == 'station' then rule = RailsStationAccess() else rule = (Config.Ownership or {})[action == 'drive' and 'Drive' or 'PickUp'] end
     return me == owner or rule == 'everyone' or (rule == 'party' and together(source, owner)) or (people().friends[owner] or {})[me] == true or RailsIsStaff(source)
 end
 
@@ -106,6 +114,16 @@ function RailsCargoCheck(source, car)
     local may, owner = RailsMayUse(source, car, 'cargo')
     if may then return true end
     return false, 'This mine cart belongs to ' .. owner .. ': ask them to share it'
+end
+
+-- The same for someone who may be away: a lever keeps loading for the one who set it.
+function RailsCargoCheckFor(steam, car)
+    local src = steam and online(steam)
+    if src then return RailsCargoCheck(src, car) == true end
+    if RailsCargoAccess() == 'everyone' then return true end
+    local rec = car and car.id and RailsState.cars[car.id]
+    local owner = rec and rec.owner
+    return not isPlayerId(owner) or owner == steam or (people().friends[owner] or {})[steam] == true
 end
 
 -- ---- friends ----

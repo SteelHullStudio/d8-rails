@@ -112,6 +112,10 @@ local function hittable(cfg)
     return kinds
 end
 
+-- Who stands at least so high above the rails (metres) is on a platform or a wall beside them: only what comes within the
+-- width of the locomotive itself hits them.
+local ABOVE, BODY = 0.5, 1.35
+
 -- What a train moving this tick will hit: entities ahead of its leading end, within the track width.
 -- Returns { { e = entity, ahead, side = -1|1 }, ... } nearest first.
 function RailsCollisionTargets(trainId, dtSeconds)
@@ -130,7 +134,9 @@ function RailsCollisionTargets(trainId, dtSeconds)
             local rx, rz = p.x - lead.x, p.z - lead.z
             local ahead = rx * dx + rz * dz
             local lateral = rx * dz - rz * dx -- right of the track positive
-            if ahead >= -0.8 and ahead <= reach and math.abs(lateral) <= halfWidth and math.abs((p.y or lead.y) - lead.y) <= 2.5 then
+            local above = (p.y or lead.y) - lead.y
+            local wide = above >= ABOVE and math.min(halfWidth, BODY) or halfWidth
+            if ahead >= -0.8 and ahead <= reach and math.abs(lateral) <= wide and math.abs(above) <= 2.5 then
                 out[#out + 1] = { e = e, ahead = ahead, side = lateral >= 0 and 1 or -1, dx = dx, dz = dz }
             end
         end

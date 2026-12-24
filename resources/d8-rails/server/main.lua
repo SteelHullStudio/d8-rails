@@ -199,10 +199,10 @@ local reported = {}
 -- pause: called in between when there is a lot to write; without it everything is written at once.
 function RailsSaveAll(force, pause)
     if not Config.EnablePersistence then return end
-    for _, part in ipairs({ { 'tracks', RailsSaveTracks }, { 'barriers', RailsSaveBarriers }, { 'trains', RailsSaveTrains }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks } }) do
+    for _, part in ipairs({ { 'tracks', RailsSaveTracks }, { 'barriers', RailsSaveBarriers }, { 'trains', RailsSaveTrains }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks }, { 'worldline', RailsSaveWorldSwitches } }) do
         local name, save = part[1], part[2]
         -- the start has not read all of the railway yet: what is saved stays as it is
-        local early = RailsState.restoring and (name == 'tracks' or name == 'barriers' or name == 'trains')
+        local early = RailsState.restoring and (name == 'tracks' or name == 'barriers' or name == 'trains' or name == 'worldline')
         if save and not early and (force or RailsState.dirty[name]) then
             RailsState.dirty[name] = nil
             if name == 'trains' then RailsState.drove = nil end
@@ -231,7 +231,16 @@ end
 -- The start builds the railway from the save. Day8Core keeps none of it over a restart, so after a crash this is the
 -- only copy; what the save holds twice (a railway laid again over the one a crash left behind) or what is already
 -- there (laid through the exports before this ran) is used once, and the save is written again without the doubles.
+-- A train that stood on a slope with a driver's foot on the brake: after a start nobody is in the cab, and it would roll away.
+local function onSlope(t)
+    if not t.rear or not t.front.y or not t.rear.y then return false end
+    local across = math.sqrt((t.front.x - t.rear.x) ^ 2 + (t.front.z - t.rear.z) ^ 2)
+    return across > 0.5 and math.abs(t.front.y - t.rear.y) / across > 0.002
+end
+
 local function restorePersistence()
+    -- first the line of the world itself: trains of the save may stand on it
+    if RailsLayWorld then RailsLayWorld(function() Wait(0) end) end
     if not Config.EnablePersistence then
         RailsState.restoring = false
         return
@@ -347,7 +356,7 @@ local function restorePersistence()
                         fuel = t.fuel,
                         maxFuel = t.maxFuel,
                         lights = t.lights == true,
-                        handbrake = t.handbrake == true,
+                        handbrake = t.handbrake == true or onSlope(t),
                         owner = t.owner,
                         storageIds = t.storageIds,
                         carInfo = t.carInfo,
@@ -405,6 +414,7 @@ CreateThread(function()
     if RailsInitEconomy then RailsInitEconomy() end
     if RailsInitWrecks then RailsInitWrecks() end
     if RailsInitFirstWrecks then RailsInitFirstWrecks() end
+    if RailsInitStations then RailsInitStations() end
     RailsState.ready = true
     RailsLog('Ready.')
 
@@ -414,6 +424,7 @@ CreateThread(function()
         pass = pass + 1
         if RailsState.drove and pass % 4 == 0 then RailsMarkDirty('trains') end
         if RailsSettleStorage then RailsSettleStorage() end
+        if RailsSaveMoved then RailsSaveMoved() end
         RailsSaveAll(false, function() Wait(0) end)
     end
 end)
