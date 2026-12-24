@@ -118,7 +118,7 @@ Each layer is a list of rows along the track, each letter one block away from it
 
 ## A railway in the world itself
 
-On a server that makes its own world, d8-rails can lay a railway into it. This is still in the making: the line, the ground, the stations' places and the towns beside them are there, the track itself is not laid yet, so it is off by default. In `config.lua`, before the world is made:
+On a server that makes its own world, d8-rails can lay a railway into it. It is off by default. In `config.lua`, before the world is made:
 
 ```lua
 Config.World.Enabled = true
@@ -135,6 +135,24 @@ for _, s in ipairs(rails and rails.stations or {}) do print(s.id, s.x, s.y, s.z,
 
 - `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`.
 - `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
+
+At every start the line is laid from that plan as real track: trains ride it, `FindTrack` finds it, and at a station with a passing loop there is a switch at both ends (`E` beside it, the lever block and `/railswitch` throw it; how it lies is kept over a restart). Nobody can take the track up. A player's game only gets the part around them and draws it with less detail further away. This needs a Day8Core with `PlaceTrackLine`; on an older one the line stays bare ground and the log says so. `Config.World.Track` sets it:
+
+```lua
+Config.World.Track.Sidings = false                        -- one track everywhere, no switches
+Config.World.Track.Throw = false                          -- only scripts and staff throw its switches
+Config.World.Track.Detail = { Near = 12, Middle = 40, Solid = 24, Budget = 0.3 } -- for slower computers
+```
+
+For other resources, on the server:
+
+```lua
+AddEventHandler('d8-rails:worldRailwayReady', function(metres, stations) print(metres, stations) end)
+local line = exports['d8-rails']:GetWorldRailway()        -- nil as long as there is none
+for _, s in ipairs(line.stations) do print(s.id, s.position, s.yaw, s.length, #s.switches) end
+exports['d8-rails']:SetManagedSwitch(line.switches[1].id, 2) -- 1 straight on, 2 into the loop
+print(exports['d8-rails']:IsWorldTrack(pieceId))
+```
 
 ## Locomotive and mine cart
 

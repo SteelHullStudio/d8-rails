@@ -199,10 +199,10 @@ local reported = {}
 -- pause: called in between when there is a lot to write; without it everything is written at once.
 function RailsSaveAll(force, pause)
     if not Config.EnablePersistence then return end
-    for _, part in ipairs({ { 'tracks', RailsSaveTracks }, { 'barriers', RailsSaveBarriers }, { 'trains', RailsSaveTrains }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks } }) do
+    for _, part in ipairs({ { 'tracks', RailsSaveTracks }, { 'barriers', RailsSaveBarriers }, { 'trains', RailsSaveTrains }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks }, { 'worldline', RailsSaveWorldSwitches } }) do
         local name, save = part[1], part[2]
         -- the start has not read all of the railway yet: what is saved stays as it is
-        local early = RailsState.restoring and (name == 'tracks' or name == 'barriers' or name == 'trains')
+        local early = RailsState.restoring and (name == 'tracks' or name == 'barriers' or name == 'trains' or name == 'worldline')
         if save and not early and (force or RailsState.dirty[name]) then
             RailsState.dirty[name] = nil
             if name == 'trains' then RailsState.drove = nil end
@@ -232,6 +232,8 @@ end
 -- only copy; what the save holds twice (a railway laid again over the one a crash left behind) or what is already
 -- there (laid through the exports before this ran) is used once, and the save is written again without the doubles.
 local function restorePersistence()
+    -- first the line of the world itself: trains of the save may stand on it
+    if RailsLayWorld then RailsLayWorld(function() Wait(0) end) end
     if not Config.EnablePersistence then
         RailsState.restoring = false
         return

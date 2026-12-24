@@ -59,7 +59,7 @@ function RailsCheckLevelGround(prefab, pos, yaw, raised)
 end
 
 local function switchBranchLabel(prefab, branch)
-    local meta = D8Rails.TrackByPrefab[prefab]
+    local meta = D8Rails.TrackByPrefab[prefab] or RailsState.registeredTracks[prefab]
     if not meta or (meta.branches or 1) < 2 then return 'Straight' end
     if branch == 1 then return 'Straight' end
     if meta.branches == 3 then
@@ -69,9 +69,9 @@ local function switchBranchLabel(prefab, branch)
 end
 
 function RailsRegisterTrackInteraction(pieceId)
-    local rec = RailsState.tracks[pieceId]
+    local rec = RailsState.tracks[pieceId] or RailsState.switches[pieceId]
     if not rec then return end
-    local meta = D8Rails.TrackByPrefab[rec.prefab]
+    local meta = D8Rails.TrackByPrefab[rec.prefab] or RailsState.registeredTracks[rec.prefab]
     if not meta or (meta.branches or 1) < 2 then return end
 
     local live = GetTrackPiece(pieceId)
@@ -87,7 +87,7 @@ function RailsRegisterTrackInteraction(pieceId)
 end
 
 function RailsSetSwitchInternal(pieceId, branch)
-    local rec = RailsState.tracks[pieceId]
+    local rec = RailsState.tracks[pieceId] or RailsState.switches[pieceId]
     local meta = rec and D8Rails.TrackByPrefab[rec.prefab]
     local live = GetTrackPiece(pieceId)
     if not live then return false, 'unknown switch' end
@@ -112,7 +112,7 @@ function RailsSetSwitchInternal(pieceId, branch)
         RailsSetPointText('d8rails:sw:' .. tostring(pieceId),
             ('Press {key} to throw switch (%s)'):format(switchBranchLabel(rec.prefab, target)))
     end
-    if rec then RailsSaveTouch('tracks', rec) end
+    if rec and rec.world then RailsMarkDirty('worldline') elseif rec then RailsSaveTouch('tracks', rec) end
     return true, target
 end
 
@@ -384,6 +384,7 @@ local function removeGap(rec)
 end
 
 function RailsRemoveTrackInternal(pieceId)
+    if RailsIsWorldTrack and RailsIsWorldTrack(pieceId) then return false, 'this line belongs to the world' end
     local rec = RailsState.tracks[pieceId]
     local ok, err = RemoveTrack(pieceId)
     if not ok then
@@ -406,7 +407,7 @@ AddEventHandler('interactionPressed', function(player, id)
     local pieceId = tonumber(swId)
     local ok, branchOrErr = RailsSetSwitchInternal(pieceId, nil)
     if ok then
-        local rec = RailsState.tracks[pieceId]
+        local rec = RailsState.switches[pieceId]
         Notify(player.source, 'Switch set to ' .. switchBranchLabel(rec and rec.prefab, branchOrErr))
     else
         Notify(player.source, tostring(branchOrErr))
@@ -430,7 +431,7 @@ AddEventHandler('blockActivated', function(player, block)
         end
         local ok, branchOrErr = RailsSetSwitchInternal(bestId, nil)
         if ok then
-            local rec = RailsState.tracks[bestId]
+            local rec = RailsState.switches[bestId]
             Notify(source, 'Switch #' .. bestId .. ' set to ' .. switchBranchLabel(rec and rec.prefab, branchOrErr))
         else
             Notify(source, tostring(branchOrErr))
@@ -696,7 +697,7 @@ RegisterNetEvent('d8-rails:toggleSwitch', {
 
     local ok, branchOrErr = RailsSetSwitchInternal(targetId, nil)
     if ok then
-        local rec = RailsState.tracks[targetId]
+        local rec = RailsState.switches[targetId]
         Notify(source, 'Switch set to ' .. switchBranchLabel(rec and rec.prefab, branchOrErr))
     else
         Notify(source, tostring(branchOrErr))
@@ -741,7 +742,7 @@ RegisterCommand('railswitch', function(source, args)
     end
     local ok, res = RailsSetSwitchInternal(id, branch)
     if ok then
-        local rec = RailsState.tracks[id]
+        local rec = RailsState.switches[id]
         SendChatMessage(source, ('Switch %d set to %s (branch %d).'):format(id, switchBranchLabel(rec and rec.prefab, res), res))
     else
         SendChatMessage(source, 'railswitch: ' .. tostring(res))

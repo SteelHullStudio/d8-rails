@@ -1,0 +1,223 @@
+-- d8-rails world railway: at the start the line that was planned and saved with the world (world/rails.lua) is laid as
+-- real track, so trains, switches and FindTrack know it. It is laid again from that plan at every start and is not in
+-- the save; only the way its switches lie is. Players cannot take it up.
+--
+-- PlaceTrackLine (Day8Core) lays a long line as a few pieces that a player's game gets and draws near the player only.
+-- At a station with a passing loop there are two switches: the line runs from switch to switch, and so does the loop.
+
+local Line = { pieces = {}, switches = {}, stations = {}, metres = 0 }
+RailsState.worldLine = Line -- pieces: id -> true; switches: id -> record (also in RailsState.switches)
+
+local SAVED = 'd8rails:worldswitches'
+local rad, sin, cos = math.rad, math.sin, math.cos
+
+local function settings()
+    local world = type(Config.World) == 'table' and Config.World or {}
+    return type(world.Track) == 'table' and world.Track or {}
+end
+
+function RailsIsWorldTrack(pieceId) return Line.pieces[pieceId] == true end
+
+local function model(set)
+    local m = set.Model
+    if m == nil then return D8Rails.Bundles.Track .. '?Track_Straight_2m' end
+    return m or nil
+end
+
+-- A switch of the plan: its kind is made from its radius, angle and hand, one straight model bent along both ways.
+local function switchKind(sw, set)
+    local name = ('World_Switch_%s_%.2f_%s'):format(tostring(sw.radius), sw.angle, sw.hand > 0 and 'R' or 'L')
+    if not RailsState.registeredTracks[name] then
+        local a, top = rad(sw.angle), D8Rails.RailTop
+        local ahead = sw.radius * sin(a)
+        RegisterTrackPiece(name, { kind = 'switch', bend = true, model = model(set), connectors = {
+            Conn_A = { x = 0, y = top, z = 0, yaw = 180 },
+            Conn_B = { x = 0, y = top, z = ahead, yaw = 0 },
+            Conn_C = { x = sw.hand * sw.radius * (1 - cos(a)), y = top, z = ahead, yaw = sw.hand * sw.angle },
+        } })
+        RailsState.registeredTracks[name] = { prefab = name, label = 'Switch', kind = 'switch', model = model(set), branches = 2, length = ahead, world = true }
+    end
+    return name
+end
+
+-- Where a switch stands, for the save: the same in every start of this world.
+local function spot(sw) return ('%.1f,%.1f'):format(sw.x, sw.z) end
+
+local function placeSwitch(sw, set, station)
+    local kind = switchKind(sw, set)
+    local id, why = PlaceTrack(kind, vector3(sw.x, sw.y, sw.z), sw.yaw, { snap = false })
+    if not id then return nil, why end
+    local ends = {}
+    for _, c in ipairs(GetTrackPiece(id).connectors) do ends[c.name] = c end
+    local mid = ends.Conn_B.position
+    local rec = { id = id, prefab = kind, pos = { x = sw.x, y = sw.y, z = sw.z }, yaw = sw.yaw, branch = 1, persist = false, world = true,
+        station = station.id, spot = spot(sw), mid = { x = (sw.x + mid.x) / 2, y = sw.y, z = (sw.z + mid.z) / 2 } }
+    return { id = id, ends = ends, rec = rec, metres = sw.radius * (sin(rad(sw.angle)) + rad(sw.angle)) }
+end
+
+-- Adds the end of a switch to a line: leaving it, or coming to it.
+local function join(line, sw, name, leaving)
+    local c, q = sw.ends[name], #line
+    line[q + 1], line[q + 2], line[q + 3] = c.position.x, c.position.y - D8Rails.RailTop, c.position.z
+    line[q + 4] = leaving and c.yaw or (c.yaw + 180) % 360
+end
+
+local function add(line, x, y, z, yaw)
+    local q = #line
+    line[q + 1], line[q + 2], line[q + 3], line[q + 4] = x, y, z, yaw
+end
+
+-- The lines one after the other, from a station with switches if there is one. closed: they end where they begin.
+local function chain(plan)
+    local stations, from = {}, {}
+    for _, s in ipairs(plan.stations) do stations[s.id] = s end
+    for _, l in ipairs(plan.lines) do from[l.from] = l end
+    local first = plan.lines[1].from
+    if plan.closed then
+        for _, s in ipairs(plan.stations) do if s.siding and from[s.id] then first = s.id break end end
+    end
+    local out, at, seen = {}, first, {}
+    while at and not seen[at] do
+        seen[at] = true
+        local l = from[at]
+        out[#out + 1] = { station = stations[at], line = l }
+        at = l and l.to
+    end
+    return out, at ~= nil and at == first
+end
+
+-- pause: called between the parts, so that the server goes on meanwhile.
+local function layWorld(pause)
+    local set = settings()
+    if set.Enabled == false or type(GetWorldFile) ~= 'function' then return end
+    local ok, plan = pcall(GetWorldFile, 'rails')
+    if not ok then return RailsLog('WARNING: the railway of this world cannot be read: ' .. tostring(plan)) end
+    if type(plan) ~= 'table' or type(plan.lines) ~= 'table' or not plan.lines[1] or type(plan.stations) ~= 'table' then return end
+    if type(PlaceTrackLine) ~= 'function' then
+        return RailsLog('WARNING: this world has a railway, but this Day8Core cannot lay long lines yet: a newer one is needed.')
+    end
+    if plan.version ~= 1 then return RailsLog('WARNING: the railway of this world was made by a newer d8-rails; it is not laid.') end
+
+    local options = { model = model(set), tolerance = set.Tolerance or 0.02, piece = set.Piece or 64, top = D8Rails.RailTop }
+    local failed = {}
+    local function lay(line, closed)
+        if #line < 8 then return end
+        options.closed = closed == true
+        local ids, metres = PlaceTrackLine(line, options)
+        if ids then
+            for _, id in ipairs(ids) do Line.pieces[id] = true end
+            Line.metres = Line.metres + metres
+        else
+            failed[#failed + 1] = tostring(metres)
+        end
+        pause()
+    end
+
+    local saved = Config.EnablePersistence and json.decode(GetResourceKvp(SAVED) or '{}') or {}
+    local parts, round = chain(plan)
+    local line, first = {}, nil
+    for i, part in ipairs(parts) do
+        local s = part.station
+        local loop, one, two = s.siding, nil, nil
+        if loop and set.Sidings ~= false then
+            local why
+            one, why = placeSwitch(loop.switches[1], set, s)
+            if one then
+                two, why = placeSwitch(loop.switches[2], set, s)
+                if not two then RemoveTrack(one.id) one = nil end
+            end
+            if not one then failed[#failed + 1] = ('the switches of station %s: %s'):format(tostring(s.id), tostring(why)) end
+        end
+        if one then
+            for _, sw in ipairs({ one, two }) do
+                Line.pieces[sw.id], Line.switches[sw.id], RailsState.switches[sw.id] = true, sw.rec, sw.rec
+                if saved[sw.rec.spot] == 2 and SetSwitch(sw.id, 2) then sw.rec.branch = 2 end
+                Line.metres = Line.metres + sw.metres
+                if set.Throw ~= false then RailsRegisterTrackInteraction(sw.id) end
+            end
+            if i == 1 and round then
+                first = one
+            else
+                if i == 1 then add(line, s.x, s.y, s.z, s.yaw) end
+                join(line, one, 'Conn_A', false)
+                lay(line)
+            end
+            -- straight on through the station, and the loop beside it
+            line = {}
+            join(line, one, 'Conn_B', true)
+            join(line, two, 'Conn_B', false)
+            lay(line)
+            line = {}
+            join(line, one, 'Conn_C', true)
+            local ahead, step, places = loop.switches[1].radius * sin(rad(loop.switches[1].angle)) + 0.5, loop.step, loop.places
+            local last = #places / 4 - 1
+            for n = 0, last do
+                if n * step > ahead and (last - n) * step > ahead then add(line, places[n * 4 + 1], places[n * 4 + 2], places[n * 4 + 3], places[n * 4 + 4]) end
+            end
+            join(line, two, 'Conn_C', false)
+            lay(line)
+            line = {}
+            join(line, two, 'Conn_A', true)
+        elseif i == 1 and not round then
+            add(line, s.x, s.y, s.z, s.yaw)
+        end
+        if part.line then
+            local places = part.line.places
+            for n = 1, #places, 4 do add(line, places[n], places[n + 1], places[n + 2], places[n + 3]) end
+        else
+            -- the last station of a line that does not close
+            local h = rad(s.yaw)
+            add(line, s.x + sin(h) * s.length, s.y, s.z + cos(h) * s.length, s.yaw)
+        end
+        Line.stations[#Line.stations + 1] = { id = s.id, position = vector3(s.x, s.y, s.z), yaw = s.yaw, length = s.length, side = s.side, town = s.town,
+            switches = one and { one.id, two.id } or {} }
+    end
+    if first then
+        join(line, first, 'Conn_A', false)
+        lay(line)
+    elseif round then
+        -- a loop without a single switch: it ends in its own beginning
+        add(line, line[1], line[2], line[3], line[4])
+        lay(line, true)
+    else
+        lay(line)
+    end
+
+    for _, why in ipairs(failed) do RailsLog('WARNING: a part of the railway of this world could not be laid: ' .. why) end
+    local count, switches = 0, 0
+    for _ in pairs(Line.pieces) do count = count + 1 end
+    for _ in pairs(Line.switches) do switches = switches + 1 end
+    RailsLog(('The railway of this world: %.1f km of track in %d pieces, %d stations, %d switches.'):format(Line.metres / 1000, count, #Line.stations, switches))
+    Line.ready = true
+    TriggerEvent('d8-rails:worldRailwayReady', Line.metres, #Line.stations)
+end
+
+-- Lays the railway of this world. A plan that is broken stops nothing but itself.
+function RailsLayWorld(pause)
+    local work = coroutine.create(layWorld)
+    local ok, why = coroutine.resume(work, coroutine.yield)
+    while ok and coroutine.status(work) ~= 'dead' do
+        pause()
+        ok, why = coroutine.resume(work)
+    end
+    if not ok then RailsLog('WARNING: the railway of this world could not be laid: ' .. tostring(why)) end
+end
+
+-- A switch of the world was thrown: how it lies is kept over a restart.
+function RailsSaveWorldSwitches()
+    local ways, any = {}, false
+    for id, rec in pairs(Line.switches) do
+        rec.branch = GetSwitch(id) or rec.branch
+        if rec.branch == 2 then ways[rec.spot] = 2 any = true end
+    end
+    if any then SetResourceKvp(SAVED, json.encode(ways)) else DeleteResourceKvp(SAVED) end
+end
+
+exports('GetWorldRailway', function()
+    if not Line.ready then return nil end
+    local switches = {}
+    for id, rec in pairs(Line.switches) do switches[#switches + 1] = { id = id, station = rec.station, position = vector3(rec.pos.x, rec.pos.y, rec.pos.z), branch = GetSwitch(id) } end
+    table.sort(switches, function(a, b) return a.id < b.id end)
+    return { length = Line.metres, stations = Line.stations, switches = switches }
+end)
+exports('IsWorldTrack', function(pieceId) return RailsIsWorldTrack(tonumber(pieceId)) end)

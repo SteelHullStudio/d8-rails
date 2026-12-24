@@ -209,8 +209,8 @@ Config = {
     -- =========================================================================
     -- A railway in the world itself, for servers that make their own world: one long line over the land, through mountains
     -- and over rivers, with stations, and towns beside them. It is planned while the world is made and saved with it, so
-    -- this does nothing in a world that is there already. Needs a Day8Core with world scripts. In the making: the ground,
-    -- the towns and the plan are there, the track itself is not laid yet.
+    -- this does nothing in a world that is there already. Needs a Day8Core with world scripts. Track below is for a
+    -- world that has such a railway: it is laid again at every start.
     -- =========================================================================
     World = {
         Enabled = false,
@@ -229,6 +229,16 @@ Config = {
         Fences = { Enabled = true, Away = 4, Hole = 0.35, Town = 420 },
         -- Metres kept free of buildings along the line and at a station, and between two roads that cross it.
         Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 150 },
+        -- The track of the world's railway. Enabled = false: the line stays bare ground. Sidings: lay the second track at
+        -- the stations. Throw = false: players cannot throw its switches on foot (scripts and /railswitch still can).
+        -- Tolerance: metres the track may pass from the plan. Model: one straight of track that is bent along the line
+        -- (nil: the track of d8-rails). Nobody can take this track up.
+        -- Detail is for the players' games: metres up to where the finest and the middle shape show, metres around the
+        -- player where the track can be stood on, and the milliseconds a frame may take at most to bring new track on.
+        Track = {
+            Enabled = true, Sidings = true, Throw = true, Tolerance = 0.02, Model = nil,
+            Detail = { Near = 18, Middle = 60, Solid = 24, Budget = 0.5 },
+        },
     },
 
     -- =========================================================================

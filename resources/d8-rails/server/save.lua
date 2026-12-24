@@ -143,7 +143,7 @@ function RailsSaveTracks(most)
         local way = GetSwitch(id)
         if way and way ~= rec.branch then
             rec.branch = way
-            RailsSaveTouch('tracks', rec)
+            if rec.world then RailsMarkDirty('worldline') else RailsSaveTouch('tracks', rec) end
         end
     end
     return saveGroups('tracks', most)

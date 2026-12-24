@@ -9,6 +9,16 @@ local thirdPerson = true
 
 function RailsCabObject() return seatHandle end
 
+-- How much of a long line this game shows (Config.World.Track.Detail).
+do
+    local world = type(Config.World) == 'table' and Config.World or {}
+    local detail = type(world.Track) == 'table' and world.Track.Detail or nil
+    if type(detail) == 'table' and type(SetTrackDetail) == 'function' then
+        local ok, why = pcall(SetTrackDetail, { near = detail.Near, middle = detail.Middle, solid = detail.Solid, budget = detail.Budget })
+        if not ok then print('[d8-rails] Config.World.Track.Detail is not used: ' .. tostring(why)) end
+    end
+end
+
 -- The view that is really on: true from outside, false in first person, nil when Day8Core cannot say (before 0.7.196).
 local function seenThirdPerson()
     local view = type(GetCameraView) == 'function' and GetCameraView() or nil
