@@ -7,7 +7,7 @@ Unity Standard (metallic) shader. Prefab name = asset name; names are unique acr
 | File | Holds |
 |---|---|
 | `data/d8rails_track.unity3d` | track pieces, switches, buffer stop, `Crossing_Barrier` |
-| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Loco_Freight`, `Loco_Draisine`, `Cart_Mine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Wagon_Gun`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
+| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Loco_Freight`, `Loco_Draisine`, `Cart_Mine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Wagon_Caboose`, `Wagon_Gun`, `Wagon_Cannon`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
 | `data/d8rails_wrecks.unity3d` | `Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed` |
 | `data/pieces.json` | per prefab: kind, connectors, length, bogie, wheelRadius, bounds, tris, routes and more |
 | `data/validate_report.txt` | result of the bundle check (every prefab loaded back from the built bundles) |
@@ -128,6 +128,8 @@ All rolling stock shares the same metre-gauge track height (`y = 0.20`), coupler
 | `Wagon_Tank` | wagon (`tanker`) | 7.60 m | 2.15 m | 0.36 m | Riveted pressure tank car with fill dome, side catwalks, access ladder, drain valves, `Storage` (32 slots, refuel source) |
 | `Wagon_Passenger` | passenger (`passenger`) | 8.80 m | 2.50 m | 0.36 m | Armored survivor coach with open boarding vestibules, 4 panoramic side windows per side, 6 upholstered seats (`Seat_Pass1..6`), `Light_Cab`/`Light_Cab2`, `Door_L`/`Door_R`, `Storage` (12 slots) |
 | `Wagon_Gun` | gunwagon (`gunwagon`) | 7.60 m | 2.15 m | 0.36 m | Fortified armored gun wagon with 360° rotating `Turret_Yaw`, elevating `Turret_Pitch`, alternating recoiling twin barrels (`Fire_L`/`Fire_R`), glowing muzzle flash + tracer (`Flash_L`/`Flash_R`), dynamic `Light_Muzzle_Beam`, `Seat_Gunner`, `Storage` (24-slot ammo locker) |
+| `Wagon_Caboose` | caboose (`caboose`) | 8.40 m | 2.35 m | 0.36 m | Armored observation caboose with elevated 360° cupola (`Seat_Pass1`–`Seat_Pass2` cupola lookout, `Seat_Pass3`–`Seat_Pass4` cabin benches), wood stove + `Fx_Chimney`, hinged doors (`DoorL_Open`/`DoorR_Open`), cabin/cupola/red tail lights (`Light_Cab_Beam`, `Light_Cupola_Beam`, `Light_Tail_Beam`), `Storage` (28-slot outpost locker) |
+| `Wagon_Cannon` | cannonwagon (`cannonwagon`) | 7.80 m | 2.20 m | 0.36 m | Heavy rail cannon wagon with 360° rotating `Turret_Yaw`, elevating `Turret_Pitch`, rifled cannon `Barrel` with 38 cm hydraulic recoil (`Fire`), muzzle-brake blast + tracer (`Flash_Main`), dynamic `Light_Muzzle_Beam`, `Seat_Gunner`, stabilizer outriggers, upright shell racks, `Storage` (20-slot ammo bunker) |
 
 ## Repair kits (d8rails_rolling)
 Static props with the pivot on the ground under the middle, for the world and for icons:

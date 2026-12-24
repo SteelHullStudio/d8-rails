@@ -326,8 +326,10 @@
     const turretHud = document.getElementById('turret-hud');
     const turretReticle = document.getElementById('turret-reticle');
     const turretAmmo = document.getElementById('turret-ammo');
+    const labelHeat = document.getElementById('label-heat');
     const barHeat = document.getElementById('bar-heat');
     const valHeat = document.getElementById('val-heat');
+    const badgeTurret = document.getElementById('badge-turret');
     const badgeOverheat = document.getElementById('badge-overheat');
     const retHit = document.getElementById('ret-hit');
     let hitTimer = null;
@@ -340,12 +342,16 @@
         }
         turretHud.classList.remove('hidden');
         turretReticle.classList.remove('hidden');
+        const cannon = data.mode === 'cannon';
+        if (badgeTurret) badgeTurret.textContent = data.badge || (cannon ? '105MM HE' : 'TWIN 7.62');
+        if (labelHeat) labelHeat.textContent = cannon ? 'LOAD' : 'HEAT';
         turretAmmo.textContent = data.requireAmmo === false || Number(data.ammo) < 0 ? 'INF' : String(Math.max(0, Math.floor(Number(data.ammo) || 0)));
         const maxH = Math.max(1, Number(data.maxHeat) || 32);
         const h = pct((Number(data.heat) || 0) / maxH);
         barHeat.style.width = `${h}%`;
-        valHeat.textContent = `${h}%`;
-        badgeOverheat.classList.toggle('hidden', !data.overheated);
+        valHeat.textContent = cannon ? (data.reloading ? `${h}%` : 'RDY') : `${h}%`;
+        badgeOverheat.textContent = cannon ? 'RELOAD' : 'OVERHEAT';
+        badgeOverheat.classList.toggle('hidden', cannon ? !data.reloading : !data.overheated);
     }
 
     function flashTurretHit(killed) {

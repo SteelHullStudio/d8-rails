@@ -6,7 +6,7 @@ Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.
 
 Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.152+)**.
 
-Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, three drivable locomotives (Diesel Shunter, Heavy Freight Locomotive, Armored Motor Railbus), four cargo wagons (Mine Cart, Flatbed Cargo Wagon, Freight Boxcar, Fuel Tanker Wagon), an Armored Passenger Coach (6 seats), and repairable locomotive wrecks.
+Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, three drivable locomotives (Diesel Shunter, Heavy Freight Locomotive, Armored Motor Railbus), four cargo wagons (Mine Cart, Flatbed Cargo Wagon, Freight Boxcar, Fuel Tanker Wagon), two crew/passenger wagons (Armored Passenger Coach, Armored Observation Caboose), two armed wagons (Armored Gun Wagon, Heavy Rail Cannon Wagon), and repairable locomotive wrecks.
 
 ## Rolling stock
 
@@ -20,9 +20,11 @@ Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing bar
 | `boxcar` | `d8railWagonBox` | 8.2 m | Freight Boxcar: enclosed steel wagon with animated sliding doors, 48 storage slots |
 | `tanker` | `d8railWagonTank` | 7.6 m | Fuel Tanker Wagon: 32 storage slots; gasoline cans inside a coupled tanker can refuel the train directly |
 | `passenger` | `d8railWagonPassenger` | 8.8 m | Armored Passenger Coach: 6 panoramic window seats (`V` toggles 1st/3rd person, `R` switches seats, `F` enters/exits), interior cabin lights synced with train lights, 12-slot luggage chest |
+| `caboose` | `d8railWagonCaboose` | 8.4 m | Armored Observation Caboose: elevated 360° cupola with 2 lookout seats + 2 cabin seats (`F`/`R`/`V`), wood stove & chimney, cabin/cupola/red tail lights synced with train lights, 28-slot outpost supply chest |
 | `gunwagon` | `d8railWagonGun` | 7.6 m | Armored Gun Wagon: 360° manned twin-barrel heavy machine gun turret (`F` or `/railturret` to man, hold `LMB` to fire 7.62mm/9mm rounds from the 24-slot ammo locker, `V` toggles 1st/3rd person gunner view) |
+| `cannonwagon` | `d8railWagonCannon` | 7.8 m | Heavy Rail Cannon Wagon: 360° manned 105mm high-explosive rail cannon with hydraulic recoil (`F` or `/railturret` to man, `LMB` fires HE/Frag rockets, slugs or AP shells from the 20-slot ammo bunker with area-of-effect blast damage, `V` toggles 1st/3rd person gunner view) |
 
-Admins can spawn any consist with `/railspawn <car1> [car2 ...]`, e.g. `/railspawn freightloco boxcar flatbed tanker passenger gunwagon`. Players can craft all wagons and locomotives at the workbench (or repair wrecks for a shunter), board passenger cars with `F` or `/railride` (`/railseat` switches seats), and man gun wagons with `F` or `/railturret`.
+Admins can spawn any consist with `/railspawn <car1> [car2 ...]`, e.g. `/railspawn freightloco boxcar flatbed tanker passenger caboose gunwagon cannonwagon`. Players can craft all wagons and locomotives at the workbench (or repair wrecks for a shunter), board passenger cars and cabooses with `F` or `/railride` (`/railseat` switches seats), and man weapon wagons with `F` or `/railturret`.
 
 ## Installation
 

@@ -116,7 +116,9 @@ Config = {
         boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 65, MaxSlots = 48 },
         tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 65, MaxSlots = 32 },
         passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 12 },
+        caboose = { Mass = 11800, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 28 },
         gunwagon = { Mass = 12500, Brake = 44000, MaxSpeedKmh = 65, MaxSlots = 24 },
+        cannonwagon = { Mass = 14800, Brake = 48000, MaxSpeedKmh = 65, MaxSlots = 20 },
         railcar = { MaxSlots = 12 },
     },
 
@@ -142,6 +144,28 @@ Config = {
         -- Consecutive shots before barrels overheat, and cooldown duration in seconds.
         OverheatShots = 32,
         CooldownSeconds = 3.5,
+    },
+
+    -- Heavy Rail Cannon Wagon explosive artillery tuning.
+    CannonWagon = {
+        -- Milliseconds between cannon shells (includes hydraulic recoil + breech reload).
+        FireRateMs = 2200,
+        -- Direct hit damage + AoE splash damage at blast centre (linear falloff to BlastRadius).
+        DirectDamage = 420,
+        SplashDamage = 280,
+        BlastRadius = 7.5,
+        -- Radial ragdoll blast throw velocity (m/s) applied to entities in the blast.
+        Knockback = 18.0,
+        -- Maximum cannon aiming range in metres.
+        MaxRange = 135.0,
+        -- Consume shells from the cannon wagon's ammo bunker (false = unlimited shells).
+        RequireAmmo = true,
+        -- Vanilla ammo items accepted in the cannon bunker (consumed in order).
+        AmmoItems = { 'ammoRocketHE', 'ammoRocketFrag', 'ammoShotgunSlug', 'ammo762mmBulletAP' },
+        -- Apply explosive area damage to blocks around impact (respects protected areas).
+        DamageBlocks = true,
+        BlockRadius = 3.5,
+        BlockDamage = 180,
     },
 
     -- =========================================================================

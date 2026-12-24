@@ -809,8 +809,8 @@ RegisterCommand('d8rail_camera', function()
     if seen == nil then
         thirdPerson = not thirdPerson
         if inTurret then
-            local _, _, tobj = RailsTurretCar()
-            if tobj then attachSeat(tobj, 'Seat_Gunner', 'gunwagon') end
+            local _, _, tobj, ttype = RailsTurretCar()
+            if tobj then attachSeat(tobj, 'Seat_Gunner', ttype or 'gunwagon') end
         else
             local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
             if obj then attachSeat(obj, seatedSeatChild, seatedCarType) end

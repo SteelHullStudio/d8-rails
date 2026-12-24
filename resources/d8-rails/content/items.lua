@@ -291,6 +291,32 @@ Item('d8railWagonGun', {
     },
 })
 
+Item('d8railWagonCaboose', {
+    extends = 'resourceForgedIron',
+    name = 'Armored Observation Caboose',
+    description = 'An iconic survivor tail caboose with an elevated 360-degree observation cupola, 4 seats (2 cupola lookout seats + 2 cabin benches), wood stove, cabin/cupola/red tail lights and a 28-slot outpost supply chest. Press F to ride, R to switch seats, V for 1st/3rd person view.',
+    icon = 'icons/Wagon_Caboose.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 3200,
+        SellableToTrader = true,
+    },
+})
+
+Item('d8railWagonCannon', {
+    extends = 'resourceForgedSteel',
+    name = 'Heavy Rail Cannon Wagon',
+    description = 'A heavy armored artillery flatcar mounting a 360-degree high-explosive rail cannon with hydraulic recoil and a 20-slot ammo bunker. Press F to man the cannon, left-click to fire HE rockets or heavy rounds with area blast damage, V toggles 1st/3rd person view.',
+    icon = 'icons/Wagon_Cannon.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 7400,
+        SellableToTrader = false,
+    },
+})
+
 Item('d8railKitEngine', {
     extends = 'resourceMechanicalParts',
     name = 'Locomotive Engine Repair Kit',

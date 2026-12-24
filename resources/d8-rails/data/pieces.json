@@ -4457,6 +4457,125 @@
    2832
   ]
  },
+ "Wagon_Caboose": {
+  "bundle": "d8rails_rolling",
+  "kind": "caboose",
+  "pivot": "centre of the observation caboose on the track centre line, at rail-top height",
+  "length": 8.4,
+  "bogie": 2.35,
+  "wheelRadius": 0.36,
+  "width": 2.72,
+  "height_above_rail": 4.38,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    4.2
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -4.2
+   ]
+  },
+  "seats": [
+   "Seat_Pass1",
+   "Seat_Pass2",
+   "Seat_Pass3",
+   "Seat_Pass4"
+  ],
+  "lights": [
+   "Light_Cab_Beam",
+   "Light_Cupola_Beam",
+   "Light_Tail_Beam"
+  ],
+  "states": [
+   "Idle",
+   "DoorsClosed",
+   "DoorL_Open",
+   "DoorL_Close",
+   "DoorR_Open",
+   "DoorR_Close"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    2.1749,
+    0.0
+   ],
+   "size": [
+    2.72,
+    4.4101,
+    8.4
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   16760,
+   10135,
+   2921
+  ]
+ },
+ "Wagon_Cannon": {
+  "bundle": "d8rails_rolling",
+  "kind": "cannonwagon",
+  "pivot": "centre of the rail cannon wagon on the track centre line, at rail-top height",
+  "length": 7.8,
+  "bogie": 2.2,
+  "wheelRadius": 0.36,
+  "width": 2.76,
+  "height_above_rail": 3.3200000000000003,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    3.9
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -3.9
+   ]
+  },
+  "seats": [
+   "Seat_Gunner"
+  ],
+  "turret": {
+   "yaw": "Turret_Yaw",
+   "pitch": "Turret_Pitch",
+   "muzzles": [
+    "Muzzle_Main"
+   ],
+   "flashes": [
+    "Flash_Main"
+   ],
+   "light": "Light_Muzzle_Beam"
+  },
+  "states": [
+   "Idle",
+   "Fire"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.6164,
+    1.47
+   ],
+   "size": [
+    2.8718,
+    3.2931,
+    10.74
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   20592,
+   12882,
+   4348
+  ]
+ },
  "Wagon_Flat": {
   "bundle": "d8rails_rolling",
   "kind": "wagon",

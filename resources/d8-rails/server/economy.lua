@@ -179,11 +179,25 @@ local RECIPES = {
         ingredients = { resourceForgedSteel = 30, resourceForgedIron = 85, resourceWood = 70, resourceLeather = 30, resourceElectricParts = 14, resourceMechanicalParts = 20, resourceSpring = 8 },
     },
     {
+        item = 'd8railWagonCaboose',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 105,
+        ingredients = { resourceForgedSteel = 36, resourceForgedIron = 95, resourceWood = 80, resourceLeather = 24, resourceElectricParts = 18, resourceMechanicalParts = 22, resourceSpring = 8 },
+    },
+    {
         item = 'd8railWagonGun',
         count = 1,
         craft_area = 'workbench',
         craft_time = 135,
         ingredients = { resourceForgedSteel = 85, resourceForgedIron = 110, resourceMechanicalParts = 40, resourceElectricParts = 16, resourceSpring = 16, resourceOil = 8 },
+    },
+    {
+        item = 'd8railWagonCannon',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 165,
+        ingredients = { resourceForgedSteel = 125, resourceForgedIron = 130, resourceMechanicalParts = 52, resourceElectricParts = 18, resourceSpring = 22, resourceOil = 12 },
     },
     {
         item = 'd8railLocoDraisine',

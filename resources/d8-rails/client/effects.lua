@@ -13,6 +13,7 @@ local SOUND = { -- volume, range in metres
     engine_idle = { 0.55, 80 }, engine_load = { 0.8, 110 }, engine_start = { 0.8, 80 }, engine_stop = { 0.7, 70 },
     rolling = { 0.7, 70 }, brakes = { 0.35, 70 }, horn = { 1, 200 }, coupling = { 1, 80 }, crash = { 1, 160 },
     derail = { 1, 160 }, gun_fire = { 1.0, 220 }, gun_empty = { 0.65, 30 },
+    cannon_fire = { 1.0, 320 }, cannon_reload = { 0.75, 40 },
 }
 local ENGINES, TRAINS, SHOTS = 2, 2, 6
 local SMOKE_RANGE = 130
@@ -126,7 +127,7 @@ local function runLoops(dt)
     return moves
 end
 
-local ALL_LIGHTS = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam', 'Light_Cab2_Beam' }
+local ALL_LIGHTS = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam', 'Light_Cab2_Beam', 'Light_Cupola_Beam', 'Light_Tail_Beam' }
 local function setLamps(obj, on)
     for _, child in ipairs(ALL_LIGHTS) do SetObjectChildVisible(obj, child, on) end
     SetObjectEmission(obj, D8Rails.Cars.shunter.lampMaterial, on and 1.0 or 0.0)
