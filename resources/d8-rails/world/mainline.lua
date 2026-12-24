@@ -27,6 +27,9 @@ W.MainLine = {
     LongTunnel = 300, TunnelWish = 1500,
     Cover = 8, ShortTunnel = 40,        -- the least ground over the rails in a tunnel, and the shortest tunnel
     Limit = 60000,                      -- the most places a search looks at
+    MaxBridge = 28,                     -- the highest bridge (m)
+    Work = 2000000,                     -- looks at so many places in all, then the best line so far stays
+    Seconds = 80,                       -- the same after so many seconds: for a slow machine (a step may take day8_worldStepSeconds, 120)
 }
 
 -- the map of costs, with what a tunnel costs and how deep a cutting may be
@@ -153,7 +156,7 @@ function W.Loop(w, land, sites, first, set, note, bound)
                 -- slantwise over a river: that place gets dearer and the line looks for another; the squarest one stays
                 local angle, x, z = W.Slant(w, line)
                 for _ = 1, set.OverAgain or W.Rivers.Again do
-                    if not angle or angle >= (set.Square or W.Rivers.Square) then break end
+                    if not angle or angle >= (set.Square or W.Rivers.Square) or W.Hurry(note) then break end
                     g:area(x, z, 48, 12)
                     local other = W.Search(g, from, to, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = set.StationLength, Limit = set.Limit }, note)
                     if not other then break end
@@ -166,6 +169,7 @@ function W.Loop(w, land, sites, first, set, note, bound)
                 return line
             end
             why = no
+            if W.Late(note) then break end
         end
         return nil, why
     end
@@ -195,6 +199,11 @@ function W.Loop(w, land, sites, first, set, note, bound)
         local spent = 0
         for _, one in ipairs(way) do spent = spent + (one.line and one.line.cost or 0) end
         if spent > bound + set.TunnelWish then return nil end
+        if W.Late(note) then
+            if bound < math.huge then return nil end -- there is a better one
+            net.left[#net.left + 1] = ('no more time: the line stops at station place %d of %d'):format(#way, #sites)
+            break
+        end
         local here, ends = way[#way], { }
         if k == #sites then ends[1] = begin
         else for _, p in ipairs(sites[(first + k - 1) % #sites + 1]) do if not p.dead then ends[#ends + 1] = p end end end
@@ -204,7 +213,7 @@ function W.Loop(w, land, sites, first, set, note, bound)
             if here.line and not here.drawn then g:line(here.line, 20) g:line({ places = track(here.place) }, 20) here.drawn = true end
             way[#way + 1] = { place = ends[line.goal], line = line, k = k }
             k = k + 1
-        elseif #ends > 0 and here.line and not here.drawn and (again[here.k] or 0) < set.Again then
+        elseif #ends > 0 and here.line and not here.drawn and not W.Hurry(note) and (again[here.k] or 0) < set.Again then
             again[here.k] = (again[here.k] or 0) + 1
             for _, p in ipairs(sites[(first + here.k - 1) % #sites + 1]) do if dist(p.x, p.z, here.place.x, here.place.z) < 300 then p.dead = true end end
             way[#way], k = nil, here.k
@@ -235,6 +244,7 @@ function W.Main(w, settings)
     local set = {} for k, v in pairs(W.MainLine) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     local note = { searched = 0, looked = 0, faults = {}, left = {} }
+    W.Watch(note, set.Work, set.Seconds)
     local land = survey(w, set)
     local g = ground(w, set, land)
 
@@ -261,7 +271,10 @@ function W.Main(w, settings)
     for i = 1, min(set.Rounds, #order) do
         local net = loop(w, land, sites, order[i], set, note, best and best.cost or math.huge)
         if net and (not best or net.cost < best.cost) then best = net end
+        if DEBUG then print(('round %d: %.1f s, work %d, %s'):format(i, note.time(), note.work, net and ('%.0f, %s'):format(net.cost, net.closed and 'closed' or 'open') or 'given up')) end
+        if W.Late(note) then break end
     end
+    note.took = note.time()
     for _, l in ipairs(best.left) do note.left[#note.left + 1] = l end
     best.left, best.note = nil, note
     return best

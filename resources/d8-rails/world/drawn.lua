@@ -13,6 +13,7 @@ W.Drawing = {
     Widths = { 160, 320, 640 },         -- metres the line may lie beside the drawing: the first that gives a line from one stop to the next is taken
     Tries = { { 1, 1 }, { 1, 2 }, { 2, 2 }, { 1, 3 }, { 2, 3 }, { 3, 2 }, { 3, 3 } }, -- which width with which of MainLine.Bends, one after the other
     Longer = 1.25,                      -- a line so many times as long as the drawing between two stops is taken only when there is no other
+    Work = 4000000,                     -- see MainLine.Work: a drawn network has more lines
     MaxBridge = 42,                     -- the highest bridge (m): a drawing may cross a deep valley
     Raise = 6,                          -- metres the straight for a switch may lie above or below the ground
     Reach = 700,                        -- a station belongs to a line at most so far from it (m)
@@ -234,6 +235,7 @@ function W.Walk(w, grids, sites, closed, set, note)
                 if not long or line.length < long.length then long = line end
             end
             why = why or no
+            if W.Late(note) then break end
         end
         return long, why
     end
@@ -242,6 +244,7 @@ function W.Walk(w, grids, sites, closed, set, note)
     local way, k, again = { { place = sites[1][1], n = 1 } }, 1, {}
     while k <= last do
         local here, ends = way[#way], {}
+        if W.Late(note) and #way > 1 and closed ~= false then net.left[#net.left + 1] = 'no more time for the rest of the line' break end
         if DEBUG then print(('   %s -> %s'):format(tostring(here.place.stop.name or here.place.stop.joint), tostring(((sites[k + 1] or sites[1])[1].stop.name)))) end
         if k == #sites then ends[1] = way[1].place else for _, p in ipairs(sites[k + 1]) do if not p.dead then ends[#ends + 1] = p end end end
         local line, why = nil, 'no place left'
@@ -252,7 +255,7 @@ function W.Walk(w, grids, sites, closed, set, note)
             if here.line then grids.line(here.line, 20) end
             way[#way + 1] = { place = ends[line.goal], line = line, n = k + 1 }
             k = k + 1
-        elseif #way > 1 and #sites[k] > 1 and here.n == k and (again[k] or 0) < set.Again and #ends > 0 then
+        elseif #way > 1 and #sites[k] > 1 and not W.Hurry(note) and here.n == k and (again[k] or 0) < set.Again and #ends > 0 then
             again[k] = (again[k] or 0) + 1
             for _, p in ipairs(sites[k]) do if dist(p.x, p.z, here.place.x, here.place.z) < 60 then p.dead = true end end
             way[#way], k = nil, k - 1
@@ -306,6 +309,7 @@ function W.Follow(w, drawn, settings, own)
     local function say(...) note.left[#note.left + 1] = string.format(...) end
     local curves = {}
     for i, l in ipairs(drawn.lines) do curves[i] = curve(l.points, l.closed) end
+    W.Watch(note, set.Work, set.Seconds)
     set.Coast = -1e9 -- who draws a line along the coast wants it there
     local land = W.Survey(w, set, curves)
     local ring = curves[1]
@@ -389,6 +393,7 @@ function W.Follow(w, drawn, settings, own)
                     if not short or line.length < short.line.length then short = { line = line, a = a, b = b } end
                     if line.length < 1.35 * dist(a.ox, a.oz, b.x, b.z) then break end
                 end
+                if W.Hurry(note) then break end
             end
             if short then
                 for n = #one.found, 1, -1 do one.found[n] = nil end for n = #two.found, 1, -1 do two.found[n] = nil end

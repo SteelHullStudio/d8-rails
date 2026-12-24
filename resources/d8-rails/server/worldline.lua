@@ -51,7 +51,7 @@ local function placeSwitch(sw, set, station)
     for _, c in ipairs(GetTrackPiece(id).connectors) do ends[c.name] = c end
     local mid = ends.Conn_B.position
     local rec = { id = id, prefab = kind, pos = { x = sw.x, y = sw.y, z = sw.z }, yaw = sw.yaw, branch = 1, persist = false, world = true,
-        station = station.id, spot = spot(sw), mid = { x = (sw.x + mid.x) / 2, y = sw.y, z = (sw.z + mid.z) / 2 } }
+        station = station and station.id, spot = spot(sw), mid = { x = (sw.x + mid.x) / 2, y = sw.y, z = (sw.z + mid.z) / 2 } }
     return { id = id, ends = ends, rec = rec, metres = sw.radius * (sin(rad(sw.angle)) + rad(sw.angle)) }
 end
 
@@ -71,7 +71,7 @@ end
 local function chain(plan)
     local stations, from = {}, {}
     for _, s in ipairs(plan.stations) do stations[s.id] = s end
-    for _, l in ipairs(plan.lines) do from[l.from] = l end
+    for _, l in ipairs(plan.lines) do if not l.link then from[l.from] = l end end
     local first = plan.lines[1].from
     if plan.closed then
         for _, s in ipairs(plan.stations) do if s.siding and from[s.id] then first = s.id break end end
@@ -84,6 +84,24 @@ local function chain(plan)
         at = l and l.to
     end
     return out, at ~= nil and at == first
+end
+
+-- The part of a planned line between two distances, with its bridges.
+local function stretch(l, from, to)
+    local list, part = {}, { places = {}, step = l.step, length = to - from, stretches = list }
+    local p, q = l.places, 0
+    for n = math.ceil(from / l.step - 1e-6), math.min(math.floor(to / l.step + 1e-6), #p / 4 - 1) do
+        for k = 1, 4 do q = q + 1 part.places[q] = p[n * 4 + k] end
+    end
+    local first = math.ceil(from / l.step - 1e-6) * l.step
+    for _, s in ipairs(l.stretches or {}) do
+        if s.to > first and s.from < to then
+            local one = {} for k, v in pairs(s) do one[k] = v end
+            one.from, one.to = math.max(0, s.from - first), math.min(to, s.to) - first
+            list[#list + 1] = one
+        end
+    end
+    return part
 end
 
 -- pause: called between the parts, so that the server goes on meanwhile.
@@ -118,6 +136,42 @@ local function layWorld(pause)
     end
 
     local saved = Config.EnablePersistence and json.decode(GetResourceKvp(SAVED) or '{}') or {}
+    local function known(sw)
+        Line.pieces[sw.id], Line.switches[sw.id], RailsState.switches[sw.id] = true, sw.rec, sw.rec
+        if saved[sw.rec.spot] == 2 and SetSwitch(sw.id, 2) then sw.rec.branch = 2 end
+        Line.metres = Line.metres + sw.metres
+        if set.Throw ~= false then RailsRegisterTrackInteraction(sw.id) end
+    end
+    -- adds a planned line, or a part of it, to the track that is being laid, with its bridges
+    local function follow(line, l)
+        local places = l.places
+        if bridges then
+            -- the metres of track that lie before it in this line
+            local before = 0
+            for q = 4, #line, 4 do
+                local x, y, z = line[q + 1] or places[1], line[q + 2] or places[2], line[q + 3] or places[3]
+                before = before + math.sqrt((x - line[q - 3]) ^ 2 + (y - line[q - 2]) ^ 2 + (z - line[q - 1]) ^ 2)
+            end
+            count = count + RailsBridges(l, bridges, before, ground, boxes)
+        end
+        for n = 1, #places, 4 do add(line, places[n], places[n + 1], places[n + 2], places[n + 3]) end
+    end
+
+    -- where one line joins another: all three switches of a joint, or the line goes on without them
+    local joints, along = {}, {}
+    for i, j in ipairs(plan.junctions or {}) do
+        local sw, why = placeSwitch(j, set)
+        if sw then
+            known(sw)
+            sw.rec.junction = i
+            joints[i] = sw
+            if j.line then
+                local on = along[j.line] or {}
+                along[j.line] = on
+                on[#on + 1] = { at = j.at, yaw = j.yaw, ahead = j.radius * sin(rad(j.angle)), sw = sw }
+            end
+        else failed[#failed + 1] = ('switch %d where two lines join: %s'):format(i, tostring(why)) end
+    end
     local parts, round = chain(plan)
     local line, first = {}, nil
     for i, part in ipairs(parts) do
@@ -133,12 +187,7 @@ local function layWorld(pause)
             if not one then failed[#failed + 1] = ('the switches of station %s: %s'):format(tostring(s.id), tostring(why)) end
         end
         if one then
-            for _, sw in ipairs({ one, two }) do
-                Line.pieces[sw.id], Line.switches[sw.id], RailsState.switches[sw.id] = true, sw.rec, sw.rec
-                if saved[sw.rec.spot] == 2 and SetSwitch(sw.id, 2) then sw.rec.branch = 2 end
-                Line.metres = Line.metres + sw.metres
-                if set.Throw ~= false then RailsRegisterTrackInteraction(sw.id) end
-            end
+            known(one) known(two)
             if i == 1 and round then
                 first = one
             else
@@ -166,22 +215,30 @@ local function layWorld(pause)
             add(line, s.x, s.y, s.z, s.yaw)
         end
         if part.line then
-            local places, before = part.line.places, 0
-            if bridges then
-                -- the metres of track that lie before it in this line
-                for q = 4, #line, 4 do
-                    local x, y, z = line[q + 1] or places[1], line[q + 2] or places[2], line[q + 3] or places[3]
-                    before = before + math.sqrt((x - line[q - 3]) ^ 2 + (y - line[q - 2]) ^ 2 + (z - line[q - 1]) ^ 2)
+            local l, on, from = part.line, along[part.line.id], 0
+            if on then
+                -- from switch to switch: a train along the line comes to its point or to its straight end
+                for _, j in ipairs(on) do
+                    local k = math.floor(j.at / l.step + 0.5) * 4 + 4
+                    j.same = cos(rad(j.yaw - l.places[k])) > 0
+                    j.from = j.same and j.at or j.at - j.ahead
                 end
-                count = count + RailsBridges(part.line, bridges, before, ground, boxes)
-            end
-            for n = 1, #places, 4 do add(line, places[n], places[n + 1], places[n + 2], places[n + 3]) end
+                table.sort(on, function(a, b) return a.from < b.from end)
+                for _, j in ipairs(on) do
+                    follow(line, stretch(l, from, j.from - 0.5))
+                    join(line, j.sw, j.same and 'Conn_A' or 'Conn_B', false)
+                    lay(line)
+                    line, from = {}, j.from + j.ahead + 0.5
+                    join(line, j.sw, j.same and 'Conn_B' or 'Conn_A', true)
+                end
+                follow(line, stretch(l, from, l.length))
+            else follow(line, l) end
         else
             -- the last station of a line that does not close
             local h = rad(s.yaw)
             add(line, s.x + sin(h) * s.length, s.y, s.z + cos(h) * s.length, s.yaw)
         end
-        Line.stations[#Line.stations + 1] = { id = s.id, position = vector3(s.x, s.y, s.z), yaw = s.yaw, length = s.length, side = s.side, town = s.town,
+        Line.stations[#Line.stations + 1] = { id = s.id, position = vector3(s.x, s.y, s.z), yaw = s.yaw, length = s.length, side = s.side, town = s.town, name = s.name,
             switches = one and { one.id, two.id } or {} }
     end
     if first then
@@ -194,6 +251,19 @@ local function layWorld(pause)
     else
         lay(line)
     end
+
+    -- the lines that join it, from switch to switch
+    for _, l in ipairs(plan.lines) do if l.link then
+        local a, b = l.begin and joints[l.begin[1]], l.finish and joints[l.finish[1]]
+        line = {}
+        if a then join(line, a, l.begin[2], true) end
+        follow(line, stretch(l, a and 0.5 or 0, b and l.length - 0.5 or l.length))
+        if b then join(line, b, l.finish[2], false) end
+        lay(line)
+    end end
+    for _, s in ipairs(plan.stations) do if s.link then
+        Line.stations[#Line.stations + 1] = { id = s.id, position = vector3(s.x, s.y, s.z), yaw = s.yaw, length = s.length, side = s.side, town = s.town, name = s.name, switches = {} }
+    end end
 
     for _, why in ipairs(failed) do RailsLog('WARNING: a part of the railway of this world could not be laid: ' .. why) end
     local pieces, switches = 0, 0
@@ -228,7 +298,7 @@ end
 exports('GetWorldRailway', function()
     if not Line.ready then return nil end
     local switches = {}
-    for id, rec in pairs(Line.switches) do switches[#switches + 1] = { id = id, station = rec.station, position = vector3(rec.pos.x, rec.pos.y, rec.pos.z), branch = GetSwitch(id) } end
+    for id, rec in pairs(Line.switches) do switches[#switches + 1] = { id = id, station = rec.station, junction = rec.junction, position = vector3(rec.pos.x, rec.pos.y, rec.pos.z), branch = GetSwitch(id) } end
     table.sort(switches, function(a, b) return a.id < b.id end)
     return { length = Line.metres, stations = Line.stations, switches = switches }
 end)

@@ -72,6 +72,19 @@ local function ways(site, L)
     return { site = site, x = site.x, z = site.z, ox = ex, oz = ez, yaw = site.yaw }, { site = site, x = ex, z = ez, ox = site.x, oz = site.z, yaw = (site.yaw + 180) % 360 }
 end
 
+-- Looking for a line stops in time, also on a large world, with the best line so far. What counts is the work done (places
+-- looked at), which is the same on every machine, so the same world gets the same line. The clock is only there for a machine
+-- so slow that the resource would drop out otherwise.
+function W.Watch(note, work, seconds)
+    local clock = os and os.clock or function() return 0 end
+    local begin = clock() or 0
+    note.time = function() return (clock() or 0) - begin end
+    note.work, note.most, note.seconds = 0, work, seconds
+end
+-- past three quarters of it a search gets one try and no station is moved any more; past all of it the looking ends
+function W.Hurry(note) return note.work ~= nil and (note.work > note.most * 0.75 or note.time() > note.seconds * 0.75) end
+function W.Late(note) return note.work ~= nil and (note.work > note.most or note.time() > note.seconds) end
+
 --- A line without faults, or nil and why. Where one goes wrong it costs more to go, and it is looked for again.
 function W.Search(g, from, to, set, note)
     local why = nil
@@ -79,9 +92,11 @@ function W.Search(g, from, to, set, note)
         local line, no = g:path({ from = from, to = to, radius = set.Radius, grade = set.Grade, ease = set.Ease, rounding = set.Rounding, free = set.Free or 60, limit = set.Limit })
         note.searched = note.searched + 1
         note.looked = note.looked + (line and line.looked or 0)
+        if note.work then note.work = note.work + 3000 + (line and line.looked or tonumber(tostring(no):match('(%d+) places')) or 0) end
         if not line then return nil, why or no end
         if #line.faults == 0 then return line end
         why = line.faults[1].what
+        if W.Hurry(note) then break end
         for _, f in ipairs(line.faults) do
             note.faults[f.what] = (note.faults[f.what] or 0) + 1
             g:area(f.x, f.z, 32, 6 * try * try)

@@ -71,6 +71,7 @@ function W.Join(w, net, d, set)
     local function add(sw, line, at) net.junctions[#net.junctions + 1] = { sw = sw, line = line, at = at } return #net.junctions end
     local function put(line, from, to) line.id, line.link, line.begin, line.finish = #net.lines + 1, true, from, to line.crossings = {} net.lines[line.id] = line return line end
 
+    if DEBUG then print(('ring done: work %d, %.1f s'):format(net.note.work, net.note.time())) end
     for i = 2, #d.curves do
         local c, ends, ways = d.curves[i], {}, {}
         for j, joint in ipairs(d.joints) do if joint.line == i then

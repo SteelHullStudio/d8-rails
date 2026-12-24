@@ -188,14 +188,22 @@ AddWorldStep('ground', function(w)
         end
         for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most), road = s.road, water = s.water } end
         for _, f in ipairs(fences) do posts = posts + f.to - f.from end
-        out.lines[i] = { id = line.id, from = line.from, to = line.to, step = line.step, length = line.length, places = shortened(line.places), stretches = stretches, crossings = crossings, fences = fences }
+        out.lines[i] = { id = line.id, from = line.from, to = line.to, step = line.step, length = line.length, places = shortened(line.places), stretches = stretches, crossings = crossings, fences = fences,
+            link = line.link, begin = line.begin, finish = line.finish }
+    end
+    -- the switches where one line joins another: line, at: on which main line, and how far along it
+    if net.junctions and #net.junctions > 0 then
+        out.junctions = {}
+        for i, j in ipairs(net.junctions) do
+            out.junctions[i] = { x = short(j.sw.x), y = short(j.sw.y), z = short(j.sw.z), yaw = j.sw.yaw, hand = j.sw.hand, radius = j.sw.radius, angle = j.sw.angle, line = j.line, at = j.at }
+        end
     end
     for i, s in ipairs(net.stations) do
         local town, least = nil, nil
         for _, t in ipairs(towns) do local d = (t.x - net.towns[i].x) ^ 2 + (t.z - net.towns[i].z) ^ 2 if not least or d < least then town, least = t.id, d end end
         local siding = s.siding
         if siding then siding.places = shortened(siding.places) end
-        out.stations[i] = { id = s.id, x = short(s.x), y = short(s.y), z = short(s.z), yaw = s.yaw, length = s.length, side = s.side, town = town, name = s.name, siding = siding }
+        out.stations[i] = { id = s.id, x = short(s.x), y = short(s.y), z = short(s.z), yaw = s.yaw, length = s.length, side = s.side, town = town, name = s.name, siding = siding, link = s.link }
     end
     w:save('rails', out)
     print(('railway: %d level crossings, %d roads over or under it, %.1f km of fence'):format(level, bridged, posts / 1000))
