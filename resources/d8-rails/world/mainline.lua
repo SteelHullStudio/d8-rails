@@ -19,8 +19,19 @@ W.MainLine = {
     Choice = 60,                        -- the most places for one station that are weighed against each other
     TownAway = 420,                     -- from the track to the middle of the town beside it
     TownRadius = 500,                   -- how far from there the town may begin
+    -- a cutting deeper than MaxCut becomes a tunnel; Tunnel is what a metre of it costs beside a metre over flat ground (1),
+    -- Portal what its two ends cost together; without a price there are no tunnels
+    MaxCut = 12, Tunnel = 4, Portal = 300,
+    Cover = 8, ShortTunnel = 40,        -- the least ground over the rails in a tunnel, and the shortest tunnel
     Limit = 60000,                      -- the most places a search looks at
 }
+
+-- the map of costs, with what a tunnel costs and how deep a cutting may be
+local function ground(w, set)
+    local g = w:grid({ cell = 16 })
+    g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel })
+    return g:edge(set.Edge)
+end
 
 local function dist(ax, az, bx, bz) return sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) end
 
@@ -106,8 +117,7 @@ end
 
 -- the loop once, begun at one of the sites: { stations, lines, towns, closed, cost }
 local function loop(w, sites, first, set, note)
-    local g = w:grid({ cell = 16 })
-    g:edge(set.Edge)
+    local g = ground(w, set)
     local net = { stations = {}, lines = {}, towns = {}, closed = false, cost = 0, left = {} }
 
     local function leg(from, to)
@@ -175,8 +185,7 @@ function W.Main(w, settings)
     local set = {} for k, v in pairs(W.MainLine) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     local note = { searched = 0, looked = 0, faults = {}, left = {} }
-    local g = w:grid({ cell = 16 })
-    g:edge(set.Edge)
+    local g = ground(w, set)
     local land = survey(w, set)
 
     -- how many stations: from the length of the loop as it would be without hills
