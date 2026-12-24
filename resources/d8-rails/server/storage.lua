@@ -60,9 +60,8 @@ local function putIn(store, item)
     store.items[#store.items + 1] = newItem(item.name, item.count, item)
 end
 
--- Writes one storage now (Day8Core puts it on the disk within 2 s). Items marked save = false are left out.
-function RailsSaveStore(sid)
-    if not Config.EnablePersistence then return end
+-- Writes one storage. Items marked save = false are left out.
+local function writeStore(sid)
     local store = RailsState.cartStorage[sid]
     if type(store) ~= 'table' or type(store.items) ~= 'table' then
         DeleteResourceKvp(KEY .. sid)
@@ -79,9 +78,87 @@ function RailsSaveStore(sid)
     SetResourceKvp(KEY .. sid, { items = items, pending = pending, boot = pending and bootTime() or nil })
 end
 
+-- Storages that goods went between since they were last written (RailsMoveGoods). They are written together: Day8Core puts
+-- everything of this resource on the disk in one go, so after a crash all of them are from the same moment. One of them
+-- alone would show goods in both, or in neither.
+local linked = {}
+
+-- Writes one storage now (Day8Core puts it on the disk within 2 s), and with it what goods went between.
+function RailsSaveStore(sid)
+    if not Config.EnablePersistence then linked = {} return end
+    local list = linked
+    linked = {}
+    list[sid] = true
+    for id in pairs(list) do writeStore(id) end
+end
+
+-- Writes what goods went between, if there is anything.
+function RailsSaveMoved()
+    local sid = next(linked)
+    if sid then RailsSaveStore(sid) end
+end
+
+local function hasKind(store, item)
+    for _, e in ipairs(store.items) do if same(e, item) then return true end end
+    return false
+end
+
+-- What a player loaded so short ago that they may have it again after a crash (pending) keeps that mark where it goes.
+-- total: how many there were before n of them left.
+local function carryPending(from, to, item, n, total)
+    local open = 0
+    for _, p in pairs(from.pending or {}) do if kindKey(p) == kindKey(item) then open = open + p.count end end
+    local rest = n - math.max(0, total - open) -- what is settled goes first
+    if rest <= 0 then return end
+    for k, p in pairs(from.pending) do
+        if rest > 0 and kindKey(p) == kindKey(item) then
+            local m = math.min(rest, p.count)
+            p.count, rest = p.count - m, rest - m
+            if p.count <= 0 then from.pending[k] = nil end
+            to.pending = to.pending or {}
+            local q = to.pending[k]
+            local waiting = newItem(p.name, (q and q.count or 0) + m, p)
+            waiting.at, waiting.by = math.max(p.at, q and q.at or p.at), p.by
+            to.pending[k] = waiting
+        end
+    end
+    if next(from.pending) == nil then from.pending = nil end
+end
+
+-- Moves at most `count` items from one storage to another that has room for `slots` kinds: at once, nothing is on its way
+-- in between. Freight of another resource (save = false) stays. Returns how many went, and of what: { [name] = count }.
+function RailsMoveGoods(from, to, count, slots)
+    local a, b = RailsState.cartStorage[from], RailsState.cartStorage[to]
+    local moved, what = 0, {}
+    if from == to or not a or not b then return moved, what end
+    local i = 1
+    while i <= #a.items and moved < count do
+        local e = a.items[i]
+        local n = e.save ~= false and math.min(count - moved, tonumber(e.count) or 0) or 0
+        if n > 0 and (hasKind(b, e) or #b.items < slots) then
+            local total = countOf(a, e)
+            e.count = e.count - n
+            putIn(b, newItem(e.name, n, e))
+            carryPending(a, b, e, n, total)
+            moved, what[e.name] = moved + n, (what[e.name] or 0) + n
+        end
+        if e.save ~= false and (tonumber(e.count) or 0) <= 0 then table.remove(a.items, i) else i = i + 1 end
+    end
+    if moved > 0 then linked[from], linked[to] = true, true end
+    return moved, what
+end
+
+-- How many items lie in a storage, and how many kinds.
+function RailsStoreSize(sid)
+    local store, n = RailsState.cartStorage[sid], 0
+    for _, e in ipairs(store and store.items or {}) do n = n + (tonumber(e.count) or 0) end
+    return n, store and #store.items or 0
+end
+
 function RailsSaveStorage()
+    linked = {}
     SetResourceKvp('d8rails:storage', { nextId = RailsState.nextStorageId })
-    for sid in pairs(RailsState.cartStorage) do RailsSaveStore(sid) end
+    for sid in pairs(RailsState.cartStorage) do writeStore(sid) end
 end
 
 function RailsLoadStorage()
@@ -318,33 +395,38 @@ local function firstKinds(inv, name, count)
     return out
 end
 
+-- What a player carries, one line for each item, as the page shows it.
+function RailsPlayerItems(inv)
+    local byName = {}
+    local playerItems = {}
+    for _, it in ipairs(inv or {}) do
+        if it and it.name and (it.count or 0) > 0 then
+            if not byName[it.name] then
+                byName[it.name] = { name = it.name, count = it.count, quality = it.quality or 0 }
+                playerItems[#playerItems + 1] = byName[it.name]
+                if (it.quality or 0) > 0 then -- which goes first, and what there is
+                    local shown, seen = {}, {}
+                    for _, s in ipairs(stacksOf(inv, it.name)) do
+                        if not seen[s.quality] then seen[s.quality] = true shown[#shown + 1] = s.quality end
+                    end
+                    byName[it.name].quality, byName[it.name].qualities = shown[1], shown
+                end
+                byName[it.name].durability = it.durability
+            else
+                byName[it.name].count = byName[it.name].count + it.count
+                byName[it.name].durability = nil -- several: not one number
+            end
+        end
+    end
+    table.sort(playerItems, function(a, b) return a.name < b.name end)
+    return playerItems
+end
+
 local function sendCartState(source, trainId, carIndex, store)
     GetInventory(source, function(inv)
         local live = GetTrain(trainId)
         local rec = RailsCar and RailsCar(live and live.cars and live.cars[carIndex])
-        -- Aggregate player inventory by item name for clean deposit selection.
-        local byName = {}
-        local playerItems = {}
-        for _, it in ipairs(inv or {}) do
-            if it and it.name and (it.count or 0) > 0 then
-                if not byName[it.name] then
-                    byName[it.name] = { name = it.name, count = it.count, quality = it.quality or 0 }
-                    playerItems[#playerItems + 1] = byName[it.name]
-                    if (it.quality or 0) > 0 then -- which goes first, and what there is
-                        local shown, seen = {}, {}
-                        for _, s in ipairs(stacksOf(inv, it.name)) do
-                            if not seen[s.quality] then seen[s.quality] = true shown[#shown + 1] = s.quality end
-                        end
-                        byName[it.name].quality, byName[it.name].qualities = shown[1], shown
-                    end
-                    byName[it.name].durability = it.durability
-                else
-                    byName[it.name].count = byName[it.name].count + it.count
-                    byName[it.name].durability = nil -- several: not one number
-                end
-            end
-        end
-        table.sort(playerItems, function(a, b) return a.name < b.name end)
+        local playerItems = RailsPlayerItems(inv)
 
         TriggerClientEvent('d8-rails:cartStorageData', source, {
             trainId = trainId,
@@ -389,7 +471,19 @@ AddEventHandler('playerDropped', function(player, reason)
     if reason ~= 'shutdown' then RailsSettleStorage(player.source) end
 end)
 
-local function deposit(source, trainId, carIndex, itemName, count, sid)
+-- A cart as a place to load and unload: its storage, its room, and what has to be done when that changed.
+local function cartPlace(trainId, carIndex, sid)
+    return {
+        sid = sid,
+        slots = (Config.MineCart and Config.MineCart.MaxSlots) or 16,
+        full = 'Mine cart storage is full.',
+        changed = function() if GetTrain(trainId) then RailsUpdateCartWeight(trainId, carIndex) end end,
+        show = function(source) sendCartState(source, trainId, carIndex, RailsState.cartStorage[sid]) end,
+    }
+end
+
+local function deposit(source, place, itemName, count)
+    local sid = place.sid
     local function fail(why)
         if GetPlayer(source) then Notify(source, why) end
         depositDone(source)
@@ -409,9 +503,7 @@ local function deposit(source, trainId, carIndex, itemName, count, sid)
                 if not there then new = new + 1 end
             end
         end
-        if new > 0 and #store.items + new > ((Config.MineCart and Config.MineCart.MaxSlots) or 16) then
-            return fail('Mine cart storage is full.')
-        end
+        if new > 0 and #store.items + new > place.slots then return fail(place.full) end
         TakeItem(source, itemName, count, function(ok, reason, taken)
             if not ok then return fail('Deposit failed: ' .. tostring(reason)) end
             local one = { sid = sid, kinds = kinds }
@@ -442,8 +534,8 @@ local function deposit(source, trainId, carIndex, itemName, count, sid)
                         break
                     end
                 end
-                if GetTrain(trainId) then RailsUpdateCartWeight(trainId, carIndex) end
-                if GetPlayer(source) then sendCartState(source, trainId, carIndex, RailsState.cartStorage[sid]) end
+                place.changed()
+                if GetPlayer(source) then place.show(source) end
                 depositDone(source)
             end
             arriving[#arriving + 1] = one
@@ -458,6 +550,16 @@ local function deposit(source, trainId, carIndex, itemName, count, sid)
     end)
 end
 
+-- Takes items from a player and puts them in a storage. One after the other for each player, or the qualities get mixed up.
+function RailsDeposit(source, place, itemName, count)
+    local queue = depositing[source]
+    if queue and #queue >= 8 then return end
+    local function start() deposit(source, place, itemName, count) end
+    if queue then queue[#queue + 1] = start return end
+    depositing[source] = {}
+    start()
+end
+
 RegisterNetEvent('d8-rails:depositCartItem', {
     rate = 5,
     burst = 8,
@@ -470,28 +572,13 @@ RegisterNetEvent('d8-rails:depositCartItem', {
         Notify(source, tostring(err), { type = 'error' })
         return
     end
-
-    local queue = depositing[source]
-    if queue and #queue >= 8 then return end
-    local function start() deposit(source, trainId, carIndex, itemName, count, sid) end
-    if queue then queue[#queue + 1] = start return end -- one after the other, or the qualities get mixed up
-    depositing[source] = {}
-    start()
+    RailsDeposit(source, cartPlace(trainId, carIndex, sid), itemName, count)
 end)
 
-RegisterNetEvent('d8-rails:withdrawCartItem', {
-    rate = 5,
-    burst = 8,
-    maxBytes = 256,
-    args = { 'integer', 'integer', { type = 'integer', min = 1, max = 64 }, { type = 'integer', min = 1, max = 10000 } },
-}, function(trainId, carIndex, slotIndex, count)
-    local source = source
-    local store, err, sid = validateCartAccess(source, trainId, carIndex)
-    if not store then
-        Notify(source, tostring(err), { type = 'error' })
-        return
-    end
-
+-- Gives a player items out of a storage.
+function RailsWithdraw(source, place, slotIndex, count)
+    local sid = place.sid
+    local store = RailsState.cartStorage[sid]
     local entry = store.items[slotIndex]
     if not entry then
         Notify(source, 'Storage slot is empty.')
@@ -514,8 +601,8 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
     end
     leaving[#leaving + 1] = out
     RailsSaveStore(sid)
-    RailsUpdateCartWeight(trainId, carIndex)
-    sendCartState(source, trainId, carIndex, store)
+    place.changed()
+    place.show(source)
 
     CreateThread(function()
         if Config.EnablePersistence then Wait(WRITE_MS) end
@@ -544,6 +631,21 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
         end
         if GetPlayer(source) then Notify(source, 'Withdraw failed: ' .. tostring(giveErr)) end
     end)
+end
+
+RegisterNetEvent('d8-rails:withdrawCartItem', {
+    rate = 5,
+    burst = 8,
+    maxBytes = 256,
+    args = { 'integer', 'integer', { type = 'integer', min = 1, max = 64 }, { type = 'integer', min = 1, max = 10000 } },
+}, function(trainId, carIndex, slotIndex, count)
+    local source = source
+    local store, err, sid = validateCartAccess(source, trainId, carIndex)
+    if not store then
+        Notify(source, tostring(err), { type = 'error' })
+        return
+    end
+    RailsWithdraw(source, cartPlace(trainId, carIndex, sid), slotIndex, count)
 end)
 
 RegisterNetEvent('d8-rails:tipCart', {
