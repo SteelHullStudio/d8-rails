@@ -110,6 +110,10 @@ RegisterNetEvent('d8-rails:cartStorageData', function(payload)
     if type(payload) ~= 'table' then return end
     storageOpen = true
     activeCart = { trainId = payload.trainId, carIndex = payload.carIndex }
+    -- what this game shows is newer than the server's word when the player just pressed the button
+    local tipped = RailsTipped(payload.trainId, payload.carIndex)
+    if tipped ~= nil then payload.tipped = tipped end
+    activeCart.tipped = payload.tipped
     SetNuiFocus(true, true)
     SendNUIMessage({
         type = 'storage',
@@ -117,6 +121,15 @@ RegisterNetEvent('d8-rails:cartStorageData', function(payload)
         data = payload,
     })
 end)
+
+-- A cart of this train was tipped or put back, by whoever: the button of the open page says the other thing now.
+function RailsHudTipped(trainId)
+    if not storageOpen or not activeCart or activeCart.trainId ~= trainId then return end
+    local tipped = RailsTipped(trainId, activeCart.carIndex)
+    if tipped == nil or tipped == activeCart.tipped then return end
+    activeCart.tipped = tipped
+    SendNUIMessage({ type = 'cartTipped', tipped = tipped })
+end
 
 RegisterNUICallback('closeStorage', function(_, cb)
     RailsHudCloseStorage()

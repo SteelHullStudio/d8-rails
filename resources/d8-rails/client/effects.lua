@@ -255,6 +255,14 @@ local function nearestCar(trainId, s, at)
     return best, bestD
 end
 
+-- The object of a car, only when this game has that car at that number (rail.sync and d8-rails:fx do not come together).
+local function carObject(trainId, i, id)
+    local t = GetTrain and GetTrain(trainId)
+    local c = t and t.cars and t.cars[i]
+    if c and c.id and id and id > 0 and c.id ~= id then return nil end
+    return GetTrainCarObject(trainId, i)
+end
+
 -- One train that does something: true when there is something new to it (once a second at least: where it is). Afterwards
 -- it is left alone when it stands silent and all is set.
 local function lookAt(trainId, r, now, at)
@@ -280,7 +288,8 @@ local function lookAt(trainId, r, now, at)
     local first, ready = false, true
     local seat = RailsCabObject and RailsCabObject()
     for i = 1, #s.e do
-        local id, obj = s.cars[s.e[i]], GetTrainCarObject(trainId, s.e[i])
+        local id = s.cars[s.e[i]]
+        local obj = carObject(trainId, s.e[i], id)
         local e = engines[id]
         if obj and (not e or e.obj ~= obj or now >= e.again) then e = meet(id, e, obj, now, at) end
         if i == 1 then first = obj or false end
@@ -292,7 +301,7 @@ local function lookAt(trainId, r, now, at)
             r.engines[i] = e
         else
             r.engines[i], lost = false, true
-            if e and e.of then e.of, e.seen = nil, now end
+            if e and e.of == r then e.of, e.seen = nil, now end
             if obj then ready, r.again = false, now end -- its model is on its way
         end
     end
@@ -363,7 +372,7 @@ local function tipCarts(trainId, falls)
         local on, was = s['tip' .. id], tipShown[id]
         if on then any = true end
         if on or was then
-            local obj = GetTrainCarObject(trainId, i)
+            local obj = carObject(trainId, i, id)
             if not on then
                 tipShown[id] = nil
                 if obj and obj == was then PlayModelAnimation(obj, 'Untip', { layer = 0 }) end
@@ -374,6 +383,15 @@ local function tipCarts(trainId, falls)
         end
     end
     tips[trainId] = any
+    if RailsHudTipped then RailsHudTipped(trainId) end
+end
+
+-- Whether this cart stands tipped, as this game shows it; nil: not known here.
+function RailsTipped(trainId, carIdx)
+    local s = state[trainId]
+    local id = s and s.cars[carIdx]
+    if not id or id < 0 then return nil end -- (cars without ids: a server with an older Day8Core)
+    return s['tip' .. id] == true
 end
 
 -- One pass over the trains that do something: lamps, levers, engines, wheels and smoke.
@@ -517,10 +535,19 @@ function RailsLightsOn(trainId)
     return state[trainId].l == true
 end
 
+-- When a whole yard starts, the news of every train comes in the same frame: one look at all of them together, or each
+-- would start the sounds of those that came before it.
+local looks = false
 RegisterNetEvent('d8-rails:fx', function(trainId, s)
     news(trainId, type(s) == 'table' and s or nil)
     if not state[trainId] then lastHorn[trainId] = nil end
-    look(GetGameTimer())
+    if looks then return end
+    looks = true
+    CreateThread(function()
+        Wait(0)
+        looks = false
+        look(GetGameTimer())
+    end)
 end)
 
 RegisterNetEvent('d8-rails:fxAll', function(all)

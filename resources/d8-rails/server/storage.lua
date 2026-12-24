@@ -320,6 +320,8 @@ end
 
 local function sendCartState(source, trainId, carIndex, store)
     GetInventory(source, function(inv)
+        local live = GetTrain(trainId)
+        local rec = RailsCar and RailsCar(live and live.cars and live.cars[carIndex])
         -- Aggregate player inventory by item name for clean deposit selection.
         local byName = {}
         local playerItems = {}
@@ -350,6 +352,7 @@ local function sendCartState(source, trainId, carIndex, store)
             maxSlots = (Config.MineCart and Config.MineCart.MaxSlots) or 16,
             cartItems = store.items or {},
             playerItems = playerItems,
+            tipped = rec and rec.tipped == true, -- (nil: not known, an older Day8Core)
         })
     end)
 end
@@ -564,6 +567,10 @@ RegisterNetEvent('d8-rails:tipCart', {
     end
     if (rec.tipped == true) == tipped then return end
     rec.tipped = tipped or nil
-    RailsFxNow(trainId)
+    if RailsState.trains[trainId] then
+        RailsFxNow(trainId)
+    else -- a train another resource made: its state goes to nobody
+        TriggerClientEvent('d8-rails:cartTip', -1, trainId, carIndex, tipped)
+    end
     RailsMarkDirty('trains')
 end)

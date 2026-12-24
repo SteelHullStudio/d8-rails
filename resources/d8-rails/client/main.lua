@@ -710,8 +710,9 @@ RegisterCommand('d8rail_lights', function()
     if not seatedTrain then return end
     local on = RailsLightsOn(seatedTrain)
     if on ~= nil then on = not on end
+    -- where it cannot be shown before the answer, a second press would ask for the same: there the server turns it round
+    if on ~= nil and not RailsExpect(seatedTrain, 'l', on) then on = nil end
     TriggerServerEvent('d8-rails:toggleLights', on)
-    if on ~= nil then RailsExpect(seatedTrain, 'l', on) end
 end)
 RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'keyboard', keys.Lights or 'L')
 RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'pad_digitalbutton', 'dpad_up')
