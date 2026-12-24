@@ -1,0 +1,47 @@
+# Puts the downloads on a release: one <resource>-<version>.zip per resource, the complete pack and SHA256SUMS.txt.
+# Runs when a release is published, or by hand (Actions > Release zips > Run workflow) with the tag of a release that
+# exists already, for example to add the zips to an older release. Same files as tools/release_zips.py makes locally.
+name: Release zips
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release (it must exist)
+        required: true
+        type: string
+
+permissions:
+  contents: write   # to upload the files to the release; nothing else
+
+concurrency:
+  group: release-zips-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  zips:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$'; then
+            echo "::error::'$TAG' is not a tag name"; exit 1
+          fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Build the zips
+        run: python3 tools/release_zips.py . HEAD out "${GITHUB_REPOSITORY#*/}-$TAG"
+
+      - name: Upload them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" out/*.zip out/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
