@@ -32,20 +32,28 @@ function RailsFxTouch(trainId)
     if trainId then awake[trainId], touched[trainId] = true, true end
 end
 
--- The ids of the cars of a train, the numbers of those with an engine, and the ids once more to look one up.
+-- The ids of the cars of a train, the numbers of those with an engine, the ids once more to look one up, and the ids of the
+-- carts that stand tipped (nil: none).
 local function carsOf(trainId)
     local live = GetTrain(trainId)
     if not live or not live.cars then return nil end
-    local ids, engines, known = {}, {}, {}
+    local ids, engines, known, tipped = {}, {}, {}, nil
     for i, car in ipairs(live.cars) do
         local id = car.id or -(trainId * 100 + i)
         ids[i], known[id] = id, true
         if car.loco or car.type == 'shunter' then engines[#engines + 1] = i end
+        local rec = RailsState.cars and RailsState.cars[id]
+        if rec and rec.tipped then
+            tipped = tipped or {}
+            tipped[#tipped + 1] = id
+        end
     end
-    return ids, engines, known
+    return ids, engines, known, tipped
 end
 
+local NONE = {}
 local function same(a, b)
+    a, b = a or NONE, b or NONE
     for i = 1, math.max(#a, #b) do if a[i] ~= b[i] then return false end end
     return true
 end
@@ -57,11 +65,11 @@ local function lookAt(trainId, st)
     if not kmh then return nil end
     local e = sent[trainId]
     local s = e and e.state
-    local ids, engines, known
+    local ids, engines, known, tipped
     if e and not touched[trainId] and count == #s.cars then
-        ids, engines, known = s.cars, s.e, e.cars
+        ids, engines, known, tipped = s.cars, s.e, e.cars, s.k
     else
-        ids, engines, known = carsOf(trainId)
+        ids, engines, known, tipped = carsOf(trainId)
         if not ids then return nil end
         touched[trainId] = nil
     end
@@ -69,7 +77,8 @@ local function lookAt(trainId, st)
     local driven = st.driver ~= nil
     local run = #engines > 0 and not derailed and (st.fuel or 0) > 0 and (driven or throttle > 0.01 or cruise > 0)
     local rolls = not derailed and kmh > (s and s.v > 0 and 0.3 or 0.7)
-    local news = not s or s.run ~= run or s.l ~= (st.lights == true) or (s.v > 0) ~= rolls or (ids ~= s.cars and not same(ids, s.cars))
+    local door = driven and (st.driverCarId or st.driverCar and -(trainId * 100 + st.driverCar)) or false -- shut in the cab somebody sits in
+    local news = not s or s.run ~= run or s.d ~= door or (tipped ~= s.k and not same(tipped, s.k)) or s.l ~= (st.lights == true) or (s.v > 0) ~= rolls or (ids ~= s.cars and not same(ids, s.cars))
     if news or older then
         s = {
             cars = ids,
@@ -79,6 +88,8 @@ local function lookAt(trainId, st)
             b = math.floor(math.max(brake, handbrake and 1 or 0) * 5 + 0.5),
             v = rolls and math.max(1, math.floor(kmh / 2 + 0.5) * 2) or 0,
             l = st.lights == true,
+            d = door,
+            k = tipped,
         }
         local drive = ('%d|%d|%d'):format(s.t, s.b, s.v)
         sent[trainId] = { state = s, cars = known, drive = drive }
@@ -100,6 +111,14 @@ local function forget(trainId)
         sent[trainId] = nil
         TriggerClientEvent('d8-rails:fx', -1, trainId, false)
     end
+end
+
+-- The same at once, for what a player just did: their own game shows it already, and hears in one answer whether it stays.
+function RailsFxNow(trainId)
+    local st = RailsState.trains[trainId]
+    if not st then return end
+    RailsFxTouch(trainId)
+    if lookAt(trainId, st) == nil then forget(trainId) end
 end
 
 local pass = 0

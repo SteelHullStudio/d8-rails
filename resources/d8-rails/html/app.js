@@ -48,7 +48,14 @@
     const btnClose = document.getElementById('btn-close');
     const btnTip = document.getElementById('btn-tip');
 
+    // how the cart of this page stands, and which one that is
     let isTipped = false;
+    let shownCart = '';
+
+    function showTipped(tipped) {
+        isTipped = tipped;
+        btnTip.textContent = isTipped ? 'Untip Tub' : 'Tip Tub';
+    }
 
     function postNui(name, payload) {
         fetch(`https://d8-rails/${name}`, {
@@ -161,6 +168,10 @@
             return;
         }
         storageOverlay.classList.remove('hidden');
+        const cart = `${data.trainId}/${data.carIndex}`;
+        if (typeof data.tipped === 'boolean') showTipped(data.tipped);
+        else if (cart !== shownCart) showTipped(false);
+        shownCart = cart;
         const cartItems = Array.isArray(data.cartItems) ? data.cartItems : [];
         const playerItems = Array.isArray(data.playerItems) ? data.playerItems : [];
         storageSubtitle.textContent = `Train #${data.trainId} · Car #${data.carIndex} · ${cartItems.length} / ${data.maxSlots || 16} slots`;
@@ -195,8 +206,7 @@
 
     btnClose.addEventListener('click', () => postNui('closeStorage'));
     btnTip.addEventListener('click', () => {
-        isTipped = !isTipped;
-        btnTip.textContent = isTipped ? 'Untip Tub' : 'Tip Tub';
+        showTipped(!isTipped);
         postNui('tipCart', { tipped: isTipped });
     });
 
@@ -211,5 +221,6 @@
         if (msg.type === 'cabHud') renderCab(msg.visible, msg.data);
         else if (msg.type === 'buildHud') renderBuild(msg.visible, msg.data);
         else if (msg.type === 'storage') renderStorage(msg.visible, msg.data);
+        else if (msg.type === 'cartTipped') showTipped(msg.tipped === true);
     });
 })();

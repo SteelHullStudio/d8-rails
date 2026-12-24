@@ -20,7 +20,11 @@ local GRACE_MS = 700 -- a car is looked for this long before its effects go (cou
 local LOOK_EVERY, GLIDE_EVERY = 0.25, 0.1 -- seconds
 local START_MS = 1700 -- the engine starts, then it runs
 
-local state = {} -- trainId -> { cars, e, run, t, b, v, l }: what the server said last (e: the numbers of the cars with an engine)
+-- trainId -> { cars, e, run, t, b, v, l, d, k }: what the server said last (e: the numbers of the cars with an engine, d: the
+-- car whose cab door is shut, k: the carts that stand tipped, each also as tip<car id>), with what is expected in its place
+local state = {}
+local expected = {} -- trainId -> { key of its state -> { value, n } }: what this player just did, shown before the server said so
+local tips, tipShown = {}, {} -- the trains with a tipped cart; car id -> the object that stands tipped
 local busy = {} -- trainId -> { again, power, b, v, obj, d, cab, engines, roll, brake }: the trains that do something, and how they did it at the last look
 local quiet = {} -- trainId -> the object of its first engine, false: not here. Silent, standing and all set
 local version = nil -- of the cars in this game, at the last look
@@ -187,13 +191,13 @@ local function meet(id, e, obj, now, at)
     local pos = GetObjectChildPosition(obj, 'Snd_Engine')
     if not pos then return false end
     if not e then
-        e = { level = 0, idle = 'idle' .. id, load = 'load' .. id }
+        e = { id = id, level = 0, idle = 'idle' .. id, load = 'load' .. id }
         engines[id] = e
     end
     if e.obj ~= obj then
         puff(e, 'thin', false)
         puff(e, 'thick', false)
-        e.obj, e.lights, e.t, e.b, e.anim = obj, nil, nil, nil, nil
+        e.obj, e.lights, e.t, e.b, e.anim, e.shut = obj, nil, nil, nil, nil, nil
     end
     e.d, e.again = dist(at, pos), now + 1000
     return e
@@ -204,6 +208,11 @@ local function engine(e, s, power, brake, now)
     local obj, run = e.obj, s.run
     e.power = power
     if e.lights ~= s.l then e.lights = s.l setLamps(obj, s.l) end
+    local shut = s.d == e.id -- the driver's door; a new object has it open
+    if (e.shut == true) ~= shut then
+        e.shut = shut
+        PlayModelAnimation(obj, shut and 'DoorL_Close' or 'DoorL_Open', { layer = 1 })
+    end
     if RailsCabObject and RailsCabObject() == obj then
         e.t, e.b = nil, nil -- the driver's own hands move the levers of the cab they sit in (client/main.lua)
     else
@@ -246,6 +255,14 @@ local function nearestCar(trainId, s, at)
     return best, bestD
 end
 
+-- The object of a car, only when this game has that car at that number (rail.sync and d8-rails:fx do not come together).
+local function carObject(trainId, i, id)
+    local t = GetTrain and GetTrain(trainId)
+    local c = t and t.cars and t.cars[i]
+    if c and c.id and id and id > 0 and c.id ~= id then return nil end
+    return GetTrainCarObject(trainId, i)
+end
+
 -- One train that does something: true when there is something new to it (once a second at least: where it is). Afterwards
 -- it is left alone when it stands silent and all is set.
 local function lookAt(trainId, r, now, at)
@@ -271,7 +288,8 @@ local function lookAt(trainId, r, now, at)
     local first, ready = false, true
     local seat = RailsCabObject and RailsCabObject()
     for i = 1, #s.e do
-        local id, obj = s.cars[s.e[i]], GetTrainCarObject(trainId, s.e[i])
+        local id = s.cars[s.e[i]]
+        local obj = carObject(trainId, s.e[i], id)
         local e = engines[id]
         if obj and (not e or e.obj ~= obj or now >= e.again) then e = meet(id, e, obj, now, at) end
         if i == 1 then first = obj or false end
@@ -283,7 +301,7 @@ local function lookAt(trainId, r, now, at)
             r.engines[i] = e
         else
             r.engines[i], lost = false, true
-            if e and e.of then e.of, e.seen = nil, now end
+            if e and e.of == r then e.of, e.seen = nil, now end
             if obj then ready, r.again = false, now end -- its model is on its way
         end
     end
@@ -344,6 +362,38 @@ local function choose()
     for i = 1, #playing do if not playing[i].asked then playing[i].want = 0 end end
 end
 
+-- The carts of a train that stand tipped, each in the object this game has for it now. falls: they tip over now; else they
+-- did before this game saw them, and stand so at once.
+local AT_ONCE = { layer = 0, speed = 100, blend = 0 }
+local function tipCarts(trainId, falls)
+    local s, any = state[trainId], nil
+    for i = 1, #s.cars do
+        local id = s.cars[i]
+        local on, was = s['tip' .. id], tipShown[id]
+        if on then any = true end
+        if on or was then
+            local obj = carObject(trainId, i, id)
+            if not on then
+                tipShown[id] = nil
+                if obj and obj == was then PlayModelAnimation(obj, 'Untip', { layer = 0 }) end
+            elseif obj and obj ~= was then
+                tipShown[id] = obj
+                PlayModelAnimation(obj, 'Tip', falls and { layer = 0 } or AT_ONCE)
+            end
+        end
+    end
+    tips[trainId] = any
+    if RailsHudTipped then RailsHudTipped(trainId) end
+end
+
+-- Whether this cart stands tipped, as this game shows it; nil: not known here.
+function RailsTipped(trainId, carIdx)
+    local s = state[trainId]
+    local id = s and s.cars[carIdx]
+    if not id or id < 0 then return nil end -- (cars without ids: a server with an older Day8Core)
+    return s['tip' .. id] == true
+end
+
 -- One pass over the trains that do something: lamps, levers, engines, wheels and smoke.
 local function look(now)
     local v = D8Rails.CarsVersion()
@@ -353,6 +403,7 @@ local function look(now)
             if (GetTrainCarObject(trainId, state[trainId].e[1]) or false) ~= obj then wake(trainId) end
         end
         for _, r in pairs(busy) do r.again = 0 end
+        for trainId in pairs(tips) do tipCarts(trainId) end
     end
     if next(busy) == nil and not lost then return end
 
@@ -406,14 +457,97 @@ local moves, newsAt = {}, -1e9 -- the trains that roll, as the server says; when
 function RailsAllStand() return next(moves) == nil and GetGameTimer() - newsAt > 2000 end
 
 local function news(trainId, s)
+    local before = state[trainId]
     state[trainId], newsAt = s, GetGameTimer()
     moves[trainId] = s and s.v > 0 or nil
+    if s then
+        for _, id in ipairs(s.k or {}) do s['tip' .. id] = true end
+        local said = {}
+        for key, value in pairs(s) do said[key] = value end
+        s.said = said
+        for key, e in pairs(expected[trainId] or {}) do s[key] = e.value end
+        tipCarts(trainId, before ~= nil)
+    else
+        tips[trainId] = nil
+    end
     wake(trainId)
 end
 
+local function set(trainId, key, value)
+    local s = state[trainId]
+    if not s or (s[key] or false) == value then return end
+    s[key] = value
+    if key:sub(1, 3) == 'tip' then return tipCarts(trainId, true) end
+    wake(trainId)
+    look(GetGameTimer())
+end
+
+-- What this player just did shows in the same frame. Until the server has handled it, it counts, whatever the server still
+-- says about the moment before (keys pressed twice); from then on the server's word counts again, also when that is no.
+-- False: this has to wait for the server (a Day8Core that cannot tell when it has handled something).
+function RailsExpect(trainId, key, value)
+    local s = state[trainId]
+    if not s or type(AfterServer) ~= 'function' then return false end
+    local all = expected[trainId] or {}
+    local e = all[key] or { n = 0 }
+    local heard = AfterServer(function()
+        e.n = e.n - 1
+        if e.n > 0 then return end
+        all[key] = nil
+        if next(all) == nil and expected[trainId] == all then expected[trainId] = nil end
+        local now = state[trainId]
+        if not now then return end
+        set(trainId, key, now.said[key] or false)
+        if key == 'l' then RailsHudLights(trainId, now.said.l == true) end
+    end)
+    if not heard then return false end
+    expected[trainId], all[key] = all, e
+    e.n, e.value = e.n + 1, value
+    set(trainId, key, value)
+    if key == 'l' then RailsHudLights(trainId, value) end
+    return true
+end
+
+-- What is shown before the server said so; nil: nothing.
+function RailsExpected(trainId, key)
+    local e = expected[trainId] and expected[trainId][key]
+    if e then return e.value end
+    return nil
+end
+
+-- The player gets into the cab of this car (nil: out of it): the door, and the engine when it is known to start (true) or
+-- stop (false).
+function RailsExpectDriver(trainId, carIdx, runs)
+    local s = state[trainId]
+    if not s then return end
+    RailsExpect(trainId, 'd', carIdx and s.cars[carIdx] or false)
+    if runs ~= nil then RailsExpect(trainId, 'run', runs) end
+end
+
+function RailsExpectTip(trainId, carIdx, on)
+    local id = state[trainId] and state[trainId].cars[carIdx]
+    if id then RailsExpect(trainId, 'tip' .. id, on) end
+end
+
+-- Whether its lamps are on; nil: not known here.
+function RailsLightsOn(trainId)
+    if not state[trainId] then return nil end
+    return state[trainId].l == true
+end
+
+-- When a whole yard starts, the news of every train comes in the same frame: one look at all of them together, or each
+-- would start the sounds of those that came before it.
+local looks = false
 RegisterNetEvent('d8-rails:fx', function(trainId, s)
     news(trainId, type(s) == 'table' and s or nil)
     if not state[trainId] then lastHorn[trainId] = nil end
+    if looks then return end
+    looks = true
+    CreateThread(function()
+        Wait(0)
+        looks = false
+        look(GetGameTimer())
+    end)
 end)
 
 RegisterNetEvent('d8-rails:fxAll', function(all)
@@ -428,20 +562,29 @@ RegisterNetEvent('d8-rails:sound', function(name, pos, vol) RailsPlaySound(name,
 
 -- The lamps at once, without waiting for the next state.
 function RailsSetLights(trainId, on)
-    if not state[trainId] then return end
-    state[trainId].l = on == true
-    wake(trainId)
+    local s = state[trainId]
+    if not s then return end
+    s.said.l = on == true
+    if RailsExpected(trainId, 'l') == nil then set(trainId, 'l', on == true) end
 end
 
 RegisterNetEvent('d8-rails:lights', RailsSetLights)
 
-RegisterNetEvent('d8-rails:horn', function(trainId, carIdx)
+-- The horn of a train. True: it sounds; false: it does already; nil: the train is not here. gap: this long after the last.
+function RailsHorn(trainId, carIdx, gap)
     local obj = GetTrainCarObject(trainId, carIdx or 1)
+    if not obj then return nil end
     local now = GetGameTimer()
-    if not obj or now - (lastHorn[trainId] or -1e9) < 1200 then return end
+    if now - (lastHorn[trainId] or -1e9) < (gap or 1200) then return false end
     lastHorn[trainId] = now
     SetModelAnimParam(obj, 'Horn')
     RailsPlaySound('horn', GetObjectChildPosition(obj, 'Snd_Horn'))
+    return true
+end
+
+-- by: the driver whose own game played it already. For the others two in a row may arrive a little closer.
+RegisterNetEvent('d8-rails:horn', function(trainId, carIdx, by)
+    if by == nil or by ~= PlayerPedId() then RailsHorn(trainId, carIdx, by and 900) end
 end)
 
 CreateThread(function()
