@@ -13,13 +13,17 @@ function W.Join(w, net, d, set)
     local function arrive(sw, branch) local p = d.leaves(sw, branch) p.yaw = (p.yaw + 180) % 360 return p end
 
     local function search(g, from, to, bends, free)
-        local why
+        local why, long
         for _, bend in ipairs(bends) do
             local line, no = W.Search(g, from, to, { Radius = bend.radius, Grade = bend.grade, Ease = bend.ease or set.Ease, Rounding = bend.rounding or set.Rounding, Free = free, Limit = set.Limit }, net.note)
-            if line then line.radius = bend.radius return line end
+            if line then
+                line.radius = bend.radius
+                if line.length < 1.7 * d.dist(from.x, from.z, to.x, to.z) then return line end
+                if not long or line.length < long.length then long = line end
+            end
             why = no
         end
-        return nil, why
+        return long, why
     end
     local grade = set.Bends[#set.Bends].grade
     local tight = {}

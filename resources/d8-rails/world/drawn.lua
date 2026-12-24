@@ -12,6 +12,7 @@ local sin, cos, rad, deg, sqrt, abs, max, min, floor, atan2 = math.sin, math.cos
 W.Drawing = {
     Widths = { 160, 320, 640 },         -- metres the line may lie beside the drawing: the first that gives a line from one stop to the next is taken
     Tries = { { 1, 1 }, { 1, 2 }, { 2, 2 }, { 1, 3 }, { 2, 3 }, { 3, 2 }, { 3, 3 } }, -- which width with which of MainLine.Bends, one after the other
+    Longer = 1.25,                      -- a line so many times as long as the drawing between two stops is taken only when there is no other
     MaxBridge = 42,                     -- the highest bridge (m): a drawing may cross a deep valley
     Raise = 6,                          -- metres the straight for a switch may lie above or below the ground
     Reach = 700,                        -- a station belongs to a line at most so far from it (m)
@@ -220,17 +221,23 @@ end
 --- { stations, lines, closed, left }. Where it cannot go on, the place before is chosen again.
 function W.Walk(w, grids, sites, closed, set, note)
     local net = { stations = {}, lines = {}, closed = false, left = {}, cost = 0 }
-    local function leg(from, to)
-        local why
+    -- drawn: metres of the drawing between the two. A line that is much longer is only taken when no other is found.
+    local function leg(from, to, drawn)
+        local why, long
         for _, t in ipairs(set.Tries) do
             local wide, bend = set.Widths[min(t[1], #set.Widths)], set.Bends[min(t[2], #set.Bends)]
             local line, no = W.Search(grids.get(wide), from, to, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = set.StationLength, Limit = set.Limit }, note)
             if DEBUG then print(('      %d m, bend %d: %s'):format(wide, bend.radius, line and ('%d looked, %d m'):format(line.looked or 0, line.length) or no)) end
-            if line then line.radius = bend.radius return line end
+            if line then
+                line.radius = bend.radius
+                if line.length < drawn * set.Longer + 100 then return line end
+                if not long or line.length < long.length then long = line end
+            end
             why = why or no
         end
-        return nil, why
+        return long, why
     end
+    local function drawn(a, b) local d = a.s and b.s and b.s - a.s or 1e9 if d <= 0 and closed then d = d + closed end return d > 0 and d or 1e9 end
     local last = closed and #sites or #sites - 1
     local way, k, again = { { place = sites[1][1], n = 1 } }, 1, {}
     while k <= last do
@@ -240,7 +247,7 @@ function W.Walk(w, grids, sites, closed, set, note)
         local line, why = nil, 'no place left'
         local ready = here.place.onward
         if ready and #ends == 1 then line = ready line.goal = 1
-        elseif #ends > 0 then line, why = leg({ x = here.place.ox, z = here.place.oz, yaw = here.place.yaw, y = here.place.y }, ends) end
+        elseif #ends > 0 then line, why = leg({ x = here.place.ox, z = here.place.oz, yaw = here.place.yaw, y = here.place.y }, ends, drawn(here.place.stop, ends[1].stop, k == #sites)) end
         if line then
             if here.line then grids.line(here.line, 20) end
             way[#way + 1] = { place = ends[line.goal], line = line, n = k + 1 }
@@ -265,7 +272,7 @@ function W.Walk(w, grids, sites, closed, set, note)
         local l = way[i].line l.id, l.from, l.to = i - 1, at.id, to.id
         net.lines[i - 1], net.cost, at = l, net.cost + l.cost, to
     end
-    net.closed = closed and #way > 1 and at.id == 1
+    net.closed = closed ~= false and #way > 1 and at.id == 1
     return net
 end
 
@@ -330,6 +337,13 @@ function W.Follow(w, drawn, settings, own)
             local with = turn(home.yaw, way) -- how far a train that goes along the drawing turns to get onto it
             local function room(a) return set.JoinRadius * math.tan(rad(min(140, abs(a)) / 2)) + 100 end
             local one, two = room(with), room(180 - abs(with))
+            -- on a slope they stand further apart: the line has to climb from one to the other
+            local grade = set.Bends[1].grade * 0.6
+            for _ = 1, 16 do
+                local a, b = ring.at(s - one), ring.at(s + two)
+                if abs(w:height(a.x, a.z) - w:height(b.x, b.z)) <= (one + two - set.JoinStraight - 100) * grade then break end
+                one, two = one + 40, two + 40
+            end
             joints[#joints + 1] = { line = i, e = e, far = max(one, two), hand = with > 0 and 1 or -1 }
             for k, off in ipairs({ -one, two }) do stops[1][#stops[1] + 1] = { s = s + off, joint = #joints, k = k } end
         end
@@ -363,21 +377,28 @@ function W.Follow(w, drawn, settings, own)
         local one, two for _, st in ipairs(stops[1]) do if st.joint == i then if st.k == 1 then one = st else two = st end end end
         if one and two and #one.found > 0 and #two.found > 0 then
             local from = {} for n, p in ipairs(one.found) do from[n] = { x = p.ox, z = p.oz, yaw = p.yaw, y = p.y, cost = p.cost } end
+            local short
             for _, t in ipairs(set.Tries) do
                 local wide, bend = set.Widths[min(t[1], #set.Widths)], set.Bends[min(t[2], #set.Bends)]
-                local line = W.Search(grids.get(wide), from, two.found, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = 100, Limit = set.Limit }, note)
-                if line and line.length < 2500 then
-                    local a, b = one.found[line.start], two.found[line.goal]
-                    for n = #one.found, 1, -1 do one.found[n] = nil end for n = #two.found, 1, -1 do two.found[n] = nil end
-                    one.found[1], two.found[1] = a, b
-                    line.radius = bend.radius a.onward = line
-                    if DEBUG then print(('joint %d: %d m, %.0f to %.0f high'):format(i, line.length, a.y, b.y)) end
-                    break
+                local line, no = W.Search(grids.get(wide), from, two.found, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = 100, Limit = set.Limit }, note)
+                if DEBUG then print(('joint %d, try %d %d: %s'):format(i, wide, bend.radius, line and floor(line.length) .. ' m' or tostring(no))) end
+                local a, b = line and one.found[line.start], line and two.found[line.goal]
+                -- no round trip to climb a few metres
+                if line then
+                    line.radius = bend.radius
+                    if not short or line.length < short.line.length then short = { line = line, a = a, b = b } end
+                    if line.length < 1.35 * dist(a.ox, a.oz, b.x, b.z) then break end
                 end
+            end
+            if short then
+                for n = #one.found, 1, -1 do one.found[n] = nil end for n = #two.found, 1, -1 do two.found[n] = nil end
+                one.found[1], two.found[1] = short.a, short.b
+                short.a.onward = short.line
+                if DEBUG then print(('joint %d: %d m, %.0f to %.0f high'):format(i, short.line.length, short.a.y, short.b.y)) end
             end
         end
     end
-    local best = #sites >= 2 and W.Walk(w, grids, sites, ring.closed, set, note) or nil
+    local best = #sites >= 2 and W.Walk(w, grids, sites, ring.closed and ring.length or false, set, note) or nil
     if not best then return { stations = {}, lines = {}, towns = {}, junctions = {}, closed = false, note = note } end
     for _, l in ipairs(best.left) do note.left[#note.left + 1] = l end
 
