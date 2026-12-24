@@ -339,20 +339,22 @@ end
 local function validateCartAccess(source, trainId, carIndex)
     local live = GetTrain(trainId)
     if not live or not live.cars or not live.cars[carIndex] then
-        return nil, 'mine cart not found'
+        return nil, 'rail car not found'
     end
-    if live.cars[carIndex].type ~= 'minecart' then
+    local car = live.cars[carIndex]
+    if not D8Rails.HasStorage(car.type) then
         return nil, 'this rail car has no cargo storage'
     end
     local p = GetPlayer(source)
     if not p or not p.position then return nil, 'player not found' end
     local pos = GetTrainCarPosition(trainId, carIndex)
-    local range = (Config.MineCart and Config.MineCart.InteractRange) or 4.0
-    if not pos or RailsDist3(p.position, pos) > (range + 1.5) then
-        return nil, 'move closer to the mine cart'
+    local range = (Config.MineCart and Config.MineCart.InteractRange) or 4.5
+    local extra = math.max(1.5, ((D8Rails.CarDef(car.type) or {}).length or 4) * 0.45)
+    if not pos or RailsDist3(p.position, pos) > (range + extra) then
+        return nil, 'move closer to the ' .. D8Rails.CarLabel(car.type)
     end
     if RailsCargoCheck then
-        local may, why = RailsCargoCheck(source, live.cars[carIndex])
+        local may, why = RailsCargoCheck(source, car)
         if not may then return nil, why end
     end
     local smap = RailsState.carStorageMap[trainId]
@@ -360,7 +362,7 @@ local function validateCartAccess(source, trainId, carIndex)
     if not sid then
         sid = RailsBindCartStorage(trainId, carIndex, nil)
     end
-    return RailsState.cartStorage[sid], nil, sid
+    return RailsState.cartStorage[sid], nil, sid, car.type
 end
 
 -- The stacks of an item in the order the game takes them: the bag first, then the toolbelt, each from the first slot.
@@ -450,16 +452,21 @@ end
 local function sendCartState(source, trainId, carIndex, store)
     GetInventory(source, function(inv)
         local live = GetTrain(trainId)
-        local rec = RailsCar and RailsCar(live and live.cars and live.cars[carIndex])
+        local car = live and live.cars and live.cars[carIndex]
+        local carType = car and car.type or 'minecart'
+        local rec = RailsCar and RailsCar(car)
         local playerItems = RailsPlayerItems(inv)
 
         TriggerClientEvent('d8-rails:cartStorageData', source, {
             trainId = trainId,
             carIndex = carIndex,
-            maxSlots = (Config.MineCart and Config.MineCart.MaxSlots) or 16,
+            carType = carType,
+            title = string.upper(D8Rails.CarLabel(carType)) .. ' STORAGE',
+            tippable = D8Rails.IsTippable(carType),
+            maxSlots = D8Rails.StorageSlots(carType),
             cartItems = store.items or {},
             playerItems = playerItems,
-            tipped = rec and rec.tipped == true, -- (nil: not known, an older Day8Core)
+            tipped = D8Rails.IsTippable(carType) and rec and rec.tipped == true or false,
         })
     end)
 end
@@ -497,11 +504,12 @@ AddEventHandler('playerDropped', function(player, reason)
 end)
 
 -- A cart as a place to load and unload: its storage, its room, and what has to be done when that changed.
-local function cartPlace(trainId, carIndex, sid)
+local function cartPlace(trainId, carIndex, sid, carType)
+    local label = D8Rails.CarLabel(carType)
     return {
         sid = sid,
-        slots = (Config.MineCart and Config.MineCart.MaxSlots) or 16,
-        full = 'Mine cart storage is full.',
+        slots = D8Rails.StorageSlots(carType),
+        full = label .. ' storage is full.',
         changed = function() if GetTrain(trainId) then RailsUpdateCartWeight(trainId, carIndex) end end,
         show = function(source) sendCartState(source, trainId, carIndex, RailsState.cartStorage[sid]) end,
     }
@@ -592,12 +600,12 @@ RegisterNetEvent('d8-rails:depositCartItem', {
     args = { 'integer', 'integer', 'string', { type = 'integer', min = 1, max = 10000 } },
 }, function(trainId, carIndex, itemName, count)
     local source = source
-    local store, err, sid = validateCartAccess(source, trainId, carIndex)
+    local store, err, sid, carType = validateCartAccess(source, trainId, carIndex)
     if not store then
         Notify(source, tostring(err), { type = 'error' })
         return
     end
-    RailsDeposit(source, cartPlace(trainId, carIndex, sid), itemName, count)
+    RailsDeposit(source, cartPlace(trainId, carIndex, sid, carType), itemName, count)
 end)
 
 -- Gives a player items out of a storage.
@@ -665,12 +673,12 @@ RegisterNetEvent('d8-rails:withdrawCartItem', {
     args = { 'integer', 'integer', { type = 'integer', min = 1, max = 64 }, { type = 'integer', min = 1, max = 10000 } },
 }, function(trainId, carIndex, slotIndex, count)
     local source = source
-    local store, err, sid = validateCartAccess(source, trainId, carIndex)
+    local store, err, sid, carType = validateCartAccess(source, trainId, carIndex)
     if not store then
         Notify(source, tostring(err), { type = 'error' })
         return
     end
-    RailsWithdraw(source, cartPlace(trainId, carIndex, sid), slotIndex, count)
+    RailsWithdraw(source, cartPlace(trainId, carIndex, sid, carType), slotIndex, count)
 end)
 
 RegisterNetEvent('d8-rails:tipCart', {
@@ -680,11 +688,12 @@ RegisterNetEvent('d8-rails:tipCart', {
     args = { 'integer', 'integer', 'boolean' },
 }, function(trainId, carIndex, tipped)
     local source = source
-    local store, err = validateCartAccess(source, trainId, carIndex)
+    local store, err, _, carType = validateCartAccess(source, trainId, carIndex)
     if not store then
         Notify(source, tostring(err), { type = 'error' })
         return
     end
+    if not D8Rails.IsTippable(carType) then return end
     -- kept with the car: who comes later sees it so too
     local live = GetTrain(trainId)
     local rec = RailsCar and RailsCar(live and live.cars and live.cars[carIndex])

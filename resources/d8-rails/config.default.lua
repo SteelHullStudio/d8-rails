@@ -96,13 +96,27 @@ Config = {
         -- Empty mass (kg), braking force (N) and top speed (km/h).
         Mass = 3000,
         Brake = 15000,
-        MaxSpeedKmh = 40,
+        MaxSpeedKmh = 45,
         -- Maximum number of distinct item stacks stored in one mine cart.
         MaxSlots = 16,
         -- Estimated weight (kg) added to SetTrainCargo per stored item unit.
         KgPerItem = 2.0,
-        -- Maximum distance (metres) from a mine cart to open its storage.
-        InteractRange = 4.0,
+        -- Maximum distance (metres) from a cargo car to open its storage.
+        InteractRange = 4.5,
+    },
+
+    -- Optional per-car tuning overrides for the additional locomotives and wagons.
+    Locomotives = {
+        freightloco = { Mass = 52000, Traction = 165000, Power = 480000, Brake = 190000, MaxSpeedKmh = 58, MaxFuel = 1800, StartFuel = 450 },
+        railcar = { Mass = 8500, Traction = 38000, Power = 140000, Brake = 55000, MaxSpeedKmh = 65, MaxFuel = 500, StartFuel = 150 },
+    },
+
+    Wagons = {
+        flatbed = { Mass = 6500, Brake = 28000, MaxSpeedKmh = 65, MaxSlots = 36 },
+        boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 65, MaxSlots = 48 },
+        tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 65, MaxSlots = 32 },
+        passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 12 },
+        railcar = { MaxSlots = 12 },
     },
 
     -- =========================================================================

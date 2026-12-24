@@ -3,11 +3,14 @@
 
 local seatedTrain = nil
 local seatedCarIdx = 1
-local seatHandle = nil -- the object of the cab the player sits in
+local seatedMode = nil -- 'driver' or 'passenger'
+local seatedSeatChild = 'Seat_Driver'
+local seatedCarType = 'shunter'
+local seatHandle = nil -- the object of the car the player sits in
 local entering = nil -- the cab the player sits in while the server has not said yes yet
 local thirdPerson = true
 
-function RailsCabObject() return seatHandle end
+function RailsCabObject() return seatedMode == 'driver' and seatHandle or nil end
 
 -- How much of a long line this game shows (Config.World.Track.Detail).
 do
@@ -26,31 +29,29 @@ local function seenThirdPerson()
     return view == 'third'
 end
 
--- What the seat shows (Config.CabView). A config.lua from before that section gets the values of config.default.lua.
-local function seatOptions(builtIn)
+-- What the seat shows (per-car defaults from definitions.lua, optionally overridden by Config.CabView for the shunter).
+local function seatOptions(builtIn, carType)
+    local def = D8Rails.CarDef(carType or seatedCarType)
+    local cv = def and def.cabView or nil
     local c = not builtIn and type(Config.CabView) == 'table' and Config.CabView or {}
-    local eye, camera = c.Eye, c.Camera
-    if eye == nil then eye = { x = 0.24, y = 0.05, z = 0.26, pitch = 2 } end
-    if camera == nil then camera = { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' } end
+    local useOverride = (carType == nil or carType == 'shunter')
+    local eye = (useOverride and c.Eye ~= nil) and c.Eye or (cv and cv.eye) or { x = 0.24, y = 0.05, z = 0.26, pitch = 2 }
+    local camera = (useOverride and c.Camera ~= nil) and c.Camera or (cv and cv.camera) or { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' }
     return { thirdPerson = thirdPerson, eye = eye or nil, camera = camera or nil, hands = c.Hands == true }
 end
 
--- Seats the player in the cab. Returns true, or false and why.
--- Day8Core up to 0.7.213 seats the player and still answers false, 'no game'; a client script only runs in a game,
--- so that answer means it worked. (seatCheck sees it when the player is not really held.)
+-- Seats the player on the named seat child of a car. Returns true, or false and why.
 local cabViewRefused = false
-local function attachSeat(obj)
-    local seat = D8Rails.Cars.shunter.seatChild
-    local called, ok, err = pcall(AttachPlayerToObject, obj, seat, seatOptions(cabViewRefused))
+local function attachSeat(obj, seatChild, carType)
+    local seat = seatChild or seatedSeatChild or D8Rails.Cars.shunter.seatChild
+    local called, ok, err = pcall(AttachPlayerToObject, obj, seat, seatOptions(cabViewRefused, carType))
     if not called and not cabViewRefused then
-        -- a wrong value in config.lua must not keep anyone out of the cab
         cabViewRefused = true
         print('[d8-rails] Config.CabView is not used, the built-in view is: ' .. tostring(ok))
-        called, ok, err = pcall(AttachPlayerToObject, obj, seat, seatOptions(true))
+        called, ok, err = pcall(AttachPlayerToObject, obj, seat, seatOptions(true, carType))
     end
     if not called then return false, ok end
     if not (ok or err == 'no game') then return false, err end
-    -- Day8Core up to 0.7.216 goes to third person here, but never back to first
     if not thirdPerson and seenThirdPerson() and type(SetCameraView) == 'function' then SetCameraView('first') end
     return true
 end
@@ -104,23 +105,20 @@ buildList[#buildList + 1] = {
     item = D8Rails.Items.Barrier,
     model = D8Rails.Bundles.Track .. '?' .. D8Rails.BarrierPrefab,
 }
--- Locomotive and mine cart: hold the item, aim at a track, left-click.
-buildList[#buildList + 1] = {
-    kind = 'car',
-    carType = 'shunter',
-    prefab = D8Rails.Cars.shunter.prefab,
-    label = D8Rails.Cars.shunter.label,
-    item = D8Rails.Items.LocoShunter,
-    model = D8Rails.Bundles.Rolling .. '?' .. D8Rails.Cars.shunter.prefab,
-}
-buildList[#buildList + 1] = {
-    kind = 'car',
-    carType = 'minecart',
-    prefab = D8Rails.Cars.minecart.prefab,
-    label = D8Rails.Cars.minecart.label,
-    item = D8Rails.Items.MineCart,
-    model = D8Rails.Bundles.Rolling .. '?' .. D8Rails.Cars.minecart.prefab,
-}
+-- All rolling stock items: hold the item, aim at a track, left-click.
+for _, key in ipairs(D8Rails.CarOrder) do
+    local car = D8Rails.Cars[key]
+    if car and car.item then
+        buildList[#buildList + 1] = {
+            kind = 'car',
+            carType = key,
+            prefab = car.prefab,
+            label = car.label,
+            item = car.item,
+            model = (car.bundle or D8Rails.Bundles.Rolling) .. '?' .. car.prefab,
+        }
+    end
+end
 for i, entry in ipairs(buildList) do
     buildByItem[entry.item] = i
 end
@@ -228,7 +226,20 @@ local function findNearestLoco(maxRange)
     if not me then return nil end
     local best, bestDist = nil, maxRange or (Config.Locomotive and Config.Locomotive.EnterRange) or 6.0
     for _, r in ipairs(carsNear(me, bestDist + BESIDE)) do
-        local seatPos = r.object and GetObjectChildPosition(r.object, D8Rails.Cars.shunter.seatChild)
+        local seatPos = r.object and GetObjectChildPosition(r.object, 'Seat_Driver')
+        local d = seatPos and #(seatPos - me)
+        if d and d < bestDist then best, bestDist = r, d end
+    end
+    if not best then return nil end
+    return best.train, best.car, best.object
+end
+
+local function findNearestPassengerCar(maxRange)
+    local me = GetEntityCoords(PlayerPedId())
+    if not me then return nil end
+    local best, bestDist = nil, maxRange or 6.0
+    for _, r in ipairs(carsNear(me, bestDist + BESIDE)) do
+        local seatPos = r.object and GetObjectChildPosition(r.object, 'Seat_Pass1')
         local d = seatPos and #(seatPos - me)
         if d and d < bestDist then best, bestDist = r, d end
     end
@@ -239,9 +250,9 @@ end
 local function findNearestMineCart()
     local me = GetEntityCoords(PlayerPedId())
     if not me then return nil end
-    local best, bestD = nil, (Config.MineCart and Config.MineCart.InteractRange) or 4.0
+    local best, bestD = nil, (Config.MineCart and Config.MineCart.InteractRange) or 4.5
     for _, r in ipairs(carsNear(me, bestD + BESIDE)) do
-        local storagePos = r.object and GetObjectChildPosition(r.object, D8Rails.Cars.minecart.storageChild)
+        local storagePos = r.object and GetObjectChildPosition(r.object, 'Storage')
         local d = storagePos and #(storagePos - me)
         if d and d < bestD then best, bestD = { trainId = r.train, carIndex = r.car, pos = storagePos }, d end
     end
@@ -550,11 +561,12 @@ end
 
 -- at: where the player gets out; nil: at the seat, the server moves them.
 local function leaveSeat(at)
-    if seatedTrain then seatLog('left the cab') end
+    if seatedTrain then seatLog('left ' .. tostring(seatedMode or 'seat')) end
     endPrediction()
     DetachPlayer(at and { at = at } or nil)
     seatHandle, levers.obj, entering = nil, nil, nil
-    seatedTrain, heldUntil = nil, 0
+    seatedTrain, seatedMode, heldUntil = nil, nil, 0
+    seatedSeatChild, seatedCarType = 'Seat_Driver', 'shunter'
     ctl.throttle = 0
     ctl.brake = 0
     RailsHudShowCab(nil)
@@ -568,9 +580,9 @@ local function enterCab(trainId, carIdx)
     local info = lookInfo
     if info and info.trainId == trainId and info.carIndex == carIdx and info.canDrive == false then return end
     local obj = GetTrainCarObject(trainId, carIdx)
-    if obj and willHear() and attachSeat(obj) then
+    local ct = info and info.trainId == trainId and info.carIndex == carIdx and info.kind or 'shunter'
+    if obj and willHear() and attachSeat(obj, 'Seat_Driver', ct) then
         entering, enteringTrain = obj, trainId
-        -- the door shuts and the engine starts with it; not known whether there is fuel: that one waits
         local known = info and info.trainId == trainId and info.fuel ~= nil
         RailsExpectDriver(trainId, carIdx, known and info.fuel > 0 and not info.derailed or nil)
     end
@@ -579,15 +591,18 @@ end
 RegisterCommand('d8rail_cab', function()
     if RailsHudIsStorageOpen() then return end
     local now = GetGameTimer()
-    -- twice by accident; and the server handles only so many a second, one it skips would leave the two apart
     if now - cabKeyAt < 300 and type(AfterServer) == 'function' then return end
     cabKeyAt = now
     if seatedTrain or entering then
         local obj = seatedTrain and GetTrainCarObject(seatedTrain, seatedCarIdx) or entering
         local p = obj and RailsStationExit(GetObjectChildPosition(obj, 'Exit_L'), GetObjectChildPosition(obj, 'Exit_R'))
         local exitPos = p and { x = p.x, y = p.y, z = p.z } or nil
+        if seatedMode == 'passenger' then
+            TriggerServerEvent('d8-rails:leavePassenger', exitPos)
+            if exitPos and willHear() then leaveSeat(exitPos) end
+            return
+        end
         if exitPos and willHear() then
-            -- without the place: they may be walking already when the server gets this
             TriggerServerEvent('d8-rails:leaveCab', nil)
             RailsExpectDriver(seatedTrain or enteringTrain, nil, false)
             leaveSeat(exitPos)
@@ -596,23 +611,39 @@ RegisterCommand('d8rail_cab', function()
         end
         return
     end
-    -- The locomotive the prompt is about, else the nearest one. In a coupled train that can be any car.
-    local t, c
-    if look and look.kind == 'shunter' then t, c = look.trainId, look.carIndex else t, c = findNearestLoco() end
+    -- Check the looked-at car first: passenger coach, occupied loco with free passenger seat, or free locomotive cab.
+    if look then
+        if look.use == 'passenger' or (look.kind == 'passenger') then
+            if buildActive then toggleBuildMode(true) end
+            TriggerServerEvent('d8-rails:enterPassenger', look.trainId, look.carIndex)
+            return
+        elseif look.kind == 'loco' then
+            if buildActive then toggleBuildMode(true) end
+            enterCab(look.trainId, look.carIndex)
+            return
+        end
+    end
+    local t, c = findNearestLoco()
     if t then
         if buildActive then toggleBuildMode(true) end
         enterCab(t, c)
+        return
+    end
+    local pt, pc = findNearestPassengerCar()
+    if pt then
+        if buildActive then toggleBuildMode(true) end
+        TriggerServerEvent('d8-rails:enterPassenger', pt, pc)
     end
 end)
 RegisterKeyMapping('d8rail_cab', 'Railway: enter or leave locomotive cab', 'keyboard', keys.EnterCab or 'F')
 RegisterKeyMapping('d8rail_cab', 'Railway: enter or leave locomotive cab', 'pad_digitalbutton', 'y')
 
-RegisterCommand('+d8rail_throttle', function() held.throttle = true controlStep() end)
+RegisterCommand('+d8rail_throttle', function() if seatedMode == 'driver' then held.throttle = true controlStep() end end)
 RegisterCommand('-d8rail_throttle', function() held.throttle = false end)
 RegisterKeyMapping('+d8rail_throttle', 'Railway: throttle', 'keyboard', keys.Throttle or 'W')
 RegisterKeyMapping('+d8rail_throttle', 'Railway: throttle', 'pad_analogbutton', 'rt')
 
-RegisterCommand('+d8rail_brake', function() held.brake = true controlStep() end)
+RegisterCommand('+d8rail_brake', function() if seatedMode == 'driver' then held.brake = true controlStep() end end)
 RegisterCommand('-d8rail_brake', function() held.brake = false end)
 RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'keyboard', keys.Brake or 'S')
 RegisterKeyMapping('+d8rail_brake', 'Railway: brake', 'pad_analogbutton', 'lt')
@@ -678,16 +709,20 @@ RegisterCommand('d8rail_reverse', function()
         return
     end
     if not seatedTrain then return end
+    if seatedMode == 'passenger' then
+        TriggerServerEvent('d8-rails:switchSeat')
+        return
+    end
     ctl.reverse = not ctl.reverse
     sendControl()
     RailsHudUpdateCab(ctl.reverse)
     Notify(ctl.reverse and 'Reverser: REVERSE' or 'Reverser: FORWARD')
 end)
-RegisterKeyMapping('d8rail_reverse', 'Railway: reverse / rotate the track piece being placed', 'keyboard', keys.Reverse or 'R')
+RegisterKeyMapping('d8rail_reverse', 'Railway: reverse / rotate piece / switch passenger seat', 'keyboard', keys.Reverse or 'R')
 RegisterKeyMapping('d8rail_reverse', 'Railway: reverse', 'pad_digitalbutton', 'dpad_down')
 
 RegisterCommand('d8rail_handbrake', function()
-    if not seatedTrain then return end
+    if not seatedTrain or seatedMode ~= 'driver' then return end
     ctl.handbrake = not ctl.handbrake
     if ctl.handbrake then
         ctl.throttle = 0
@@ -700,7 +735,7 @@ RegisterKeyMapping('d8rail_handbrake', 'Railway: toggle handbrake', 'keyboard', 
 RegisterKeyMapping('d8rail_handbrake', 'Railway: toggle handbrake', 'pad_digitalbutton', 'rb')
 
 RegisterCommand('d8rail_cruise', function()
-    if not seatedTrain then return end
+    if not seatedTrain or seatedMode ~= 'driver' then return end
     local defaultCruise = (Config.Locomotive and Config.Locomotive.DefaultCruiseKmh) or 15
     ctl.cruiseKmh = (not ctl.cruiseKmh) and defaultCruise or false
     if ctl.cruiseKmh then ctl.handbrake = false end
@@ -711,7 +746,7 @@ RegisterKeyMapping('d8rail_cruise', 'Railway: toggle cruise control', 'keyboard'
 RegisterKeyMapping('d8rail_cruise', 'Railway: toggle cruise control', 'pad_digitalbutton', 'lb')
 
 RegisterCommand('d8rail_horn', function()
-    if not seatedTrain then return end
+    if not seatedTrain or seatedMode ~= 'driver' then return end
     local here = RailsHorn(seatedTrain, seatedCarIdx)
     if here ~= false then TriggerServerEvent('d8-rails:horn', here == true) end
 end)
@@ -719,7 +754,7 @@ RegisterKeyMapping('d8rail_horn', 'Railway: sound horn', 'keyboard', keys.Horn o
 RegisterKeyMapping('d8rail_horn', 'Railway: sound horn', 'pad_digitalbutton', 'ls')
 
 RegisterCommand('d8rail_lights', function()
-    if not seatedTrain then return end
+    if not seatedTrain or seatedMode ~= 'driver' then return end
     local on = RailsLightsOn(seatedTrain)
     if on ~= nil then on = not on end
     -- where it cannot be shown before the answer, a second press would ask for the same: there the server turns it round
@@ -730,7 +765,7 @@ RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'keyboa
 RegisterKeyMapping('d8rail_lights', 'Railway: toggle locomotive lights', 'pad_digitalbutton', 'dpad_up')
 
 RegisterCommand('d8rail_barrier', function()
-    if not seatedTrain then return end
+    if not seatedTrain or seatedMode ~= 'driver' then return end
     TriggerServerEvent('d8-rails:toggleCabBarrier')
 end)
 RegisterKeyMapping('d8rail_barrier', 'Railway: toggle crossing barrier (within 25 m)', 'keyboard', keys.Barrier or 'G')
@@ -742,7 +777,7 @@ RegisterCommand('d8rail_camera', function()
     if seen == nil then
         thirdPerson = not thirdPerson
         local obj = GetTrainCarObject(seatedTrain, seatedCarIdx)
-        if obj then attachSeat(obj) end
+        if obj then attachSeat(obj, seatedSeatChild, seatedCarType) end
     else
         -- from the view that is on, whoever switched it: one press always changes it
         local ok, why = SetCameraView(seen and 'first' or 'third')
@@ -752,7 +787,7 @@ RegisterCommand('d8rail_camera', function()
         end
         thirdPerson = not seen
     end
-    Notify(thirdPerson and 'Cab camera: Third-person' or 'Cab camera: First-person')
+    Notify(thirdPerson and 'Train camera: Third-person' or 'Train camera: First-person')
 end)
 RegisterKeyMapping('d8rail_camera', 'Railway: toggle cab camera view', 'keyboard', keys.Camera or 'V')
 RegisterKeyMapping('d8rail_camera', 'Railway: toggle cab camera view', 'pad_digitalbutton', 'rs')
@@ -916,24 +951,34 @@ local function seatCheck()
     local reason
     if not obj or obj ~= seatHandle then
         local t, c, here = sameCab()
-        if not here then t, c, here = findNearestLoco(SEAT_RANGE) end
+        if not here then
+            if seatedMode == 'passenger' then t, c, here = findNearestPassengerCar(SEAT_RANGE)
+            else t, c, here = findNearestLoco(SEAT_RANGE) end
+        end
         if here then
             if t ~= seatedTrain or c ~= seatedCarIdx then
                 seatLog(('cars were coupled or uncoupled: train %d car %d is train %d car %d now'):format(seatedTrain, seatedCarIdx, t, c))
                 endPrediction()
                 seatedTrain, seatedCarIdx = t, c
-                TriggerServerEvent('d8-rails:seatCar', t, c)
-                sendControl()
+                if seatedMode == 'passenger' then
+                    TriggerServerEvent('d8-rails:passengerCar', t, c)
+                else
+                    TriggerServerEvent('d8-rails:seatCar', t, c)
+                    sendControl()
+                end
             end
             obj = here
         else
-            -- not shown (yet): a car that was just made again takes a moment
             seatMissingSince = seatMissingSince or now
             if not obj then
                 if now - seatMissingSince > 3000 then
-                    seatLog(('train %d car %d is not shown here any more; leaving the cab'):format(seatedTrain, seatedCarIdx))
+                    seatLog(('train %d car %d is not shown here any more; leaving the seat'):format(seatedTrain, seatedCarIdx))
                     seatMissingSince = nil
-                    TriggerServerEvent('d8-rails:leaveCab', nil, 'train not shown')
+                    if seatedMode == 'passenger' then
+                        TriggerServerEvent('d8-rails:leavePassenger', nil, 'train not shown')
+                    else
+                        TriggerServerEvent('d8-rails:leaveCab', nil, 'train not shown')
+                    end
                 end
                 return
             end
@@ -943,7 +988,7 @@ local function seatCheck()
     end
     seatMissingSince = nil
     if not reason then
-        local seat = GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
+        local seat = GetObjectChildPosition(obj, seatedSeatChild or 'Seat_Driver')
         local me = GetEntityCoords(PlayerPedId())
         if seat and me then
             local x, y, z = seat.x - me.x, seat.y - me.y, seat.z - me.z
@@ -952,7 +997,6 @@ local function seatCheck()
         end
     end
     if not reason then
-        -- the view can be switched without V (the game's own key): that is the one to come back to in another seat
         local seen = seenThirdPerson()
         if seen ~= nil then thirdPerson = seen end
         seatVersion, seatSeenAt = version, now
@@ -962,12 +1006,16 @@ local function seatCheck()
     seatRetries = seatRetries + 1
     if seatRetries > 5 then
         seatLog(reason .. '; seated again 5 times in 10 s, giving up')
-        Notify('The cab seat could not hold you. Press F at the cab to try again.', { type = 'error' })
-        TriggerServerEvent('d8-rails:leaveCab', nil, 'seat lost: ' .. reason)
+        Notify('The train seat could not hold you. Press F at the car to try again.', { type = 'error' })
+        if seatedMode == 'passenger' then
+            TriggerServerEvent('d8-rails:leavePassenger', nil, 'seat lost: ' .. reason)
+        else
+            TriggerServerEvent('d8-rails:leaveCab', nil, 'seat lost: ' .. reason)
+        end
         return
     end
     seatLog(reason .. '; seating again')
-    local ok, err = attachSeat(obj)
+    local ok, err = attachSeat(obj, seatedSeatChild, seatedCarType)
     if ok then seatHandle = obj else seatLog('AttachPlayerToObject failed: ' .. tostring(err)) end
 end
 
@@ -978,15 +1026,18 @@ end)
 function seatSays(trainId, carIdx, initial)
     if trainId then
         seatedCarIdx = tonumber(carIdx) or 1
+        seatedMode = 'driver'
+        seatedSeatChild = 'Seat_Driver'
+        seatedCarType = (initial and initial.carType) or 'shunter'
         local obj = GetTrainCarObject(trainId, seatedCarIdx)
         local attached, attachErr = false, 'the locomotive is not shown here yet'
-        if obj then attached, attachErr = attachSeat(obj) end
+        if obj then attached, attachErr = attachSeat(obj, seatedSeatChild, seatedCarType) end
         if not attached and entering then DetachPlayer({ back = true }) end
         entering = nil
         if attached then
             seatHandle = obj
             seatRetries, seatRetryWindow, seatMissingSince = 0, GetGameTimer(), nil
-            seatLog(('seated in train %d car %d (object %s)'):format(trainId, seatedCarIdx, tostring(obj)))
+            seatLog(('seated in train %d car %d (%s, object %s)'):format(trainId, seatedCarIdx, seatedCarType, tostring(obj)))
             if seatedTrain ~= trainId then endPrediction() end
             seatedTrain = trainId
             clearGhost()
@@ -999,10 +1050,11 @@ function seatSays(trainId, carIdx, initial)
             if initial and initial.lights ~= nil then
                 applyTrainLights(trainId, initial.lights == true)
             end
-            Notify('Entered locomotive cab. W/S: throttle/brake, R: reverse, Space: handbrake, C: cruise, L: lights, H: horn, G: barrier, V: camera, F: exit.')
+            Notify('Entered ' .. D8Rails.CarLabel(seatedCarType) .. ' cab. W/S: throttle/brake, R: reverse, Space: handbrake, C: cruise, L: lights, H: horn, G: barrier, V: camera, F: exit.')
         else
             seatLog('could not seat: ' .. tostring(attachErr))
             Notify('Could not get into the cab: ' .. tostring(attachErr), { type = 'error' })
+            seatedMode = nil
             TriggerServerEvent('d8-rails:leaveCab', nil, 'attach failed: ' .. tostring(attachErr))
         end
     else
@@ -1010,6 +1062,33 @@ function seatSays(trainId, carIdx, initial)
         leaveSeat()
     end
 end
+
+RegisterNetEvent('d8-rails:passengerSeat', function(trainId, carIdx, seatIndex, seatChild, carType)
+    if not trainId then
+        if seatedMode == 'passenger' then leaveSeat() end
+        return
+    end
+    seatedCarIdx = tonumber(carIdx) or 1
+    seatedMode = 'passenger'
+    seatedSeatChild = seatChild or 'Seat_Pass1'
+    seatedCarType = carType or 'passenger'
+    local obj = GetTrainCarObject(trainId, seatedCarIdx)
+    local attached, attachErr = false, 'the rail car is not shown here yet'
+    if obj then attached, attachErr = attachSeat(obj, seatedSeatChild, seatedCarType) end
+    if attached then
+        seatHandle = obj
+        seatRetries, seatRetryWindow, seatMissingSince = 0, GetGameTimer(), nil
+        seatedTrain = trainId
+        clearGhost()
+        RailsHudSetBuild(nil)
+        RailsHudShowCab(nil)
+        Notify(('Seated in %s (Seat %d). V: 1st/3rd person view, R: switch seat, F: exit.'):format(D8Rails.CarLabel(seatedCarType), tonumber(seatIndex) or 1))
+    else
+        seatedMode = nil
+        Notify('Could not take a seat: ' .. tostring(attachErr), { type = 'error' })
+        TriggerServerEvent('d8-rails:leavePassenger', nil, 'attach failed: ' .. tostring(attachErr))
+    end
+end)
 
 -- (cars without ids: a server with an older Day8Core)
 RegisterNetEvent('d8-rails:cartTip', function(trainId, carIdx, tipped)
@@ -1046,6 +1125,8 @@ AddEventHandler('interactionPressed', function(id)
         TriggerServerEvent('d8-rails:refuel')
     elseif look.use == 'cab' then
         if not entering then enterCab(look.trainId, look.carIndex) end
+    elseif look.use == 'passenger' then
+        TriggerServerEvent('d8-rails:enterPassenger', look.trainId, look.carIndex)
     elseif look.use == 'rerail' then
         TriggerServerEvent('d8-rails:rerail', look.trainId)
     end
@@ -1069,8 +1150,10 @@ CreateThread(function()
         moves = false
         if seatedTrain then
             seatCheck()
-            moves = controlStep()
-            RailsHudUpdateCab(ctl.reverse)
+            if seatedMode == 'driver' then
+                moves = controlStep()
+                RailsHudUpdateCab(ctl.reverse)
+            end
         end
 
         -- Ghost preview of the held track item or the build mode selection.
@@ -1188,11 +1271,16 @@ function RailsFindLookedCar()
     local around = carsNear(me, 5.5 + BESIDE)
     for _, r in ipairs(around) do
         local obj = r.object
-        local kind = 'shunter'
-        local p = obj and GetObjectChildPosition(obj, D8Rails.Cars.shunter.seatChild)
+        local kind = 'loco'
+        local p = obj and GetObjectChildPosition(obj, 'Seat_Driver')
         if obj and not p then
-            kind = 'minecart'
-            p = GetObjectChildPosition(obj, D8Rails.Cars.minecart.storageChild)
+            p = GetObjectChildPosition(obj, 'Seat_Pass1')
+            if p then
+                kind = 'passenger'
+            else
+                kind = 'cargo'
+                p = GetObjectChildPosition(obj, 'Storage')
+            end
         end
         if p and math.abs(p.y - me.y) <= 3.0 then
             local d, angle = seen(p)
@@ -1205,7 +1293,6 @@ function RailsFindLookedCar()
             local q = obj and GetObjectChildPosition(obj, child)
             if q and math.abs(q.y - me.y) <= 2.5 then
                 local d, angle = seen(q)
-                -- behind a car seen as well as this one: the car's own point is the better place for the prompt
                 local score = 40 + angle + d * 4
                 if d <= 2.0 and angle <= 60 and (not bestScore or score < bestScore) then
                     best, bestScore = { trainId = r.train, carIndex = r.car, pos = q, kind = kind }, score
@@ -1250,7 +1337,7 @@ function RailsUpdateLook()
     else
         look.pos = target.pos
     end
-    nearbyCart = target.kind == 'minecart' and { trainId = target.trainId, carIndex = target.carIndex, pos = target.pos } or nil
+    nearbyCart = (target.kind == 'cargo' or target.kind == 'passenger') and { trainId = target.trainId, carIndex = target.carIndex, pos = target.pos } or nil
     if now - lookAskedMs >= 1500 then
         lookAskedMs = now
         TriggerServerEvent('d8-rails:lookInfo', look.trainId, look.carIndex)
@@ -1303,7 +1390,7 @@ RegisterNetEvent('d8-rails:drivers', function(list)
     local me = PlayerPedId()
     drivers = {}
     for _, d in ipairs(type(list) == 'table' and list or {}) do
-        if d[1] ~= me then drivers[d[1]] = { train = d[2], car = d[3] } end
+        if d[1] ~= me then drivers[d[1]] = { train = d[2], car = d[3], seatChild = d[4] or 'Seat_Driver' } end
     end
     seatOthersAt = 0
 end)
@@ -1340,7 +1427,7 @@ function RailsSeatOthers()
         end
         if obj then
             -- not held (the player is not here yet, or the model): again at the next look
-            if SeatPlayerOnObject(id, obj, D8Rails.Cars.shunter.seatChild, seat) then seatedOthers[id] = obj else seatOthersAt = 0 end
+            if SeatPlayerOnObject(id, obj, d.seatChild or 'Seat_Driver', seat) then seatedOthers[id] = obj else seatOthersAt = 0 end
         end
     end
 end

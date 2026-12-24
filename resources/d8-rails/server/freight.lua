@@ -52,18 +52,18 @@ end
 
 local function storeOf(c)
     local map = RailsState.carStorageMap[c.train]
-    return map and map[c.index] or (c.car.type == 'minecart' and RailsBindCartStorage(c.train, c.index, nil)) or nil
+    return map and map[c.index] or (D8Rails.HasStorage(c.car.type) and RailsBindCartStorage(c.train, c.index, nil)) or nil
 end
 
-local function cartSlots() return (Config.MineCart and Config.MineCart.MaxSlots) or 16 end
+local function cartSlots(carType) return D8Rails.StorageSlots(carType or 'minecart') end
 
--- The mine carts of the platform for the page.
+-- The cargo cars of the platform for the page.
 local function cartList(source, st)
     local out = {}
     for _, c in ipairs(carsAt(st, here[st.id] or {})) do
-        if c.car.type == 'minecart' and atRest(c.train) then
+        if D8Rails.HasStorage(c.car.type) and atRest(c.train) then
             local items, kinds = RailsStoreSize(storeOf(c))
-            out[#out + 1] = { id = c.car.id, items = items, kinds = kinds, slots = cartSlots(), may = RailsCargoCheck(source, c.car) == true }
+            out[#out + 1] = { id = c.car.id, items = items, kinds = kinds, slots = cartSlots(c.car.type), may = RailsCargoCheck(source, c.car) == true }
         end
     end
     return out
@@ -131,14 +131,14 @@ local function step(st, seconds)
     local moved = false
     for _, c in ipairs(cars) do
         if left <= 0 then break end
-        if c.car.type == 'minecart' and c.car.id and not w.done[c.car.id] and (w.car == nil or w.car == c.car.id) and atRest(c.train) then
+        if D8Rails.HasStorage(c.car.type) and c.car.id and not w.done[c.car.id] and (w.car == nil or w.car == c.car.id) and atRest(c.train) then
             local cart = storeOf(c)
             local n, what = 0, {}
             if cart and RailsCargoCheckFor(st.by, c.car) then
                 if st.mode == 'load' then
                     local most, room = setting('MaxPerCart', 1000), left
                     if most > 0 then room = math.min(left, most - (RailsStoreSize(cart))) end
-                    if room > 0 then n, what = RailsMoveGoods(sid, cart, room, cartSlots()) end
+                    if room > 0 then n, what = RailsMoveGoods(sid, cart, room, cartSlots(c.car.type)) end
                 else
                     n, what = RailsMoveGoods(cart, sid, left, RailsStationSlots(st))
                 end

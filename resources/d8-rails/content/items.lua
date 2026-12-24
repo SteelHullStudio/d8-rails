@@ -200,6 +200,84 @@ Item('d8railLocoShunter', {
     },
 })
 
+Item('d8railLocoFreight', {
+    extends = 'resourceForgedIron',
+    name = 'Heavy Freight Locomotive',
+    description = 'A heavy-duty armored road diesel locomotive with a front zombie plow, high tractive effort, 1800-unit fuel tank and a co-driver seat. Aim at at least 9.2 m of track and left-click to place; F enters the cab.',
+    icon = 'icons/Loco_Freight.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 8500,
+        SellableToTrader = false,
+    },
+})
+
+Item('d8railLocoDraisine', {
+    extends = 'resourceForgedIron',
+    name = 'Armored Motor Railbus',
+    description = 'A fast, lightweight motorized wasteland railbus seating a driver and 3 passengers with a 12-slot rear cargo crate. Aim at at least 5.4 m of track and left-click to place; F drives or rides.',
+    icon = 'icons/Loco_Draisine.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 2800,
+        SellableToTrader = true,
+    },
+})
+
+Item('d8railWagonFlat', {
+    extends = 'resourceForgedIron',
+    name = 'Flatbed Cargo Wagon',
+    description = 'A heavy timber-deck flatbed rail wagon with steel side stakes and 36 slots of product storage. Aim at at least 7.2 m of track and left-click to place; couple behind any locomotive.',
+    icon = 'icons/Wagon_Flat.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 1400,
+        SellableToTrader = true,
+    },
+})
+
+Item('d8railWagonBox', {
+    extends = 'resourceForgedIron',
+    name = 'Freight Boxcar',
+    description = 'An enclosed corrugated-steel freight boxcar with animated sliding doors and 48 slots of bulk product storage. Aim at at least 8.2 m of track and left-click to place.',
+    icon = 'icons/Wagon_Box.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 2200,
+        SellableToTrader = true,
+    },
+})
+
+Item('d8railWagonTank', {
+    extends = 'resourceForgedIron',
+    name = 'Fuel Tanker Wagon',
+    description = 'A riveted industrial tank wagon with 32 storage slots. Gasoline cans stored inside a coupled tanker can refuel the train directly via /railrefuel.',
+    icon = 'icons/Wagon_Tank.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 2400,
+        SellableToTrader = true,
+    },
+})
+
+Item('d8railWagonPassenger', {
+    extends = 'resourceForgedIron',
+    name = 'Armored Passenger Coach',
+    description = 'A survivor commuter coach with 6 panoramic window seats, open boarding vestibules, interior cabin lights and a 12-slot luggage chest. Supports 1st- and 3rd-person camera views (V) and seat switching (R).',
+    icon = 'icons/Wagon_Passenger.png',
+    tags = 'd8rail,d8railRolling',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 2600,
+        SellableToTrader = true,
+    },
+})
+
 Item('d8railKitEngine', {
     extends = 'resourceMechanicalParts',
     name = 'Locomotive Engine Repair Kit',

@@ -45,7 +45,7 @@ function RailsSyncStorage(trainId)
         if rec.storage then
             map[i] = rec.storage
             if RailsUpdateCartWeight then RailsUpdateCartWeight(trainId, i) end
-        elseif car.type == 'minecart' and RailsBindCartStorage then
+        elseif D8Rails.HasStorage(car.type) and RailsBindCartStorage then
             rec.storage = RailsBindCartStorage(trainId, i, nil)
         end
     end

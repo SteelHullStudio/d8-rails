@@ -93,6 +93,13 @@ end
 function RailsHudCloseStorage()
     if not storageOpen then return end
     if activeCart and activeCart.station then TriggerServerEvent('d8-rails:stationClose') end
+    if activeCart and activeCart.slidingDoors and activeCart.trainId and activeCart.carIndex then
+        local obj = GetTrainCarObject(activeCart.trainId, activeCart.carIndex)
+        if obj then
+            PlayModelAnimation(obj, 'DoorL_Close', { layer = 1 })
+            PlayModelAnimation(obj, 'DoorR_Close', { layer = 1 })
+        end
+    end
     storageOpen = false
     activeCart = nil
     SetNuiFocus(false, false)
@@ -110,10 +117,19 @@ end)
 RegisterNetEvent('d8-rails:cartStorageData', function(payload)
     if type(payload) ~= 'table' then return end
     storageOpen = true
-    activeCart = { trainId = payload.trainId, carIndex = payload.carIndex }
+    local def = D8Rails.CarDef(payload.carType)
+    local sliding = def ~= nil and def.slidingDoors == true
+    activeCart = { trainId = payload.trainId, carIndex = payload.carIndex, slidingDoors = sliding }
+    if sliding then
+        local obj = GetTrainCarObject(payload.trainId, payload.carIndex)
+        if obj then
+            PlayModelAnimation(obj, 'DoorL_Open', { layer = 1 })
+            PlayModelAnimation(obj, 'DoorR_Open', { layer = 1 })
+        end
+    end
     -- what this game shows is newer than the server's word when the player just pressed the button
-    local tipped = RailsTipped(payload.trainId, payload.carIndex)
-    if tipped ~= nil then payload.tipped = tipped end
+    local tipped = payload.tippable ~= false and RailsTipped(payload.trainId, payload.carIndex) or false
+    payload.tipped = tipped
     activeCart.tipped = payload.tipped
     SetNuiFocus(true, true)
     SendNUIMessage({

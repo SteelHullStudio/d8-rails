@@ -142,13 +142,55 @@ local RECIPES = {
         ingredients = { resourceForgedIron = 16, resourceMechanicalParts = 8, resourceElectricParts = 6, resourceSpring = 2 },
     },
 
-    -- Tier 4: Mine cart & locomotive repair kits (forged steel + mechanical/electrical parts)
+    -- Tier 4: Rolling stock wagons & locomotive repair kits
     {
         item = 'd8railCartMine',
         count = 1,
         craft_area = 'workbench',
         craft_time = 45,
         ingredients = { resourceForgedIron = 40, resourceMechanicalParts = 12, resourceSpring = 4, resourceWood = 10 },
+    },
+    {
+        item = 'd8railWagonFlat',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 65,
+        ingredients = { resourceForgedIron = 75, resourceWood = 80, resourceMechanicalParts = 18, resourceSpring = 8 },
+    },
+    {
+        item = 'd8railWagonBox',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 85,
+        ingredients = { resourceForgedIron = 95, resourceForgedSteel = 20, resourceWood = 60, resourceMechanicalParts = 22, resourceSpring = 8 },
+    },
+    {
+        item = 'd8railWagonTank',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 90,
+        ingredients = { resourceForgedSteel = 45, resourceForgedIron = 60, resourceMechanicalParts = 24, resourceSpring = 8, resourceOil = 6 },
+    },
+    {
+        item = 'd8railWagonPassenger',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 95,
+        ingredients = { resourceForgedSteel = 30, resourceForgedIron = 85, resourceWood = 70, resourceLeather = 30, resourceElectricParts = 14, resourceMechanicalParts = 20, resourceSpring = 8 },
+    },
+    {
+        item = 'd8railLocoDraisine',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 110,
+        ingredients = { resourceForgedSteel = 35, resourceForgedIron = 65, resourceWood = 30, resourceMechanicalParts = 28, resourceElectricParts = 18, resourceSpring = 8, resourceOil = 6 },
+    },
+    {
+        item = 'd8railLocoFreight',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 180,
+        ingredients = { resourceForgedSteel = 120, resourceForgedIron = 140, resourceMechanicalParts = 55, resourceElectricParts = 35, resourceSpring = 20, resourceOil = 12, d8railKitEngine = 1, d8railKitRunningGear = 1 },
     },
     {
         item = 'd8railKitEngine',

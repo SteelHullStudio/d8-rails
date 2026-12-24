@@ -47,7 +47,14 @@ function RailsLookInfo(source, trainId, carIndex)
         info.canDrive = okDrive and not info.occupied
         info.driveReason = (not okDrive) and why or nil
     end
-    info.storage = car.type == 'minecart'
+    info.storage = D8Rails.HasStorage(car.type)
+    info.tippable = D8Rails.IsTippable(car.type) or nil
+    if RailsSeatCount then
+        local free, total = RailsSeatCount(trainId, carIndex)
+        if total > 0 then
+            info.freeSeats, info.totalSeats = free, total
+        end
+    end
     if info.storage and RailsCargoCheck then
         local may, why = RailsCargoCheck(source, car)
         info.storageReason = not may and why or nil

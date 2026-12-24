@@ -1,10 +1,18 @@
-Day8 rails bundle validation, 2026-12-19 14:00
+Day8 rails bundle validation, 2026-12-24 22:56
 
-== d8rails_rolling.unity3d (18119 KiB) ==
+== d8rails_rolling.unity3d (37469 KiB) ==
 Cart_Mine
   triangles LOD0 7308, LOD1 2963, LOD2 1299
   materials: D8Cart, Game:metalBlackTiling
   animator: 1 layers, 3 clips, parameters: 
+Loco_Draisine
+  triangles LOD0 8452, LOD1 5387, LOD2 2407
+  materials: D8Draisine, Game:metalBlackTiling, Game:StoreGlass, Game:woodPlanksOld, Lamp
+  animator: 5 layers, 16 clips, parameters: Throttle, Brake, Horn
+Loco_Freight
+  triangles LOD0 20114, LOD1 10675, LOD2 3627
+  materials: D8Freight, Game:metalBlackTiling, Game:StoreGlass, Game:WoodDusty, Lamp
+  animator: 5 layers, 16 clips, parameters: Throttle, Brake, Horn
 Loco_Shunter
   triangles LOD0 26480, LOD1 10340, LOD2 3376
   materials: D8LocoA, D8LocoB, Game:metalBlackTiling, Game:StoreGlass, Game:WoodDusty, Lamp
@@ -15,8 +23,24 @@ Prop_Kit_Engine
 Prop_Kit_RunningGear
   triangles LOD0 3192, LOD1 2220, LOD2 1174
   materials: D8Cart, Game:metalBlackTiling, Game:woodPlanksOld
+Wagon_Box
+  triangles LOD0 15932, LOD1 8894, LOD2 2832
+  materials: D8WagonBox, Game:metalBlackTiling, Game:WoodDusty, Game:woodPlanksOld
+  animator: 2 layers, 6 clips, parameters: 
+Wagon_Flat
+  triangles LOD0 15600, LOD1 9328, LOD2 3304
+  materials: D8WagonFlat, Game:metalBlackTiling, Game:woodPlanksOld
+  animator: 1 layers, 1 clips, parameters: 
+Wagon_Passenger
+  triangles LOD0 16812, LOD1 10169, LOD2 3398
+  materials: D8Coach, Game:metalBlackTiling, Game:StoreGlass, Game:WoodDusty, Game:woodPlanksOld, Lamp
+  animator: 2 layers, 6 clips, parameters: 
+Wagon_Tank
+  triangles LOD0 14664, LOD1 9406, LOD2 3048
+  materials: D8WagonTank, Game:metalBlackTiling
+  animator: 1 layers, 1 clips, parameters: 
 
-== d8rails_track.unity3d (3105 KiB) ==
+== d8rails_track.unity3d (3104 KiB) ==
 Crossing_Barrier
   triangles LOD0 1330, LOD1 740, LOD2 340
   materials: D8Barrier, Game:concreteChippedTiling, Lamp
@@ -72,7 +96,7 @@ Track_Straight_2m
   triangles LOD0 622, LOD1 74, LOD2 30
   materials: Game:metalBlackTiling, Game:rubbleConcreteTile, Game:woodPlanksOld
 
-== d8rails_wrecks.unity3d (14032 KiB) ==
+== d8rails_wrecks.unity3d (14033 KiB) ==
 Wreck_Loco_Derailed
   triangles LOD0 26412, LOD1 10274, LOD2 3376
   materials: D8LocoA_Rust, D8LocoB_Rust, Game:glassCracked, Game:metalBlackTiling, Game:WoodDusty, Lamp
@@ -83,6 +107,5 @@ Wreck_Loco_Rusted
   triangles LOD0 26416, LOD1 10276, LOD2 3376
   materials: D8LocoA_Rust, D8LocoB_Rust, Game:glassCracked, Game:metalBlackTiling, Game:WoodDusty, Lamp
 
-note: Wagon_Flat not built (optional)
 
-RESULT: PASS (0 errors, 0 warnings, 23 prefabs)
+RESULT: PASS (0 errors, 0 warnings, 29 prefabs)

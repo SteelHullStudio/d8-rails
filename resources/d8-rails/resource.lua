@@ -1,8 +1,8 @@
 -- d8-rails: standalone buildable railway resource for 7 Days to Die 3.5 on Day8Core (0.7.152+)
 name 'd8-rails'
-version '0.3.0'
+version '0.4.0'
 author 'Steel Hull Studio'
-description 'Buildable railway with a diesel shunting locomotive, mine cart storage, switches, crossing barriers and repairable wrecks'
+description 'Buildable railway with multiple locomotives, cargo wagons, passenger coaches, switches, crossing barriers and repairable wrecks'
 game_version '3.5'
 
 config 'config.lua'
@@ -43,6 +43,7 @@ server_scripts {
     'server/tow.lua',
     'server/collision.lua',
     'server/look.lua',
+    'server/passengers.lua',
     'server/drivers.lua',
     'server/fx.lua',
 }

@@ -271,9 +271,9 @@
         const cartItems = Array.isArray(data.cartItems) ? data.cartItems : [];
         const playerItems = data.station ? carried : Array.isArray(data.playerItems) ? data.playerItems : [];
         const station = Boolean(data.station);
-        storageTitle.textContent = station ? data.name : 'MINE CART STORAGE';
-        cartHead.textContent = station ? 'IN THE STATION' : 'CART CARGO';
-        btnTip.classList.toggle('hidden', station);
+        storageTitle.textContent = station ? data.name : (data.title || 'RAIL CAR STORAGE');
+        cartHead.textContent = station ? 'IN THE STATION' : 'CAR CARGO';
+        btnTip.classList.toggle('hidden', station || data.tippable === false);
         lever.classList.toggle('hidden', !station);
         stationCarts.classList.toggle('hidden', !station);
         storageSubtitle.textContent = station ? `Station storage · ${cartItems.length} / ${data.maxSlots} slots`

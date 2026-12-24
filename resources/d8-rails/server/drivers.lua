@@ -1,7 +1,7 @@
 -- d8-rails: tells every game who stands in which cab, so the others see the driver held in it (Day8Core with
 -- SeatPlayerOnObject; a player's own position lags behind the moving train), and puts the driver at the controls.
 
-local list, rowOf, lastAt = {}, {}, -1e9 -- { { entityId, train id, car }, ... } as sent last; source -> its row
+local list, rowOf, lastAt = {}, {}, -1e9 -- { { entityId, train id, car, seatChild, isPassenger }, ... } as sent last
 
 -- Makes the list again; true when it is another one than before.
 local function change()
@@ -10,34 +10,50 @@ local function change()
     for source, trainId in pairs(RailsState.driverToTrain) do
         local st, p = RailsState.trains[trainId], GetPlayer(source)
         if p and (p.entityId or -1) > 0 and st and st.driverCar then
-            rows[#rows + 1] = { p.entityId, trainId, st.driverCar }
+            rows[#rows + 1] = { p.entityId, trainId, st.driverCar, 'Seat_Driver', false }
             rowOf[source] = rows[#rows]
+        end
+    end
+    for source, rec in pairs(RailsState.passengers or {}) do
+        if not rowOf[source] then
+            local p = GetPlayer(source)
+            if p and (p.entityId or -1) > 0 and rec.trainId and rec.carIndex then
+                rows[#rows + 1] = { p.entityId, rec.trainId, rec.carIndex, rec.seatChild or 'Seat_Pass1', true }
+                rowOf[source] = rows[#rows]
+            end
         end
     end
     table.sort(rows, function(a, b) return a[1] < b[1] end)
     local same = #rows == #list
     for i, d in ipairs(same and rows or {}) do
         local e = list[i]
-        if d[1] ~= e[1] or d[2] ~= e[2] or d[3] ~= e[3] then same = false end
+        if d[1] ~= e[1] or d[2] ~= e[2] or d[3] ~= e[3] or d[4] ~= e[4] or d[5] ~= e[5] then same = false end
     end
     list = rows
     return not same
 end
 
--- Is everyone still in the cab they were in?
+-- Is everyone still in the seat they were in?
 local function asBefore()
     local n = 0
     for source, trainId in pairs(RailsState.driverToTrain) do
         local d, st = rowOf[source], RailsState.trains[trainId]
-        if not d or not st or d[2] ~= trainId or d[3] ~= st.driverCar then return false end
+        if not d or not st or d[2] ~= trainId or d[3] ~= st.driverCar or d[5] == true then return false end
         n = n + 1
+    end
+    for source, rec in pairs(RailsState.passengers or {}) do
+        if not RailsState.driverToTrain[source] then
+            local d = rowOf[source]
+            if not d or d[2] ~= rec.trainId or d[3] ~= rec.carIndex or d[4] ~= (rec.seatChild or 'Seat_Pass1') or d[5] ~= true then return false end
+            n = n + 1
+        end
     end
     return n == #list
 end
 
 -- Is this somebody at the controls of a train?
 function RailsIsDriver(entityId)
-    for i = 1, #list do if list[i][1] == entityId then return true end end
+    for i = 1, #list do if list[i][1] == entityId and not list[i][5] then return true end end
     return false
 end
 
@@ -69,7 +85,7 @@ function RailsPoseDrivers()
     end
     for i = 1, wanted and #list or 0 do
         local id = list[i][1]
-        if not posing[id] or (type(GetPlayingAnimation) == 'function' and GetPlayingAnimation(id) == nil) then
+        if not list[i][5] and (not posing[id] or (type(GetPlayingAnimation) == 'function' and GetPlayingAnimation(id) == nil)) then
             local called, ok = pcall(PlayAnimation, id, POSE)
             if not called then
                 noPose = true
@@ -85,7 +101,7 @@ CreateThread(function()
     local pass, posed = 0, nil -- the list the poses were last seen to for
     while true do
         Wait(250)
-        if next(RailsState.driverToTrain) or #list > 0 or next(posing) then
+        if next(RailsState.driverToTrain) or next(RailsState.passengers or {}) or #list > 0 or next(posing) then
             pass = pass + 1
             RailsSendDrivers()
             if posed ~= list or pass % 2 == 0 then

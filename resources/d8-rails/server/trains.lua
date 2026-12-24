@@ -96,9 +96,31 @@ local function locoCount(cars)
     return n
 end
 
--- The tanks of a train together: one of Config.Locomotive.MaxFuel in each locomotive.
+-- The tanks of a train together: sum of each locomotive's tank capacity.
 local function tankSize(cars)
-    return math.max(1, locoCount(cars)) * ((Config.Locomotive and Config.Locomotive.MaxFuel) or 1000)
+    local fallback = (Config.Locomotive and Config.Locomotive.MaxFuel) or 1000
+    local total = 0
+    for _, c in ipairs(type(cars) == 'table' and cars or {}) do
+        local ty = type(c) == 'table' and c.type or c
+        local def = RailsState.registeredCars[ty] or D8Rails.Cars[ty]
+        if def and def.loco then
+            total = total + (tonumber(def.maxFuel) or fallback)
+        end
+    end
+    return total > 0 and total or fallback
+end
+
+local function startFuelFor(cars)
+    local fallback = (Config.Locomotive and Config.Locomotive.StartFuel) or 250
+    local total = 0
+    for _, c in ipairs(type(cars) == 'table' and cars or {}) do
+        local ty = type(c) == 'table' and c.type or c
+        local def = RailsState.registeredCars[ty] or D8Rails.Cars[ty]
+        if def and def.loco then
+            total = total + (tonumber(def.startFuel) or fallback)
+        end
+    end
+    return total
 end
 
 -- Spawns a train, or finds the same train already standing there and returns that one: trainId, nil, true.
@@ -120,11 +142,10 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     end
 
     local locoCfg = Config.Locomotive or {}
-    -- never more than its locomotives hold: a depot may have stored it while it was coupled to another one
     local maxFuel = math.min(tonumber(options.maxFuel) or math.huge, tankSize(consist))
     local startFuel = tonumber(options.fuel)
     if startFuel == nil then
-        startFuel = locoCount(consist) > 0 and (locoCfg.StartFuel or 250) or 0
+        startFuel = locoCount(consist) > 0 and startFuelFor(consist) or 0
     end
     startFuel = math.max(0, math.min(maxFuel, startFuel))
 
@@ -143,11 +164,11 @@ function RailsSpawnTrainInternal(consist, trackPos, options)
     RailsState.trains[trainId] = state
     RailsState.carStorageMap[trainId] = {}
 
-    -- Bind mine cart storage for any minecart cars in the consist.
+    -- Bind persistent storage for every cargo-capable car in the consist.
     local live = GetTrain(trainId)
     if live and type(live.cars) == 'table' then
         for i, car in ipairs(live.cars) do
-            if car.type == 'minecart' and RailsBindCartStorage then
+            if D8Rails.HasStorage(car.type) and RailsBindCartStorage then
                 local key = type(options.storageKeys) == 'table' and RailsStorageKey(options.storageKeys[i]) or nil
                 local existingId = key or type(options.storageIds) == 'table' and options.storageIds[i] or nil
                 RailsBindCartStorage(trainId, i, existingId, key ~= nil)
@@ -183,6 +204,7 @@ function RailsDeleteTrainInternal(trainId)
         TriggerClientEvent('d8-rails:seat', drv, false)
         TriggerEvent('d8-rails:driverExited', drv, trainId)
     end
+    if RailsUnseatTrainPassengers then RailsUnseatTrainPassengers(trainId) end
 
     local live = GetTrain(trainId)
     local ok = DeleteTrain(trainId)
@@ -234,6 +256,8 @@ local function unseatDriver(source, exitPos, why)
     TriggerEvent('d8-rails:driverExited', source, trainId)
     RailsMarkDirty('trains')
 end
+
+RailsUnseatDriver = unseatDriver
 
 -- =============================================================================
 -- Cab seating, driving controls, horn, lights & refuel
@@ -298,6 +322,9 @@ RegisterNetEvent('d8-rails:enterCab', {
     if RailsState.driverToTrain[source] then
         unseatDriver(source, nil, 'entered another cab')
     end
+    if RailsState.passengers and RailsState.passengers[source] and RailsUnseatPassenger then
+        RailsUnseatPassenger(source, nil, 'entered cab')
+    end
 
     st.driver, st.driverCar, st.driverCarId = source, locoIdx, live.cars[locoIdx].id
     st.back = facesOtherWay(live, locoIdx)
@@ -310,6 +337,7 @@ RegisterNetEvent('d8-rails:enterCab', {
         reverse = (live.reverse == true) ~= st.back
     end
     TriggerClientEvent('d8-rails:seat', source, trainId, locoIdx, {
+        carType = live.cars[locoIdx].type,
         reverse = reverse,
         handbrake = live.handbrake == true,
         cruiseKmh = (live.cruiseKmh or 0) > 0 and live.cruiseKmh, -- 0 is off, and true for a script
@@ -486,20 +514,43 @@ local function doRefuel(source)
 
     GetItemCount(source, fuelItem, function(have)
         local take = math.min(batch, tonumber(have) or 0)
-        if take <= 0 then
-            Notify(source, 'You have no ' .. fuelItem .. ' to refuel with.')
+        if take > 0 then
+            TakeItem(source, fuelItem, take, function(ok, reason)
+                if not ok then
+                    Notify(source, 'Refuel failed: ' .. tostring(reason))
+                    return
+                end
+                st.fuel = math.min(maxFuel, (st.fuel or 0) + take)
+                st.outOfFuelNotified = false
+                RailsMarkDirty('trains')
+                Notify(source, ('Refueled +%d (%d / %d).'):format(take, math.floor(st.fuel), math.floor(maxFuel)))
+            end)
             return
         end
-        TakeItem(source, fuelItem, take, function(ok, reason)
-            if not ok then
-                Notify(source, 'Refuel failed: ' .. tostring(reason))
-                return
+        -- Fallback: draw fuel directly from any coupled fuel tanker wagon in this train.
+        local live = GetTrain(targetId)
+        local smap = RailsState.carStorageMap[targetId]
+        local pumped = 0
+        if live and live.cars and smap and RailsStoreTake then
+            for i, c in ipairs(live.cars) do
+                local def = D8Rails.CarDef(c.type)
+                if def and def.refuelSource and smap[i] and pumped < batch then
+                    local got = RailsStoreTake(smap[i], fuelItem, batch - pumped)
+                    if got > 0 then
+                        pumped = pumped + got
+                        if RailsUpdateCartWeight then RailsUpdateCartWeight(targetId, i) end
+                    end
+                end
             end
-            st.fuel = math.min(maxFuel, (st.fuel or 0) + take)
+        end
+        if pumped > 0 then
+            st.fuel = math.min(maxFuel, (st.fuel or 0) + pumped)
             st.outOfFuelNotified = false
             RailsMarkDirty('trains')
-            Notify(source, ('Refueled +%d (%d / %d).'):format(take, math.floor(st.fuel), math.floor(maxFuel)))
-        end)
+            Notify(source, ('Pumped +%d from coupled tanker (%d / %d).'):format(pumped, math.floor(st.fuel), math.floor(maxFuel)))
+        else
+            Notify(source, 'You have no ' .. fuelItem .. ' (and no coupled tanker has any) to refuel with.')
+        end
     end)
 end
 
@@ -735,7 +786,7 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
                         break
                     end
                 end
-                if not combined[i] and car.type == 'minecart' and RailsBindCartStorage then
+                if not combined[i] and D8Rails.HasStorage(car.type) and RailsBindCartStorage then
                     combined[i] = RailsBindCartStorage(trainId, i, nil)
                 end
             end
@@ -747,6 +798,7 @@ AddEventHandler('trainCoupled', function(trainId, joinedId)
     end
     RailsState.trains[joinedId] = nil
     RailsState.carStorageMap[joinedId] = nil
+    if RailsRebindPassengers then RailsRebindPassengers(trainId, joinedId) end
     changed(trainId, joinedId)
     RailsMarkDirty('trains')
 end)
@@ -792,6 +844,7 @@ AddEventHandler('trainUncoupled', function(trainId, newTrainId)
             stA.back = facesOtherWay(liveA, driverCar(liveA, stA))
         end
     end
+    if RailsRebindPassengers then RailsRebindPassengers(trainId, newTrainId) end
     changed(trainId, newTrainId)
     if went then
         TriggerEvent('d8-rails:driverExited', drv, trainId)
@@ -1016,11 +1069,12 @@ function RailsCanPickUp(tid, idx, source)
         if not may then return false, ('This %s belongs to %s.'):format((D8Rails.Cars[carType] or {}).label or 'rail car', owner) end
     end
     if (st and st.driver) or live.driver then return false, 'Someone is driving it.' end
+    if RailsHasPassengers and RailsHasPassengers(tid, idx) then return false, 'Passengers are still seated inside.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
     if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end
-    if carType == 'minecart' and RailsGetCartStorageItems then
+    if D8Rails.HasStorage(carType) and RailsGetCartStorageItems then
         local items = RailsGetCartStorageItems(tid, idx)
-        if type(items) == 'table' and next(items) ~= nil then return false, 'Empty the mine cart first.' end
+        if type(items) == 'table' and next(items) ~= nil then return false, 'Empty the ' .. D8Rails.CarLabel(carType) .. ' first.' end
     end
     return true
 end
@@ -1155,7 +1209,7 @@ RegisterCommand('railspawn', function(source, args)
         end
     end
     if #consist == 0 then
-        SendChatMessage(source, 'railspawn: specify car types (shunter, minecart).')
+        SendChatMessage(source, 'railspawn: specify car types (' .. table.concat(D8Rails.CarOrder, ', ') .. ').')
         return
     end
     local tid, err, reused = RailsSpawnTrainInternal(consist, tp, {

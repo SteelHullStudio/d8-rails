@@ -6,7 +6,22 @@ Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.
 
 Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.152+)**.
 
-Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, a drivable diesel shunting locomotive, a side-tipping mine cart with persistent cargo storage, and repairable locomotive wrecks.
+Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, three drivable locomotives (Diesel Shunter, Heavy Freight Locomotive, Armored Motor Railbus), four cargo wagons (Mine Cart, Flatbed Cargo Wagon, Freight Boxcar, Fuel Tanker Wagon), an Armored Passenger Coach (6 seats), and repairable locomotive wrecks.
+
+## Rolling stock
+
+| Type | Item | Length | Role & highlights |
+|---|---|---|---|
+| `shunter` | `d8railLocoShunter` | 8.2 m | Diesel Shunter Locomotive: 40 km/h, 1000-unit fuel tank, cab view (1st & 3rd person) |
+| `freightloco` | `d8railLocoFreight` | 9.2 m | Heavy Freight Locomotive: 58 km/h, high traction/power, front plow, 1800-unit tank, co-driver seat |
+| `railcar` | `d8railLocoDraisine` | 5.4 m | Armored Motor Railbus: 65 km/h, nimble scout/commuter car, driver + 3 passenger seats, 12-slot cargo crate |
+| `minecart` | `d8railCartMine` | 3.56 m | Side-tipping Mine Cart: 16 storage slots |
+| `flatbed` | `d8railWagonFlat` | 7.2 m | Flatbed Cargo Wagon: heavy timber deck with stakes, 36 storage slots |
+| `boxcar` | `d8railWagonBox` | 8.2 m | Freight Boxcar: enclosed steel wagon with animated sliding doors, 48 storage slots |
+| `tanker` | `d8railWagonTank` | 7.6 m | Fuel Tanker Wagon: 32 storage slots; gasoline cans inside a coupled tanker can refuel the train directly |
+| `passenger` | `d8railWagonPassenger` | 8.8 m | Armored Passenger Coach: 6 panoramic window seats (`V` toggles 1st/3rd person, `R` switches seats, `F` enters/exits), interior cabin lights synced with train lights, 12-slot luggage chest |
+
+Admins can spawn any consist with `/railspawn <car1> [car2 ...]`, e.g. `/railspawn freightloco boxcar flatbed tanker passenger`. Players can craft all wagons and locomotives at the workbench (or repair wrecks for a shunter) and board passenger cars with `F` or `/railride` (`/railseat` switches seats).
 
 ## Installation
 

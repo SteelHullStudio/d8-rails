@@ -7,7 +7,7 @@ Unity Standard (metallic) shader. Prefab name = asset name; names are unique acr
 | File | Holds |
 |---|---|
 | `data/d8rails_track.unity3d` | track pieces, switches, buffer stop, `Crossing_Barrier` |
-| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Cart_Mine`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
+| `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Loco_Freight`, `Loco_Draisine`, `Cart_Mine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
 | `data/d8rails_wrecks.unity3d` | `Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed` |
 | `data/pieces.json` | per prefab: kind, connectors, length, bogie, wheelRadius, bounds, tris, routes and more |
 | `data/validate_report.txt` | result of the bundle check (every prefab loaded back from the built bundles) |
@@ -115,6 +115,18 @@ A side-tipping mine cart, 3.56 m over the coupler faces. Same pivot rule as the 
   bogies so the same code drives every car.
 - `Coupler_F`, `Coupler_R` at (0, 0.8, ±1.78), `Cam_3P`.
 - Animator layer 0: `Idle`, `Tip` (1.6 s), `Untip` (1.4 s).
+
+## Additional rolling stock (d8rails_rolling)
+All rolling stock shares the same metre-gauge track height (`y = 0.20`), coupler height (`0.80 m`) and bogie/wheel naming so every vehicle couples cleanly and runs on the same Day8Core rail physics.
+
+| Prefab | Type | Length | Bogie | Wheel R | Highlights |
+|---|---|---|---|---|---|
+| `Loco_Freight` | locomotive (`freightloco`) | 9.20 m | 2.60 m | 0.40 m | Heavy road diesel with armored front plow, dual exhausts, panoramic cab, `Seat_Driver` + `Seat_Pass1`, `Door_L`/`Door_R`, front/ditch/rear/cab lights |
+| `Loco_Draisine` | locomotive (`railcar`) | 5.40 m | 1.45 m | 0.32 m | Armored open-frame motor railbus, `Seat_Driver` + `Seat_Pass1..3`, rear `Storage` crate, swing half-doors, headlights + cab lamp |
+| `Wagon_Flat` | wagon (`flatbed`) | 7.20 m | 2.05 m | 0.34 m | Heavy timber-deck flatbed with side stakes, headboard, tie-down rings, handbrake wheel, `Storage` (36 slots) |
+| `Wagon_Box` | wagon (`boxcar`) | 8.20 m | 2.30 m | 0.36 m | Corrugated steel boxcar with timber interior, roof catwalk, animated sliding `Door_L`/`Door_R`, `Storage` (48 slots) |
+| `Wagon_Tank` | wagon (`tanker`) | 7.60 m | 2.15 m | 0.36 m | Riveted pressure tank car with fill dome, side catwalks, access ladder, drain valves, `Storage` (32 slots, refuel source) |
+| `Wagon_Passenger` | passenger (`passenger`) | 8.80 m | 2.50 m | 0.36 m | Armored survivor coach with open boarding vestibules, 4 panoramic side windows per side, 6 upholstered seats (`Seat_Pass1..6`), `Light_Cab`/`Light_Cab2`, `Door_L`/`Door_R`, `Storage` (12 slots) |
 
 ## Repair kits (d8rails_rolling)
 Static props with the pivot on the ground under the middle, for the world and for icons:

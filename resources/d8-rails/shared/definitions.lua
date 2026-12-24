@@ -262,16 +262,35 @@ D8Rails.Items = {
     Barrier = 'd8railCrossingBarrier',
     MineCart = 'd8railCartMine',
     LocoShunter = 'd8railLocoShunter',
+    LocoFreight = 'd8railLocoFreight',
+    LocoDraisine = 'd8railLocoDraisine',
+    WagonFlat = 'd8railWagonFlat',
+    WagonBox = 'd8railWagonBox',
+    WagonTank = 'd8railWagonTank',
+    WagonPassenger = 'd8railWagonPassenger',
     KitEngine = 'd8railKitEngine',
     KitRunningGear = 'd8railKitRunningGear',
     StationPlan = 'd8railStationPlan',
 }
 
--- Rolling stock definitions (exact dimensions from data/pieces.json).
+-- Ordered rolling stock type keys (used for registration, build lists and /railspawn help).
+D8Rails.CarOrder = {
+    'shunter',
+    'freightloco',
+    'railcar',
+    'minecart',
+    'flatbed',
+    'boxcar',
+    'tanker',
+    'passenger',
+}
+
+-- Rolling stock definitions (dimensions match data/pieces.json).
 D8Rails.Cars = {
     shunter = {
         name = 'shunter',
         prefab = 'Loco_Shunter',
+        item = D8Rails.Items.LocoShunter,
         bundle = D8Rails.Bundles.Rolling,
         label = 'Diesel Shunter Locomotive',
         icon = 'icons/Loco_Shunter.png',
@@ -279,14 +298,84 @@ D8Rails.Cars = {
         bogie = 2.2,
         wheelRadius = 0.38,
         loco = true,
+        mass = 32000,
+        traction = 90000,
+        power = 250000,
+        brake = 120000,
+        maxSpeedKmh = 40,
+        maxFuel = 1000,
+        startFuel = 250,
         lights = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam' },
         lampMaterial = 'Lamp',
         seatChild = 'Seat_Driver',
         exitChildren = { 'Exit_L', 'Exit_R' },
+        cabView = {
+            eye = { x = 0.24, y = 0.05, z = 0.26, pitch = 2 },
+            camera = { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' },
+        },
+    },
+    freightloco = {
+        name = 'freightloco',
+        prefab = 'Loco_Freight',
+        item = D8Rails.Items.LocoFreight,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Heavy Freight Locomotive',
+        icon = 'icons/Loco_Freight.png',
+        length = 9.2,
+        bogie = 2.6,
+        wheelRadius = 0.40,
+        loco = true,
+        mass = 52000,
+        traction = 165000,
+        power = 480000,
+        brake = 190000,
+        maxSpeedKmh = 58,
+        maxFuel = 1800,
+        startFuel = 450,
+        lights = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam' },
+        lampMaterial = 'Lamp',
+        seatChild = 'Seat_Driver',
+        passengerSeats = { 'Seat_Pass1' },
+        exitChildren = { 'Exit_L', 'Exit_R' },
+        cabView = {
+            eye = { x = 0.0, y = 0.04, z = 0.22, pitch = 2 },
+            camera = { distance = 12, height = 1.8, pitch = 16, child = 'Cam_3P' },
+        },
+    },
+    railcar = {
+        name = 'railcar',
+        prefab = 'Loco_Draisine',
+        item = D8Rails.Items.LocoDraisine,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Armored Motor Railbus',
+        icon = 'icons/Loco_Draisine.png',
+        length = 5.4,
+        bogie = 1.45,
+        wheelRadius = 0.32,
+        loco = true,
+        mass = 8500,
+        traction = 38000,
+        power = 140000,
+        brake = 55000,
+        maxSpeedKmh = 65,
+        maxFuel = 500,
+        startFuel = 150,
+        storageChild = 'Storage',
+        storageSlots = 12,
+        lights = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam' },
+        lampMaterial = 'Lamp',
+        seatChild = 'Seat_Driver',
+        passengerSeats = { 'Seat_Pass1', 'Seat_Pass2', 'Seat_Pass3' },
+        exitChildren = { 'Exit_L', 'Exit_R' },
+        cabView = {
+            eye = { x = 0.0, y = 0.05, z = 0.18, pitch = 1 },
+            camera = { distance = 8.5, height = 1.5, pitch = 14, child = 'Cam_3P' },
+        },
     },
     minecart = {
         name = 'minecart',
         prefab = 'Cart_Mine',
+        item = D8Rails.Items.MineCart,
         bundle = D8Rails.Bundles.Rolling,
         label = 'Mine Cart',
         icon = 'icons/Cart_Mine.png',
@@ -294,9 +383,129 @@ D8Rails.Cars = {
         bogie = 0.85,
         wheelRadius = 0.30,
         loco = false,
+        mass = 3000,
+        brake = 15000,
+        maxSpeedKmh = 45,
         storageChild = 'Storage',
+        storageSlots = 16,
+        tippable = true,
+    },
+    flatbed = {
+        name = 'flatbed',
+        prefab = 'Wagon_Flat',
+        item = D8Rails.Items.WagonFlat,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Flatbed Cargo Wagon',
+        icon = 'icons/Wagon_Flat.png',
+        length = 7.2,
+        bogie = 2.05,
+        wheelRadius = 0.34,
+        loco = false,
+        mass = 6500,
+        brake = 28000,
+        maxSpeedKmh = 65,
+        storageChild = 'Storage',
+        storageSlots = 36,
+    },
+    boxcar = {
+        name = 'boxcar',
+        prefab = 'Wagon_Box',
+        item = D8Rails.Items.WagonBox,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Freight Boxcar',
+        icon = 'icons/Wagon_Box.png',
+        length = 8.2,
+        bogie = 2.30,
+        wheelRadius = 0.36,
+        loco = false,
+        mass = 9500,
+        brake = 36000,
+        maxSpeedKmh = 65,
+        storageChild = 'Storage',
+        storageSlots = 48,
+        slidingDoors = true,
+    },
+    tanker = {
+        name = 'tanker',
+        prefab = 'Wagon_Tank',
+        item = D8Rails.Items.WagonTank,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Fuel Tanker Wagon',
+        icon = 'icons/Wagon_Tank.png',
+        length = 7.6,
+        bogie = 2.15,
+        wheelRadius = 0.36,
+        loco = false,
+        mass = 10500,
+        brake = 38000,
+        maxSpeedKmh = 65,
+        storageChild = 'Storage',
+        storageSlots = 32,
+        refuelSource = true,
+    },
+    passenger = {
+        name = 'passenger',
+        prefab = 'Wagon_Passenger',
+        item = D8Rails.Items.WagonPassenger,
+        bundle = D8Rails.Bundles.Rolling,
+        label = 'Armored Passenger Coach',
+        icon = 'icons/Wagon_Passenger.png',
+        length = 8.8,
+        bogie = 2.50,
+        wheelRadius = 0.36,
+        loco = false,
+        mass = 11500,
+        brake = 42000,
+        maxSpeedKmh = 65,
+        storageChild = 'Storage',
+        storageSlots = 12,
+        passengerSeats = { 'Seat_Pass1', 'Seat_Pass2', 'Seat_Pass3', 'Seat_Pass4', 'Seat_Pass5', 'Seat_Pass6' },
+        exitChildren = { 'Exit_L', 'Exit_R' },
+        lights = { 'Light_Cab_Beam', 'Light_Cab2_Beam' },
+        lampMaterial = 'Lamp',
+        cabView = {
+            eye = { x = 0.0, y = 0.04, z = 0.14, pitch = 0 },
+            camera = { distance = 11.5, height = 1.8, pitch = 15, child = 'Cam_3P' },
+        },
     },
 }
+
+function D8Rails.CarDef(carType)
+    return carType and D8Rails.Cars[carType] or nil
+end
+
+function D8Rails.CarLabel(carType)
+    local d = D8Rails.CarDef(carType)
+    return (d and d.label) or tostring(carType or 'Rail Car')
+end
+
+function D8Rails.HasStorage(carType)
+    local d = D8Rails.CarDef(carType)
+    return d ~= nil and d.storageChild ~= nil
+end
+
+function D8Rails.StorageSlots(carType)
+    local d = D8Rails.CarDef(carType)
+    if not d or not d.storageChild then return 0 end
+    if carType == 'minecart' and type(Config) == 'table' and Config.MineCart and tonumber(Config.MineCart.MaxSlots) then
+        return tonumber(Config.MineCart.MaxSlots)
+    end
+    local wcfg = type(Config) == 'table' and type(Config.Wagons) == 'table' and Config.Wagons[carType]
+    if type(wcfg) == 'table' and tonumber(wcfg.MaxSlots) then
+        return tonumber(wcfg.MaxSlots)
+    end
+    return d.storageSlots or 16
+end
+
+function D8Rails.IsTippable(carType)
+    local d = D8Rails.CarDef(carType)
+    return d ~= nil and d.tippable == true
+end
+
+function D8Rails.PassengerSeats(carType)
+    local d = D8Rails.CarDef(carType)
+    return (d and type(d.passengerSeats) == 'table' and #d.passengerSeats > 0) and d.passengerSeats or nil
+end
 
 -- Wreck prefabs in data/d8rails_wrecks.unity3d.
 D8Rails.WreckPrefabs = {
@@ -496,11 +705,15 @@ end
 -- =============================================================================
 -- Rolling stock placed from an item
 -- =============================================================================
-D8Rails.CarByItem = {
-    d8railLocoShunter = 'shunter',
-    d8railCartMine = 'minecart',
-}
-D8Rails.ItemByCar = { shunter = 'd8railLocoShunter', minecart = 'd8railCartMine' }
+D8Rails.CarByItem = {}
+D8Rails.ItemByCar = {}
+for _, key in ipairs(D8Rails.CarOrder) do
+    local def = D8Rails.Cars[key]
+    if def and def.item then
+        D8Rails.CarByItem[def.item] = key
+        D8Rails.ItemByCar[key] = def.item
+    end
+end
 
 -- Walks along the track from `start` heading `heading` (degrees) for `distance` metres. find(pos) returns the nearest
 -- track point { position, heading } (FindTrack). Returns the points walked ({ d, x, y, z, h }) and the metres walked,
@@ -573,32 +786,55 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
     if info.derailed then
         return 'Derailed  ·  [{key}] Put back on the track', 'rerail'
     end
+    local label = D8Rails.CarLabel(info.kind)
     if info.loco then
-        local label = D8Rails.Cars.shunter.label
         if info.occupied then
-            add(label .. ': occupied')
+            if (info.freeSeats or 0) > 0 then
+                add('[' .. (keys.cab or 'F') .. '] Ride in ' .. label .. ' (' .. info.freeSeats .. '/' .. (info.totalSeats or info.freeSeats) .. ' free)')
+                use = 'passenger'
+            else
+                add(label .. ': occupied')
+            end
         elseif info.driveReason then
-            add(info.driveReason)
+            if (info.freeSeats or 0) > 0 then
+                add('[' .. (keys.cab or 'F') .. '] Ride as passenger (' .. info.freeSeats .. '/' .. (info.totalSeats or info.freeSeats) .. ' free)')
+                use = 'passenger'
+            else
+                add(info.driveReason)
+            end
         else
             local fuel, maxFuel = tonumber(info.fuel) or 0, tonumber(info.maxFuel) or 1000
             if fuel <= 0 then
-                add('[' .. (keys.cab or 'F') .. '] Enter cab (out of fuel)')
+                add('[' .. (keys.cab or 'F') .. '] Drive ' .. label .. ' (out of fuel)')
             else
-                add('[' .. (keys.cab or 'F') .. '] Enter cab')
+                add('[' .. (keys.cab or 'F') .. '] Drive ' .. label)
             end
             if fuel < maxFuel * 0.95 then
                 add('[{key}] Refuel (' .. math.floor(fuel / maxFuel * 100 + 0.5) .. '%)')
                 use = 'refuel'
+            elseif info.storage and not info.storageReason then
+                add('[{key}] Open cargo')
+                use = 'storage'
             else
                 use = 'cab'
             end
         end
-    elseif info.storage then
-        if info.storageReason then
-            add(info.storageReason)
-        else
-            add('[{key}] Open storage')
-            use = 'storage'
+    else
+        if (info.totalSeats or 0) > 0 then
+            if (info.freeSeats or 0) > 0 then
+                add('[' .. (keys.cab or 'F') .. '] Sit in ' .. label .. ' (' .. info.freeSeats .. '/' .. info.totalSeats .. ' free)')
+                use = 'passenger'
+            else
+                add(label .. ': all seats full')
+            end
+        end
+        if info.storage then
+            if info.storageReason then
+                add(info.storageReason)
+            else
+                add('[{key}] Open ' .. ((info.totalSeats or 0) > 0 and 'luggage' or (label .. ' storage')))
+                use = 'storage'
+            end
         end
     end
     if info.owner and not info.driveReason and not info.storageReason then add(info.mine and 'Yours' or ('Owner: ' .. tostring(info.owner))) end

@@ -37,18 +37,24 @@ end
 local function carsOf(trainId)
     local live = GetTrain(trainId)
     if not live or not live.cars then return nil end
-    local ids, engines, known, tipped = {}, {}, {}, nil
+    local ids, engines, known, tipped, litCars = {}, {}, {}, nil, nil
     for i, car in ipairs(live.cars) do
         local id = car.id or -(trainId * 100 + i)
         ids[i], known[id] = id, true
-        if car.loco or car.type == 'shunter' then engines[#engines + 1] = i end
+        local def = D8Rails.CarDef(car.type)
+        if car.loco or (def and def.loco) then
+            engines[#engines + 1] = i
+        elseif def and def.lights and #def.lights > 0 then
+            litCars = litCars or {}
+            litCars[#litCars + 1] = i
+        end
         local rec = RailsState.cars and RailsState.cars[id]
-        if rec and rec.tipped then
+        if rec and rec.tipped and D8Rails.IsTippable(car.type) then
             tipped = tipped or {}
             tipped[#tipped + 1] = id
         end
     end
-    return ids, engines, known, tipped
+    return ids, engines, known, tipped, litCars
 end
 
 local NONE = {}
@@ -65,11 +71,11 @@ local function lookAt(trainId, st)
     if not kmh then return nil end
     local e = sent[trainId]
     local s = e and e.state
-    local ids, engines, known, tipped
+    local ids, engines, known, tipped, litCars
     if e and not touched[trainId] and count == #s.cars then
-        ids, engines, known, tipped = s.cars, s.e, e.cars, s.k
+        ids, engines, known, tipped, litCars = s.cars, s.e, e.cars, s.k, s.lc
     else
-        ids, engines, known, tipped = carsOf(trainId)
+        ids, engines, known, tipped, litCars = carsOf(trainId)
         if not ids then return nil end
         touched[trainId] = nil
     end
@@ -83,6 +89,7 @@ local function lookAt(trainId, st)
         s = {
             cars = ids,
             e = engines,
+            lc = litCars,
             run = run,
             t = run and math.floor(D8Rails.EnginePower(throttle, cruise, kmh) * 10 + 0.5) or 0,
             b = math.floor(math.max(brake, handbrake and 1 or 0) * 5 + 0.5),

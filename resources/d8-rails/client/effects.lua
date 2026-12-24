@@ -126,8 +126,9 @@ local function runLoops(dt)
     return moves
 end
 
+local ALL_LIGHTS = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam', 'Light_Cab2_Beam' }
 local function setLamps(obj, on)
-    for _, child in ipairs(D8Rails.Cars.shunter.lights) do SetObjectChildVisible(obj, child, on) end
+    for _, child in ipairs(ALL_LIGHTS) do SetObjectChildVisible(obj, child, on) end
     SetObjectEmission(obj, D8Rails.Cars.shunter.lampMaterial, on and 1.0 or 0.0)
 end
 
@@ -303,6 +304,13 @@ local function lookAt(trainId, r, now, at)
             r.engines[i], lost = false, true
             if e and e.of == r then e.of, e.seen = nil, now end
             if obj then ready, r.again = false, now end -- its model is on its way
+        end
+    end
+    if type(s.lc) == 'table' then
+        for i = 1, #s.lc do
+            local idx = s.lc[i]
+            local obj = carObject(trainId, idx, s.cars[idx])
+            if obj then setLamps(obj, s.l == true) end
         end
     end
     if ready and not (first and s.run) and not ((first or #s.e == 0) and (kmh > 0 or s.v > 0)) then

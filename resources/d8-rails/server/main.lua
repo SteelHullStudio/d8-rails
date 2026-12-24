@@ -14,6 +14,7 @@ RailsState = {
     barrierByMarker = {},  -- markerId -> barrierId
     trains = {},           -- trainId -> { id, consist, fuel, maxFuel, lights, driver, persist, owner, meta }
     driverToTrain = {},    -- source -> trainId
+    passengers = {},       -- source -> { trainId, carIndex, carId, seatIndex, seatChild, carType }
     cartStorage = {},      -- storageId -> { items = { { name, count, quality, durability?, maxDurability? }, ... } }
     carStorageMap = {},    -- trainId -> { [carIndex] = storageId }
     wrecks = {},           -- wreckId -> { id, model, pos = {x,y,z}, yaw, handle, repairedAt }
@@ -128,44 +129,39 @@ local function registerAllTrackPieces(pieces)
 end
 
 local function registerAllRailCars(pieces)
-    local locoJson = pieces and pieces.Loco_Shunter
     local locoCfg = Config.Locomotive or {}
-    local locoDef = {
-        model = D8Rails.Bundles.Rolling .. '?Loco_Shunter',
-        length = (locoJson and locoJson.length) or D8Rails.Cars.shunter.length,
-        bogie = (locoJson and locoJson.bogie) or D8Rails.Cars.shunter.bogie,
-        wheelRadius = (locoJson and locoJson.wheelRadius) or D8Rails.Cars.shunter.wheelRadius,
-        mass = locoCfg.Mass or 32000,
-        traction = locoCfg.Traction or 90000,
-        power = locoCfg.Power or 250000,
-        brake = locoCfg.Brake or 120000,
-        maxSpeedKmh = locoCfg.MaxSpeedKmh or 40,
-        loco = true,
-    }
-    RegisterRailCar('shunter', locoDef)
-    RailsState.registeredCars.shunter = locoDef
-
-    local cartJson = pieces and pieces.Cart_Mine
+    local locosCfg = type(Config.Locomotives) == 'table' and Config.Locomotives or {}
     local cartCfg = Config.MineCart or {}
-    local cartDef = {
-        model = D8Rails.Bundles.Rolling .. '?Cart_Mine',
-        length = (cartJson and cartJson.length) or D8Rails.Cars.minecart.length,
-        bogie = (cartJson and cartJson.bogie) or D8Rails.Cars.minecart.bogie,
-        wheelRadius = (cartJson and cartJson.wheelRadius) or D8Rails.Cars.minecart.wheelRadius,
-        mass = cartCfg.Mass or 3000,
-        traction = 0,
-        power = 0,
-        brake = cartCfg.Brake or 15000,
-        maxSpeedKmh = cartCfg.MaxSpeedKmh or 40,
-        loco = false,
-    }
-    RegisterRailCar('minecart', cartDef)
-    RailsState.registeredCars.minecart = cartDef
+    local wagonsCfg = type(Config.Wagons) == 'table' and Config.Wagons or {}
+    local summary = {}
 
-    RailsLog(('Registered rail cars: shunter (L=%.2f, B=%.2f, W=%.2f) and minecart (L=%.2f, B=%.2f, W=%.2f).'):format(
-        locoDef.length, locoDef.bogie, locoDef.wheelRadius,
-        cartDef.length, cartDef.bogie, cartDef.wheelRadius
-    ))
+    for _, key in ipairs(D8Rails.CarOrder) do
+        local meta = D8Rails.Cars[key]
+        if meta then
+            local p = pieces and pieces[meta.prefab]
+            local ov = meta.loco and (key == 'shunter' and locoCfg or locosCfg[key] or {})
+                or (key == 'minecart' and cartCfg or wagonsCfg[key] or {})
+            local def = {
+                model = (meta.bundle or D8Rails.Bundles.Rolling) .. '?' .. meta.prefab,
+                length = (p and p.length) or meta.length,
+                bogie = (p and p.bogie) or meta.bogie,
+                wheelRadius = (p and p.wheelRadius) or meta.wheelRadius,
+                mass = ov.Mass or meta.mass or (meta.loco and 32000 or 5000),
+                traction = meta.loco and (ov.Traction or meta.traction or 90000) or 0,
+                power = meta.loco and (ov.Power or meta.power or 250000) or 0,
+                brake = ov.Brake or meta.brake or (meta.loco and 120000 or 20000),
+                maxSpeedKmh = ov.MaxSpeedKmh or meta.maxSpeedKmh or 45,
+                maxFuel = meta.loco and (ov.MaxFuel or meta.maxFuel or locoCfg.MaxFuel or 1000) or 0,
+                startFuel = meta.loco and (ov.StartFuel or meta.startFuel or locoCfg.StartFuel or 250) or 0,
+                loco = meta.loco == true,
+            }
+            RegisterRailCar(key, def)
+            RailsState.registeredCars[key] = def
+            summary[#summary + 1] = ('%s (L=%.2f)'):format(key, def.length)
+        end
+    end
+
+    RailsLog(('Registered %d rail cars: %s.'):format(#summary, table.concat(summary, ', ')))
 end
 
 local function applyPhysicsSettings()

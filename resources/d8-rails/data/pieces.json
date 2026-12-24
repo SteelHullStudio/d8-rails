@@ -87,6 +87,142 @@
    340
   ]
  },
+ "Loco_Draisine": {
+  "bundle": "d8rails_rolling",
+  "kind": "locomotive",
+  "pivot": "centre of the vehicle on the track centre line, at rail-top height",
+  "length": 5.4,
+  "bogie": 1.45,
+  "wheelRadius": 0.32,
+  "width": 2.4,
+  "height_above_rail": 3.16,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    2.7
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -2.7
+   ]
+  },
+  "seats": [
+   "Seat_Driver",
+   "Seat_Pass1",
+   "Seat_Pass2",
+   "Seat_Pass3"
+  ],
+  "lights": [
+   "Light_Head_F_Beam",
+   "Light_Head_R_Beam",
+   "Light_Cab_Beam"
+  ],
+  "states": [
+   "Idle",
+   "EngineStart",
+   "EngineRun",
+   "EngineStop",
+   "DoorsClosed",
+   "DoorL_Open",
+   "DoorL_Close",
+   "DoorR_Open",
+   "DoorR_Close",
+   "HornPull"
+  ],
+  "parameters": [
+   "Throttle",
+   "Brake",
+   "Horn"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.017,
+    1.5657,
+    0.0
+   ],
+   "size": [
+    2.394,
+    3.1927,
+    5.4
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   8452,
+   5387,
+   2407
+  ]
+ },
+ "Loco_Freight": {
+  "bundle": "d8rails_rolling",
+  "kind": "locomotive",
+  "pivot": "centre of the vehicle on the track centre line, at rail-top height",
+  "length": 9.2,
+  "bogie": 2.6,
+  "wheelRadius": 0.4,
+  "width": 2.76,
+  "height_above_rail": 3.85,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    4.6
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -4.6
+   ]
+  },
+  "seats": [
+   "Seat_Driver",
+   "Seat_Pass1"
+  ],
+  "lights": [
+   "Light_Head_F_Beam",
+   "Light_Head_R_Beam",
+   "Light_Cab_Beam"
+  ],
+  "states": [
+   "Idle",
+   "EngineStart",
+   "EngineRun",
+   "EngineStop",
+   "DoorsClosed",
+   "DoorL_Open",
+   "DoorL_Close",
+   "DoorR_Open",
+   "DoorR_Close",
+   "HornPull"
+  ],
+  "parameters": [
+   "Throttle",
+   "Brake",
+   "Horn"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.9097,
+    0.0
+   ],
+   "size": [
+    2.8,
+    3.8787,
+    9.2
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   20114,
+   10675,
+   3627
+  ]
+ },
  "Loco_Shunter": {
   "bundle": "d8rails_rolling",
   "kind": "locomotive",
@@ -199,9 +335,9 @@
   },
   "connectors": {},
   "tris": [
-   26758,
-   10386,
-   3382
+   26480,
+   10340,
+   3376
   ]
  },
  "Prop_Kit_Engine": {
@@ -4272,6 +4408,204 @@
    30
   ]
  },
+ "Wagon_Box": {
+  "bundle": "d8rails_rolling",
+  "kind": "wagon",
+  "pivot": "centre of the wagon on the track centre line, at rail-top height",
+  "length": 8.2,
+  "bogie": 2.3,
+  "wheelRadius": 0.36,
+  "width": 2.74,
+  "height_above_rail": 3.54,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    4.1
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -4.1
+   ]
+  },
+  "states": [
+   "Idle",
+   "DoorsClosed",
+   "DoorL_Open",
+   "DoorL_Close",
+   "DoorR_Open",
+   "DoorR_Close"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.818,
+    0.0
+   ],
+   "size": [
+    2.8272,
+    3.6963,
+    8.2
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   15932,
+   8894,
+   2832
+  ]
+ },
+ "Wagon_Flat": {
+  "bundle": "d8rails_rolling",
+  "kind": "wagon",
+  "pivot": "centre of the wagon on the track centre line, at rail-top height",
+  "length": 7.2,
+  "bogie": 2.05,
+  "wheelRadius": 0.34,
+  "width": 2.58,
+  "height_above_rail": 2.24,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    3.6
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -3.6
+   ]
+  },
+  "states": [
+   "Idle"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.1048,
+    0.0
+   ],
+   "size": [
+    2.5828,
+    2.2704,
+    7.2
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   15600,
+   9328,
+   3304
+  ]
+ },
+ "Wagon_Passenger": {
+  "bundle": "d8rails_rolling",
+  "kind": "passenger",
+  "pivot": "centre of the passenger coach on the track centre line, at rail-top height",
+  "length": 8.8,
+  "bogie": 2.5,
+  "wheelRadius": 0.36,
+  "width": 2.7600000000000002,
+  "height_above_rail": 3.6999999999999997,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    4.4
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -4.4
+   ]
+  },
+  "seats": [
+   "Seat_Pass1",
+   "Seat_Pass2",
+   "Seat_Pass3",
+   "Seat_Pass4",
+   "Seat_Pass5",
+   "Seat_Pass6"
+  ],
+  "lights": [
+   "Light_Cab_Beam",
+   "Light_Cab2_Beam"
+  ],
+  "states": [
+   "Idle",
+   "DoorsClosed",
+   "DoorL_Open",
+   "DoorL_Close",
+   "DoorR_Open",
+   "DoorR_Close"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.8249,
+    0.0
+   ],
+   "size": [
+    2.76,
+    3.7101,
+    8.8
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   16812,
+   10169,
+   3398
+  ]
+ },
+ "Wagon_Tank": {
+  "bundle": "d8rails_rolling",
+  "kind": "wagon",
+  "pivot": "centre of the wagon on the track centre line, at rail-top height",
+  "length": 7.6,
+  "bogie": 2.15,
+  "wheelRadius": 0.36,
+  "width": 2.4,
+  "height_above_rail": 3.8200000000000003,
+  "couplers": {
+   "Coupler_F": [
+    0,
+    0.8,
+    3.8
+   ],
+   "Coupler_R": [
+    0,
+    0.8,
+    -3.8
+   ]
+  },
+  "states": [
+   "Idle"
+  ],
+  "routes": [],
+  "bounds": {
+   "center": [
+    0.0,
+    1.8949,
+    0.0
+   ],
+   "size": [
+    2.4053,
+    3.8501,
+    7.6
+   ]
+  },
+  "connectors": {},
+  "tris": [
+   14664,
+   9406,
+   3048
+  ]
+ },
  "Wreck_Loco_Derailed": {
   "bundle": "d8rails_wrecks",
   "kind": "wreck",
@@ -4291,9 +4625,9 @@
   },
   "connectors": {},
   "tris": [
-   26690,
-   10320,
-   3382
+   26412,
+   10274,
+   3376
   ]
  },
  "Wreck_Loco_NoAxle": {
@@ -4315,9 +4649,9 @@
   },
   "connectors": {},
   "tris": [
-   26870,
-   10322,
-   3382
+   26592,
+   10276,
+   3376
   ]
  },
  "Wreck_Loco_Rusted": {
@@ -4339,9 +4673,9 @@
   },
   "connectors": {},
   "tris": [
-   26694,
-   10322,
-   3382
+   26416,
+   10276,
+   3376
   ]
  }
 }
