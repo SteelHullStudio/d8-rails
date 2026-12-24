@@ -325,7 +325,7 @@ Config = {
         Lines = nil,
         -- Widths: metres the line may lie beside the drawing, the narrowest that can be ridden is taken, piece by piece.
         -- MaxBridge: the highest bridge. Reach: how far a station, or the end of another line, may lie from a line.
-        Drawing = { Widths = { 160, 320, 640 }, MaxBridge = 42, Reach = 700, SwitchRadius = 150, SwitchAngle = 6 },
+        Drawing = { Widths = { 160, 320, 640 }, MaxBridge = 52, Reach = 700, SwitchRadius = 150, SwitchAngle = 6 },
         -- The second track at a station, with a switch at both ends.
         Siding = { Enabled = true, Away = 5, Radius = 60 },
         -- Fences on both sides; Hole: the share that is gone in the wild, Town: so near to a town they are whole.
