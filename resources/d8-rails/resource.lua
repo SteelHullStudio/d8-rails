@@ -77,6 +77,7 @@ world_generator {
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
+    'client/crossings.lua',
     'client/stations.lua',
     'client/main.lua',
 }

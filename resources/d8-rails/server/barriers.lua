@@ -159,6 +159,7 @@ local function applyBarrierVisuals(barrier, state)
         PlayModelAnimation(barrier.objectHandle, anim)
     end
     local lit = (state == 'closed' or state == 'closing' or state == 'opening')
+    if barrier.auto then lit = barrier.warns == true end -- its lamps go by the crossing (crossings.lua)
     SetObjectEmission(barrier.objectHandle, 'Lamp', lit and 1.0 or 0.0)
     if barrier.id then
         local prompt = (state == 'closed' or state == 'closing')

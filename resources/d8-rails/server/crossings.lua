@@ -39,7 +39,7 @@ end
 
 local function now() return GetGameTimer() / 1000 end
 
-local near = {} -- train id -> { at, list }: the crossings around it
+local near = {} -- train id -> { at, reach, length, list = { { c, need, at, v } } }: the crossings around it, and what was found last
 
 local function gather()
     stale, near = false, {}
@@ -55,16 +55,19 @@ local function gather()
             if not home then
                 local at = FindTrack(m.position, 3.0)
                 home = old[id] or { id = id, state = 'open', power = true }
-                home.pos, home.yaw, home.barriers, home.points, home.name = m.position, at and at.heading or 0, {}, {}, b.name
+                home.pos, home.yaw, home.barriers, home.points, home.wide, home.name = m.position, at and at.heading or 0, {}, {}, 0, b.name
                 crossings[id] = home
             end
             home.barriers[#home.barriers + 1] = b
             -- every barrier marks a place on the track; with two tracks beside each other they mark one each
             local known = false
             for _, p in ipairs(home.points) do if dist(p, m.position) < 1 then known = true end end
-            if not known then home.points[#home.points + 1] = m.position end
+            if not known then
+                for _, p in ipairs(home.points) do home.wide = max(home.wide, dist(p, m.position)) end
+                home.points[#home.points + 1] = m.position
+            end
             -- the core would work it by itself, always at the same distance; from here on it waits for this file
-            if not b.auto then b.auto = true SetRailBarrier(b.markerId, b.down == true) end
+            if not b.auto and C('Enabled') then b.auto = true SetRailBarrier(b.markerId, b.down == true) end
         end
     end
 end
@@ -127,7 +130,11 @@ end
 local function onRails(c, list)
     local h = rad(c.yaw)
     for _, e in ipairs(list) do
-        if e.kind == 'vehicle' and abs(e.pos.y - c.pos.y) < 3 and abs((e.pos.x - c.pos.x) * cos(h) - (e.pos.z - c.pos.z) * sin(h)) < C('Rails') then return true end
+        if e.kind == 'vehicle' then
+            for _, p in ipairs(c.points) do
+                if abs(e.pos.y - p.y) < 3 and abs((e.pos.x - p.x) * cos(h) - (e.pos.z - p.z) * sin(h)) < C('Rails') then return true end
+            end
+        end
     end
     return false
 end
@@ -139,16 +146,29 @@ local function arm(b, down)
 end
 
 -- The lamps: on or off for everybody, and the games near it make them blink (client/effects.lua).
-local function lamps(c, on)
+local function lampsOf(c)
     local handles = {}
+    for _, b in ipairs(c.barriers) do if b.objectHandle and DoesObjectExist(b.objectHandle) then handles[#handles + 1] = b.objectHandle end end
+    return { id = c.id, handles = handles, pos = { x = c.pos.x, y = c.pos.y, z = c.pos.z } }
+end
+
+local function lamps(c, on)
     for _, b in ipairs(c.barriers) do
+        b.warns = on
         if b.objectHandle and DoesObjectExist(b.objectHandle) then
             SetObjectEmission(b.objectHandle, 'Lamp', on and 1.0 or 0.0)
-            handles[#handles + 1] = b.objectHandle
         end
     end
-    TriggerClientEvent('d8-rails:crossing', -1, c.id, on, handles, { x = c.pos.x, y = c.pos.y, z = c.pos.z })
+    local l = on and lampsOf(c)
+    TriggerClientEvent('d8-rails:crossing', -1, c.id, on, l and l.handles, l and l.pos)
 end
+
+-- A game that just came in: the crossings that warn at this moment.
+RegisterNetEvent('d8-rails:crossingsHello', { rate = 1, burst = 3, maxBytes = 64 }, function()
+    local list = {}
+    for _, c in pairs(crossings) do if c.state ~= 'open' then list[#list + 1] = lampsOf(c) end end
+    TriggerClientEvent('d8-rails:crossings', source, list)
+end)
 
 local function open(c)
     for _, b in ipairs(c.barriers) do b.byHand = nil arm(b, false) end
@@ -170,6 +190,8 @@ local function work(c, at)
     end
     local moves = type(Config.Physics) == 'table' and tonumber(Config.Physics.BarrierSeconds) or 3
     if at - c.since < C('Arm') and c.need > C('Closed') + moves + C('Tick') then return end
+    if c.state == 'closed' and at - (c.looked or 0) < 1 then return end
+    c.looked = at
     local list, all = around(c), true
     -- a train that is there already has the rails: nobody is let onto them any more
     local caught = not c.covered and onRails(c, list)
@@ -197,32 +219,39 @@ local function look()
             local live = nil
             if not lead then live = GetTrain(train) lead = live and live.front end -- off the rails: it may still lie there
             if lead then
+                local reach = max(metres, v * warn)
                 local mine = near[train]
-                if not mine or dist(mine.at, lead) > 100 then
-                    mine = { at = lead, list = {} }
-                    for _, c in pairs(crossings) do if dist(c.pos, lead) < 1000 then mine.list[#mine.list + 1] = c end end
+                if not mine or mine.reach < reach * 1.4 or dist(mine.at, lead) > 100 then
+                    live = live or GetTrain(train)
+                    mine = { at = lead, reach = reach * 1.4 + 30, length = live and live.length or 0, list = {} }
+                    local far = max(mine.reach, mine.length + C('Together')) + 100
+                    for _, c in pairs(crossings) do if dist(c.pos, lead) < far then mine.list[#mine.list + 1] = { c = c } end end
                     near[train] = mine
                 end
-                for _, c in ipairs(mine.list) do
-                    -- a crossing that warns already keeps on a little longer, so a train that slows down does not make it blink
-                    local more = c.state ~= 'open' and 1.4 or 1
-                    local reach, d = max(metres, v * warn) * more, dist(lead, c.pos)
-                    local need = nil
-                    if c.power and d < max(reach, 260) then
-                        if d < 260 then
+                for _, e in ipairs(mine.list) do
+                    local c = e.c
+                    if c.power then
+                        local d, need = dist(lead, c.pos), nil
+                        if d <= mine.length + C('Together') then
                             live = live or GetTrain(train)
-                            if live and d <= (live.length or 0) + C('Together') then
-                                for _, p in ipairs(c.points) do if covers(live, p) then need, c.covered = 0, true break end end
+                            for _, p in ipairs(c.points) do if live and covers(live, p) then need, c.covered = 0, true break end end
+                        end
+                        -- a crossing that warns already keeps on a little longer, so a train that slows down does not make it blink
+                        local far = c.state ~= 'open' and reach * 1.4 or reach
+                        if not need and v > 0.3 and d <= far then
+                            local since = e.at and at - e.at or 9
+                            if since < 1 and abs(v - e.v) < 0.05 * v and (not e.need or e.need > 3) then
+                                need = e.need and e.need - since -- found less than a second ago, at this speed
+                            else
+                                for _, p in ipairs(c.points) do
+                                    local left = away(train, lead, p, far)
+                                    if left then need = max(0, left - c.wide) / v break end
+                                end
+                                e.need, e.at, e.v = need, at, v
                             end
                         end
-                        if not need and v > 0.3 and d <= reach then
-                            for _, p in ipairs(c.points) do
-                                local left = away(train, lead, p, reach)
-                                if left and (not need or left / v < need) then need = left / v end
-                            end
-                        end
+                        if need and (not c.need or need < c.need) then c.need, c.train = need, train end
                     end
-                    if need and (not c.need or need < c.need) then c.need, c.train = need, train end
                 end
             end
         end

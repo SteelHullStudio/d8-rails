@@ -110,8 +110,27 @@ Config = {
     -- =========================================================================
     -- Maximum distance (metres) from the locomotive front to toggle a crossing barrier from inside the cab.
     BarrierRange = 25.0,
-    -- Default detection radius (metres) for automatic road-crossing barriers.
+    -- Kept with a road crossing; since Crossings below the seconds count, not this distance (metres).
     RoadCrossingRadius = 30.0,
+    -- Level crossings: barriers of kind 'road' work by themselves, at the speed the train really has.
+    Crossings = {
+        Enabled = true,      -- false: road barriers follow Day8Core's own rule (RoadCrossingRadius)
+        Power = true,        -- false: no power. Arms up, lamps dark, no bell: look for yourself
+        Warn = 20,           -- seconds before the train the lamps and the bell begin
+        WarnMetres = 60,     -- and at least this many metres before it
+        Arm = 5,             -- seconds after that the arms come down
+        Closed = 8,          -- seconds before the train they are down at the latest (a train that leaves near by: at once)
+        Open = 3,            -- seconds after the last wagon they go up
+        Together = 14,       -- metres: barriers this near to each other are one crossing
+        ArmLength = 4.3,     -- metres of arm that wait for who stands under it
+        ArmFree = 1.0,       -- metres an arm stays away from a player
+        VehicleFree = 2.6,   -- metres an arm stays away from the middle of a vehicle
+        Rails = 3.5,         -- metres beside the middle of the track where a vehicle is let out
+        Tick = 0.25,         -- seconds between two looks of the server
+        Range = 200,         -- metres within which a game makes the lamps blink
+        BlinkSeconds = 0.5, Glow = 1,
+        Bell = true, BellRange = 70, BellVolume = 0.8,
+    },
 
     -- =========================================================================
     -- Loot & trader groups (direct layer, skipped safely if a group does not exist)
