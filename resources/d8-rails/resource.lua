@@ -55,6 +55,24 @@ world_scripts {
     'world/crossings.lua',
     'world/rails.lua',
 }
+
+-- Its card on the World generator tab of the Day8 Launcher: switched on there, the world gets its railway
+-- (d8-rails.World.Enabled true in day8.cfg). A Day8Core that does not know world_generator keeps it as metadata.
+world_generator {
+    title = 'd8-rails',
+    about = 'Lays a railway through the world, with stations and towns beside them, bridges and tunnels.',
+    switch = 'World.Enabled',
+    kind = 'railway',
+    options = {
+        { set = 'World.MainLine.Every', label = 'Metres between stations', number = 1900, min = 800, max = 4000 },
+        { set = 'World.MainLine.Place', label = 'Middle (0) or near the shore (1)', number = 0.62, min = 0, max = 1 },
+        { set = 'World.Siding.Enabled', label = 'Second track at stations', switch = true },
+        { set = 'World.Underpasses.Enabled', label = 'Roads under the line', switch = true },
+        { set = 'World.Fences.Enabled', label = 'Fences along the line', switch = true },
+        { set = 'World.Track.Throw', label = 'Players can throw switches', switch = true },
+        { set = 'World.Track.Bridges.Deck', label = 'Bridge deck', choice = { 'concrete', 'metal', 'wood' }, value = 'concrete' },
+    },
+}
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
