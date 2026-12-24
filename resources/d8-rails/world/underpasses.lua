@@ -110,8 +110,8 @@ function W.Raise(w, line, settings)
     table.sort(chosen, function(a, b) return a.i < b.i end)
 
     -- every step of the line has a kind; those on a bank get a new one
-    local kinds, most = {}, {}
-    for _, s in ipairs(line.stretches) do for k = floor(s.from / step + 0.5), floor(s.to / step + 0.5) - 1 do kinds[k], most[k] = s.kind, s.most end end
+    local kinds, most, wet = {}, {}, {}
+    for _, s in ipairs(line.stretches) do for k = floor(s.from / step + 0.5), floor(s.to / step + 0.5) - 1 do kinds[k], most[k], wet[k] = s.kind, s.most, s.water end end
     for _, c in ipairs(chosen) do
         for k = c.a, c.b do p[k * 4 + 2] = p[k * 4 + 2] + c.lift[k] end
         for k = c.a, c.b do
@@ -124,10 +124,10 @@ function W.Raise(w, line, settings)
     end
     local out = {}
     for k = 0, n - 1 do
-        local last, road = out[#out], kinds[k] == 'under' or nil
+        local last, road, water = out[#out], kinds[k] == 'under' or nil, wet[k]
         local kind = road and 'bridge' or kinds[k] or 'ground'
-        if last and last.kind == kind and last.road == road then last.to, last.most = (k + 1) * step, max(last.most, most[k] or 0)
-        else out[#out + 1] = { kind = kind, from = k * step, to = (k + 1) * step, most = most[k] or 0, road = road } end
+        if last and last.kind == kind and last.road == road then last.to, last.most, last.water = (k + 1) * step, max(last.most, most[k] or 0), last.water or water
+        else out[#out + 1] = { kind = kind, from = k * step, to = (k + 1) * step, most = most[k] or 0, road = road, water = water } end
     end
     out[#out].to = line.length
     line.stretches = out

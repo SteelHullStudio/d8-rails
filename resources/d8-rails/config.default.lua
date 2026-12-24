@@ -232,6 +232,11 @@ Config = {
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
         Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
+        -- Bridges over rivers. Price: what a metre over water costs beside a metre of flat line; more makes the line look further
+        -- for a narrow place. Beside: what a metre costs more within Band metres of water, so that it goes over it square and
+        -- not along it; a crossing under Square degrees is tried again elsewhere, Again times. Free: dry metres between the
+        -- water and the bank. Longest: metres a bridge goes on past the water.
+        Rivers = { Price = 24, Beside = 4, Band = 56, Square = 65, Again = 3, Free = 2, Longest = 60 },
         -- The track of the world's railway. Enabled = false: the line stays bare ground. Sidings: lay the second track at
         -- the stations. Throw = false: players cannot throw its switches on foot (scripts and /railswitch still can).
         -- Tolerance: metres the track may pass from the plan. Model: one straight of track that is bent along the line

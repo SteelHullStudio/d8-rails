@@ -32,8 +32,9 @@ W.MainLine = {
 -- the map of costs, with what a tunnel costs and how deep a cutting may be
 local function ground(w, set, land)
     local g = w:grid({ cell = 16 })
-    g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel })
+    g:weights({ maxCut = set.MaxCut, tunnel = set.Tunnel, bridge = set.OverWater or W.Rivers.Price, portal = set.Portal, cover = set.Cover, shortTunnel = set.ShortTunnel })
     g:edge(set.Edge)
+    for _, p in ipairs(land.shores) do g:area(p[1], p[2], set.Band or W.Rivers.Band, set.Beside or W.Rivers.Beside) end
     for _, p in ipairs(land.shut) do g:area(p[1], p[2], land.cell * 0.75) end
     return g
 end
@@ -49,10 +50,17 @@ local function survey(w, set)
     local sx, sz, count = 0, 0, 0
     for j = 0, n - 1 do for i = 0, n - 1 do
         local x, z, at = (i + 0.5) * cell - half, (j + 0.5) * cell - half, j * n + i
-        land.y[at], land.wet[at] = w:height(x, z), w:water(x, z) ~= nil
+        -- a river is narrower than a square: it is looked for in nine places
+        local wet = w:water(x, z) and 2 or 0
+        for a = -21, 21, 21 do for b = -21, 21, 21 do if wet < 2 and w:water(x + a, z + b) then wet = wet + 1 end end end
+        land.y[at], land.wet[at] = w:height(x, z), wet >= 2
         if island and w:toCoast(x, z) < set.Coast then land.out[at] = true land.shut[#land.shut + 1] = { x, z } end
         if not land.wet[at] and not land.out[at] and max(abs(x), abs(z)) < half - set.Edge then sx, sz, count = sx + x, sz + z, count + 1 end
     end end
+    land.shores = {}
+    for _, p in ipairs(W.Shores(w, -half + 32, half - 32)) do
+        if max(abs(p[1]), abs(p[2])) < half - set.Edge and not (island and w:toCoast(p[1], p[2]) < set.Coast) then land.shores[#land.shores + 1] = p end
+    end
     land.x, land.z = count > 0 and sx / count or 0, count > 0 and sz / count or 0
     function land.at(x, z)
         local i, j = floor((x + half) / cell), floor((z + half) / cell)
@@ -86,7 +94,7 @@ local function room(land, x, z, level)
 end
 
 -- places for a station round one direction from the middle, the best first
-local function places(g, land, a, step, set)
+local function places(w, g, land, a, step, set)
     local list, L = {}, set.StationLength
     for turn = -2, 2 do
         local b = a + turn * step * 0.16
@@ -101,7 +109,13 @@ local function places(g, land, a, step, set)
                 local cost, y, low, high = g:straight(bx, bz, yaw, L)
                 if cost and high - low < 7 then
                     local dry = true
-                    for _, k in ipairs({ -1, 1 }) do local _, wet = land.at(x + c * k * set.Shore, z - s * k * set.Shore) dry = dry and not wet end
+                    local near = false
+                    for _, q in ipairs(land.shores) do if dist(q[1], q[2], x, z) < set.Shore + L then near = true break end end
+                    local function look(d, e) if dry and w:water(x + c * d + s * e, z - s * d + c * e) then dry = false end end
+                    if near then
+                        for e = -L / 2, L / 2, 40 do for d = -set.Shore, set.Shore, 4 do look(d, e) end end
+                        for d = -12, 12, 12 do for e = -L / 2 - 20, L / 2 + 20, 4 do look(d, e) end end
+                    end
                     if dry then
                         local right, left = room(land, x + c * set.TownAway, z - s * set.TownAway, y), room(land, x - c * set.TownAway, z + s * set.TownAway, y)
                         local side = right <= left and 1 or -1
@@ -132,7 +146,22 @@ local function loop(w, land, sites, first, set, note, bound)
         local why
         for _, bend in ipairs(set.Bends) do
             local line, no = W.Search(g, from, to, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = set.StationLength, Limit = set.Limit }, note)
-            if line then line.radius = bend.radius return line end
+            if line then
+                -- slantwise over a river: that place gets dearer and the line looks for another; the squarest one stays
+                local angle, x, z = W.Slant(w, line)
+                for _ = 1, set.OverAgain or W.Rivers.Again do
+                    if not angle or angle >= (set.Square or W.Rivers.Square) then break end
+                    g:area(x, z, 48, 12)
+                    local other = W.Search(g, from, to, { Radius = bend.radius, Grade = bend.grade, Ease = set.Ease, Rounding = set.Rounding, Free = set.StationLength, Limit = set.Limit }, note)
+                    if not other then break end
+                    local now, ox, oz = W.Slant(w, other)
+                    if not now or now > angle then line, angle, x, z = other, now, ox, oz else x, z = ox, oz end
+                end
+                -- a round with a slanting bridge counts as longer, so one without is chosen when there is one
+                if angle then line.cost = line.cost + max(0, (set.Square or W.Rivers.Square) - angle) * 40 end
+                line.radius = bend.radius
+                return line
+            end
             why = no
         end
         return nil, why
@@ -212,7 +241,7 @@ function W.Main(w, settings)
     local n = max(set.Least, min(set.Most, floor(round / set.Every + 0.5)))
     local sites, step = {}, 2 * math.pi / n
     for i = 1, n do
-        local found = places(g, land, (i - 0.5) * step, step, set)
+        local found = places(w, g, land, (i - 0.5) * step, step, set)
         if #found > 0 then sites[#sites + 1] = found else note.left[#note.left + 1] = ('no place for a station at %d degrees'):format(math.deg((i - 0.5) * step)) end
     end
     if #sites < 2 then return { stations = {}, lines = {}, towns = {}, closed = false, note = note } end
