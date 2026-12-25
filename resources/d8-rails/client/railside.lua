@@ -8,6 +8,7 @@ local FILE, CELL, UP = 'data/railside.glb?', 64, 84
 local OWN = { Enabled = true, Far = 260, PerFrame = 3, Squares = 10 }
 -- metres to where a kind is still there; what is thin is gone sooner
 local FAR = { Mast = 260, Post = 180, Cross = 180, Warn_1 = 180, Warn_2 = 180, Fence = 110, Relay = 160, Arm = 260 }
+local LARGE = { Portal = 700, Wings = 400 }
 local SOLID = { Fence = true, Relay = true, Arm = true }
 
 local function C(key)
@@ -18,11 +19,17 @@ local function C(key)
 end
 
 local cells, shown, count = {}, {}, 0 -- square -> { thing, ... }; things that are there now
+local large = {}                      -- the few that are seen from far away
 local crossings = {}                  -- number of a crossing of the world -> { mask, pos, posts = { thing }, arms = { thing } }
 
 local function add(model, x, y, z, yaw, scale)
     local kind = model:match('^(%a+)_%d%d$') == 'Arm' and 'Arm' or model
     local t = { model = FILE .. model, x = x, y = y, z = z, yaw = yaw, scale = scale, solid = SOLID[kind] == true, far = min(C('Far'), FAR[kind] or 120) }
+    if LARGE[model] then
+        t.far = LARGE[model]
+        large[#large + 1] = t
+        return t
+    end
     local key = floor(x / CELL) * 65536 + floor(z / CELL)
     local list = cells[key]
     if not list then list = {} cells[key] = list end
@@ -37,7 +44,7 @@ local function down(mask, bit) return floor(mask / 2 ^ (bit - 1)) % 2 == 1 end
 
 local function show(t)
     local turn = t.arm and { x = 0, y = t.yaw, z = down(t.arm.mask, t.bit) and 0 or UP } or t.yaw
-    t.h = CreateObject(t.model, { x = t.x, y = t.y, z = t.z }, turn, { collision = t.solid, scale = t.scale and { x = t.scale, y = 1, z = 1 } or nil })
+    t.h = CreateObject(t.model, { x = t.x, y = t.y, z = t.z }, turn, { collision = t.solid, scale = type(t.scale) == 'table' and t.scale or t.scale and { x = t.scale, y = 1, z = 1 } or nil })
     count = count + 1
     shown[count] = t
 end
@@ -86,6 +93,16 @@ local function load()
             RailsideAdd(w.things)
         end
     end
+    -- the hole of a tunnel is 6 by 6 m unless the world was made with another
+    local hole = type(Config.World) == 'table' and type(Config.World.Ground) == 'table' and Config.World.Ground or {}
+    local wide, high = (tonumber(hole.TunnelWidth) or 6) / 6, (tonumber(hole.TunnelHeight) or 6) / 6
+    local fit = (wide ~= 1 or high ~= 1) and { x = wide, y = high, z = 1 } or nil
+    ok, file = pcall(GetWorldFile, 'railside')
+    if ok and type(file) == 'table' and file.version == 1 then
+        for kind, p in pairs(file.kinds) do
+            for i = 1, #p, 4 do add(kind, p[i], p[i + 1], p[i + 2], p[i + 3], LARGE[kind] and fit or nil) end
+        end
+    end
 end
 
 local function look()
@@ -118,6 +135,13 @@ local function look()
                     if squares >= C('Squares') then rest() end
                 end
             end end
+            for n = 1, #large do
+                local t = large[n]
+                if not t.h then
+                    local dx, dz = t.x - at.x, t.z - at.z
+                    if dx * dx + dz * dz < t.far * t.far then show(t) made = made + 1 any = true if made >= C('PerFrame') then rest() end end
+                end
+            end
             i = count
             while i > 0 do
                 local t = shown[i]
@@ -139,5 +163,5 @@ end
 CreateThread(function()
     if not C('Enabled') or type(GetWorldFile) ~= 'function' then return end
     load()
-    if next(cells) then look() end
+    if next(cells) or large[1] then look() end
 end)

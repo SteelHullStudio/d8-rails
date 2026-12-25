@@ -209,6 +209,8 @@ Config.Railside.Far = 160                                 -- for slower computer
 
 The layout is saved with the world as `railcrossings`, for other resources: `GetWorldFile('railcrossings').crossings` has for each `{ x, y, z, yaw, heading, angle, kind, arms, things, stops, road }`. `yaw` is the direction of the track, `heading` that of the road, `road` its middle line up to the rails (`x, y, z, ...`), `arms` the place and length of every arm, `stops` the stop lines in metres along and beside the road. The kinds of `w:road` that are known are `provincial`, `village` and `highway`; add your own in `W.LevelCrossings.Profiles` at the top of `world/roadcross.lua`.
 
+A tunnel has a concrete portal at both ends, with walls along the cutting in front of it, and a smooth lining inside that bends with the track. `Config.World.Track.Tunnels` sets it: `Ribs = 0` leaves the ribs out, `Tunnels = false` leaves bare rock.
+
 For other resources, on the server:
 
 ```lua

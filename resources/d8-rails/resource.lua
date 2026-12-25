@@ -30,6 +30,7 @@ server_scripts {
     'server/bridges.lua',
     'server/worldline.lua',
     'server/roadcross.lua',
+    'server/tunnels.lua',
     'server/autocomplete.lua',
     'server/barriers.lua',
     'server/power.lua',
@@ -63,6 +64,7 @@ world_scripts {
     'world/crossings.lua',
     'world/rails.lua',
     'world/roadcross.lua',
+    'world/railside.lua',
 }
 
 -- Its card on the World generator tab of the Day8 Launcher: switched on there, the world gets its railway

@@ -370,6 +370,9 @@ Config = {
                 Enabled = true, Width = 4.2, Thick = 0.5, Girders = 1.1, Railing = 1.0, Posts = 2,
                 Span = 24, Pillar = 1.2, Deck = 'concrete', Steel = 'metal',
             },
+            -- The inside of a tunnel. Tunnels = false: bare rock, no portals. Room: metres between the rock and the inside of
+            -- the walls. Ribs: metres between two ribs around it, 0: none. Portals = false: none (when the world is made).
+            Tunnels = { Enabled = true, Portals = true, Room = 0.5, Lining = 'concrete', Ribs = 12, Cables = true },
         },
     },
 
