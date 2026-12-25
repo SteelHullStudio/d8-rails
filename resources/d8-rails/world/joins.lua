@@ -2,9 +2,28 @@
 -- one for each, whose branches come together in a third on the line itself. Only thinks.
 D8World = D8World or {}
 local W = D8World
-local sin, cos, rad, max, min = math.sin, math.cos, math.rad, math.max, math.min
+local sin, cos, rad, max, min, abs, sqrt = math.sin, math.cos, math.rad, math.max, math.min, math.abs, math.sqrt
 
 local function along(p, d) return p.x + sin(rad(p.yaw)) * d, p.z + cos(rad(p.yaw)) * d end
+
+--- How deep one of two tracks that come together lies in the bank or the cutting of the other, in metres; 0: nowhere.
+--- Both have a bed of 6 m and sides of 1.5 to 1; where they lie side by side at one height they share it.
+function W.Tangled(a, b)
+    local worst, p, q = 0, a.places, b.places
+    for i = 1, #p, 8 do
+        local least, k = 900, nil
+        for j = 1, #q, 8 do
+            local dx, dz = q[j] - p[i], q[j + 2] - p[i + 2]
+            local d = dx * dx + dz * dz
+            if d < least then least, k = d, j end
+        end
+        if k then
+            local apart, up = sqrt(least), abs(q[k + 1] - p[i + 1])
+            if up > 0.2 and apart < 6 + 1.5 * up then worst = max(worst, min(up, (6 + 1.5 * up - apart) / 1.5)) end
+        end
+    end
+    return worst
+end
 
 -- d: what W.Follow found: curves, joints, spots (the straights for switches on the main line) and its helpers.
 function W.Join(w, net, d, set)
@@ -60,8 +79,18 @@ function W.Join(w, net, d, set)
                     local line, no = search(g, d.leaves(r.sw, true), arrive(sw, k == 2), tight, 130)
                     if line then legs[k], got = line, got + 1 else why = no end
                 end
-                if got > 0 and (not best or got > best.got) then best = { sw = sw, legs = legs, got = got, ring = ring, cost = p.cost } end
-                if best and best.got == 2 then return best end
+                -- the two of them must not lie in each other's bank: then one goes round the other
+                local tangle = got == 2 and W.Tangled(legs[1], legs[2]) or 0
+                for k = 1, 2 do if tangle > 0.3 then
+                    local g2 = W.LineGround(w, set, d.land)
+                    for _, l in ipairs(net.lines) do g2:line(l, 12) end
+                    g2:line(legs[3 - k], 14)
+                    local line = search(g2, d.leaves(ring[k].sw, true), arrive(sw, k == 2), tight, 60)
+                    local less = line and W.Tangled(line, legs[3 - k])
+                    if less and less < tangle then legs[k], tangle = line, less end
+                end end
+                if got > 0 and (not best or got > best.got or got == best.got and tangle < best.tangle) then best = { sw = sw, legs = legs, got = got, ring = ring, cost = p.cost, tangle = tangle } end
+                if best and best.got == 2 and best.tangle <= 0.3 then return best end
             end
         end
         return best, why
@@ -75,6 +104,7 @@ function W.Join(w, net, d, set)
         for j, joint in ipairs(d.joints) do if joint.line == i then
             local m, why = meet(j, joint)
             if m then ends[joint.e] = m
+                if m.tangle > 0.3 then d.say('line %d: the two ways onto the main line lie %.1f m in each other\'s bank at %d, %d', i, m.tangle, math.floor(m.sw.x), math.floor(m.sw.z)) end
                 if m.got < 2 then d.say('line %d joins the main line for one direction only: %s', i, tostring(why)) end
             else d.say('line %d does not join the main line: %s', i, tostring(why)) end
         end end
