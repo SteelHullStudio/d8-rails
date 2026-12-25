@@ -11,6 +11,7 @@ ui_page 'html/index.html'
 files {
     'data/*.unity3d',
     'data/pieces.json',
+    'data/railside.glb',
     'icons/*.png',
     'audio/*.ogg',
     'html/index.html',
@@ -28,6 +29,7 @@ server_scripts {
     'server/building.lua',
     'server/bridges.lua',
     'server/worldline.lua',
+    'server/roadcross.lua',
     'server/autocomplete.lua',
     'server/barriers.lua',
     'server/power.lua',
@@ -60,6 +62,7 @@ world_scripts {
     'world/fences.lua',
     'world/crossings.lua',
     'world/rails.lua',
+    'world/roadcross.lua',
 }
 
 -- Its card on the World generator tab of the Day8 Launcher: switched on there, the world gets its railway
@@ -83,6 +86,7 @@ client_scripts {
     'client/hud.lua',
     'client/effects.lua',
     'client/crossings.lua',
+    'client/railside.lua',
     'client/stations.lua',
     'client/turrets.lua',
     'client/main.lua',

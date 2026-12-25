@@ -335,6 +335,20 @@ Config = {
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
         Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
+        -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
+        -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
+        -- When they close is under Crossings. Enabled = false: a bare crossing.
+        LevelCrossings = {
+            Enabled = true,
+            Clear = 3.2,            -- metres that arms, posts and fences stay away from the middle of the track
+            Level = 6, Ramp = 12,   -- metres of road level with the rails on both sides, and metres it takes to get there
+            ExitArms = 5.5,         -- lanes together at least so wide get arms on both halves (0: only in front of who comes)
+            Slant = 35,             -- a road at a smaller angle than this gets signs only
+            Signs = { 80, 160 },    -- metres before it where a warning sign stands
+            Fence = 6,              -- metres of fence beside the outermost posts; 0: none
+            -- the planks are 'wood', 'concrete' or 'asphalt'; Road = false: no asphalt over the ground. Look = false: neither
+            Look = { Planks = 'wood', Edge = 'concrete', Road = true },
+        },
         -- Bridges over rivers. Price: what a metre over water costs beside a metre of flat line; more makes the line look further
         -- for a narrow place. Beside: what a metre costs more within Band metres of water, so that it goes over it square and
         -- not along it; a crossing under Square degrees is tried again elsewhere, Again times. Free: dry metres between the
@@ -377,6 +391,11 @@ Config = {
         -- clip day8:train.json#train_drive; without it the driver just stands there).
         DriverPose = true,
     },
+
+    -- What stands along the railway of a world (arms, lamps, signs, fences) exists in a player's game only near that
+    -- player. Far: metres, at most; small things are gone sooner. PerFrame: new things a frame, Squares: pieces of the
+    -- map looked at a frame; lower is lighter and slower to appear. Enabled = false: nothing of it (arms and lamps too).
+    Railside = { Enabled = true, Far = 260, PerFrame = 3, Squares = 10 },
 
     -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
     Effects = { Sounds = true, Volume = 1, Smoke = true },

@@ -198,6 +198,17 @@ Config.World.Track.Bridges = false                        -- nothing under the l
 
 Where the line hangs over a road, a valley or water stands a bridge: a deck with girders, railings and pillars, which keep clear of the road underneath. Players can walk on it. `Config.World.Track.Bridges` has every size and what it is made of; this needs a Day8Core whose `PlaceTrackLine` takes `build`, on an older one the bridges are not there.
 
+Where a road crosses the line on the level there is a whole crossing: the road comes up to the rails, planks lie between them, and there are stop lines, posts with a cross and two red lamps, arms, a short fence on both sides and warning signs at 80 and 160 metres. The lanes, a cycle path and a pavement each have an arm of their own length. It fits a road at any angle: every arm stands square to its road and `Clear` metres from the track. On a road of two lanes the arm in front of you comes down first; the one behind the rails, where you drive off, comes down last and never while a car is still between them. A dirt track gets a cross and one sign. `Config.World.LevelCrossings` has the sizes, `Config.Crossings` the seconds:
+
+```lua
+Config.World.LevelCrossings.Signs = { 100 }               -- one sign, at 100 m
+Config.World.LevelCrossings.Look.Planks = 'concrete'
+Config.World.LevelCrossings.ExitArms = 0                  -- arms only in front of who comes
+Config.Railside.Far = 160                                 -- for slower computers: things beside the track are gone sooner
+```
+
+The layout is saved with the world as `railcrossings`, for other resources: `GetWorldFile('railcrossings').crossings` has for each `{ x, y, z, yaw, heading, angle, kind, arms, things, stops, road }`. `yaw` is the direction of the track, `heading` that of the road, `road` its middle line up to the rails (`x, y, z, ...`), `arms` the place and length of every arm, `stops` the stop lines in metres along and beside the road. The kinds of `w:road` that are known are `provincial`, `village` and `highway`; add your own in `W.LevelCrossings.Profiles` at the top of `world/roadcross.lua`.
+
 For other resources, on the server:
 
 ```lua
@@ -315,7 +326,7 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `RemoveManagedCars(carIds)` | Takes these cars out of the world, whatever train they are in; the cars they were coupled to stay, on the handbrake. |
 | `SetManagedSwitch(pieceId, branch)` | Throws a switch and updates persistence & interaction prompts. |
 | `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. A barrier already on that side of the crossing is returned instead: `barrierId, nil, true`. `options.persist = false` keeps it out of the save. |
-| `GetCrossings()` | The level crossings: `{ { id, name, position, state, seconds, power, barriers } }`. `state` is `open`, `warning`, `closing` or `closed`; `seconds` is how long until the next train, `nil` when none comes. |
+| `GetCrossings()` | The level crossings: `{ { id, name, position, state, seconds, power, barriers } }`. `state` is `open`, `warning`, `closing` or `closed`; `seconds` is how long until the next train, `nil` when none comes. A crossing of the world itself has an `id` below 0, no `barriers`, and `arms` and `down`: how many it has and how many are down. |
 | `SetCrossingPower(id, on)` | Says whether a crossing has power; `nil` looks at the network again. Kept until the resource restarts. |
 | `SetSwitchPower(pieceId, on)` / `IsSwitchPowered(pieceId)` | The same for a switch. For electricity Day8 cannot see: `true` or `false` says so, `nil` looks at the network again. |
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
