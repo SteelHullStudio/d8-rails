@@ -80,6 +80,8 @@ AddWorldStep('first', function(w)
     local under, unders, earth = options('Underpasses'), 0, 0
     for _, line in ipairs(net.lines) do
         local wet = W.Banks(w, line, rivers)
+        line.highways = {}
+        for _, meet in ipairs(W.Meets(line, drawn and drawn.highways or {}, 2)) do table.insert(line.highways, meet.at) end
         local n, m = W.Raise(w, line, under)
         -- a raised line has wider banks
         if n > 0 then wet = W.Banks(w, line, rivers) end
@@ -165,6 +167,9 @@ AddWorldStep('ground', function(w)
     if not net then return end
     local set, fence = options('Ground'), options('Fences')
     local roads, towns = w:roads(), w:towns()
+    local viaducts, wrong = W.OverHighways(w, net, options('Underpasses'), fence.Every)
+    for _, why in ipairs(wrong) do print('railway: ' .. why) end
+    if viaducts > 0 then print(('railway: %d times over or under a highway'):format(viaducts)) end
     W.Crossings(w, net, roads, set.Level)
     for _, line in ipairs(net.lines) do W.Tidy(w, line, true) end
     ramps(w, roads, set)

@@ -1,7 +1,8 @@
 -- d8-rails: a railway along lines somebody drew, instead of one that looks for its own way. The lines come from Config.World.Lines
 -- or from another resource, which saves them with the world before the step 'first': w:save('raillines', {
 --     lines = { { points = { { x, z }, ... }, closed = true }, { points = { ... }, joins = true } },
---     stations = { { name = 'Harbour', x = , z = }, ... } })
+--     stations = { { name = 'Harbour', x = , z = }, ... },
+--     roads = { { kind = 'highway', points = { ... }, closed = true }, ... } })      the roads of the same drawing, when it has any
 -- The first line is the main line. A line with joins ends at the main line, with a switch for trains from either direction.
 -- Between the stations the line is looked for like every other, but only in a strip along the drawing: so it has the same
 -- bends, slopes, cuttings and bridges, and leaves the drawing no further than it has to. Only thinks.
@@ -294,7 +295,16 @@ function W.Drawn(w, settings)
         if fine then good[#good + 1] = { points = points, closed = l.closed == true, joins = l.joins == true or #good > 0 }
         else print(('railway: drawn line %d is left out: it needs points { x, z }, two or more, three for a closed one'):format(i)) end
     end
-    return good[1] and { lines = good, stations = type(own.stations) == 'table' and own.stations or {} } or nil
+    -- the highways of the same drawing: the line goes over them
+    local highways = {}
+    for _, r in ipairs(type(own.roads) == 'table' and own.roads or {}) do
+        if type(r) == 'table' and r.kind == 'highway' and type(r.points) == 'table' and #r.points >= 2 then
+            local line = {}
+            for _, q in ipairs(curve(r.points, r.closed)) do line[#line + 1] = q.x line[#line + 1] = q.z end
+            highways[#highways + 1] = { line = line }
+        end
+    end
+    return good[1] and { lines = good, highways = highways, stations = type(own.stations) == 'table' and own.stations or {} } or nil
 end
 
 --- The railway along the drawing, in the same form as W.Main: { stations, lines, towns, closed, junctions, note }.
