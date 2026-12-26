@@ -7,6 +7,7 @@ local sin, cos, rad, floor, max, min, abs = math.sin, math.cos, math.rad, math.f
 
 W.Ground = {
     Bed = 6, Slope = 1.5, Blend = 6,    -- the level strip under the track, and metres sideways for one metre up or down
+    Steep = 0.6,                        -- the same where a bridge begins in a slope
     Strip = 14,                         -- metres kept free of buildings and streets along the line
     StationStrip = 44, StationBed = 22, -- the same at a station, with room for a platform, a passing loop and a hopper
     Quiet = 40,                         -- no road crosses so close to a station, a bridge or a tunnel
@@ -38,15 +39,20 @@ local function piece(p, step, from, to)
     return #t >= 6 and t or nil
 end
 
--- the line without its bridges and tunnels, piece by piece
+-- the line without its bridges and tunnels, piece by piece: { { line, steep }, ... }
 local function onLand(line)
-    local list, from = {}, nil
+    local list, from, steep = {}, nil, nil
+    local function close(at)
+        local part = from and piece(line.places, line.step, from, at)
+        if part then list[#list + 1] = { line = part, steep = steep } end
+        from = nil
+    end
     for _, s in ipairs(line.stretches) do
         local land = s.kind ~= 'bridge' and s.kind ~= 'tunnel'
-        if land and not from then from = s.from end
-        if not land and from then list[#list + 1] = piece(line.places, line.step, from, s.from) from = nil end
+        if from and (not land or steep ~= s.steep) then close(s.from) end
+        if land and not from then from, steep = s.from, s.steep end
     end
-    if from then list[#list + 1] = piece(line.places, line.step, from, line.length) end
+    close(line.length)
     return list
 end
 
@@ -57,8 +63,15 @@ end
 
 local function shape(w, set)
     local cut, fill = 0, 0
-    local function add(line, bed) local d = w:shape({ line = line, bed = bed, side = set.Slope, blend = set.Blend }) cut, fill = cut + d.cut, fill + d.fill end
-    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do add(part, set.Bed) end end
+    local function add(line, bed, steep)
+        local d = w:shape({ line = line, bed = bed, side = steep and set.Steep or set.Slope, blend = steep and 2 or set.Blend })
+        cut, fill = cut + d.cut, fill + d.fill
+    end
+    for _, line in ipairs(net.lines) do
+        local parts = onLand(line)
+        for _, part in ipairs(parts) do if not part.steep then add(part.line, set.Bed) end end
+        for _, part in ipairs(parts) do if part.steep then add(part.line, set.Bed, true) end end
+    end
     for _, s in ipairs(net.stations) do add(ends(s, 0), set.StationBed) end
     return cut, fill
 end
@@ -92,6 +105,7 @@ AddWorldStep('first', function(w)
         -- a raised line has wider banks
         if n > 0 then wet = W.Banks(w, line, rivers) end
         W.Tidy(w, line)
+        W.Ends(w, line)
         over = over + wet
         unders, earth = unders + n, earth + m
     end
@@ -177,15 +191,15 @@ AddWorldStep('ground', function(w)
     for _, why in ipairs(wrong) do print('railway: ' .. why) end
     if viaducts > 0 then print(('railway: %d times over or under a highway'):format(viaducts)) end
     W.Crossings(w, net, roads, set.Level)
-    for _, line in ipairs(net.lines) do W.Tidy(w, line, true) end
+    for _, line in ipairs(net.lines) do W.Tidy(w, line, true) W.Ends(w, line) end
     ramps(w, roads, set)
     shape(w, set)
-    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do w:paint({ line = part, width = set.Gravel }) end end
+    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do w:paint({ line = part.line, width = set.Gravel }) end end
     -- the tunnels are dug, and nothing the game scatters about (trees, wrecked cars) stands on the rails. An older Day8Core has no w:dig
     local dug = 0
     if w.dig then
         for _, line in ipairs(net.lines) do
-            for _, part in ipairs(onLand(line)) do w:dig({ line = part, width = set.Clear, bare = true }) end
+            for _, part in ipairs(onLand(line)) do w:dig({ line = part.line, width = set.Clear, bare = true }) end
             for _, s in ipairs(line.stretches) do
                 local part = s.kind == 'tunnel' and piece(line.places, line.step, s.from, s.to)
                 if part then

@@ -156,3 +156,40 @@ function W.Banks(w, line, settings)
     line.stretches = out
     return count
 end
+
+--- A bridge begins where the ground falls away from the rails, not before: along a slope the bank of a line may slide into the water
+--- on one side while the ground on the other side still lies above the rails. What was bridge there becomes a cutting with steep
+--- sides (steep = true), so that nothing slides. Changes line.stretches; returns how many ends moved.
+function W.Ends(w, line)
+    local p, step, out, moved = line.places, line.step, {}, 0
+    local least = math.ceil(3.5 / step) -- the bank before a bridge is still level so far past its end
+    local function high(k)
+        local x, y, z, h = p[k * 4 + 1], p[k * 4 + 2], p[k * 4 + 3], rad(p[k * 4 + 4])
+        for side = -2, 2 do if w:height(x + cos(h) * side, z - sin(h) * side) > y - 0.3 then return true end end
+        return false
+    end
+    for _, s in ipairs(line.stretches) do
+        local a, b = floor(s.from / step + 0.5), min(#p / 4 - 1, floor(s.to / step + 0.5))
+        local from, to = a, b
+        if s.kind == 'bridge' then
+            while from < b and high(from) and high(from + 1) do from = from + 1 end
+            while to > from and high(to) and high(to - 1) do to = to - 1 end
+            if from - a < least then from = a end
+            if b - to < least then to = b end
+        end
+        if from == a and to == b then out[#out + 1] = s
+        else
+            local function add(i, j, kind)
+                if j <= i then return end
+                local t = {} for k, v in pairs(s) do t[k] = v end
+                t.from, t.to, t.kind = i == a and s.from or i * step, j == b and s.to or j * step, kind
+                if kind == 'cutting' then t.water, t.road, t.steep, t.most, moved = nil, nil, true, 0, moved + 1 end
+                for k = i, j do if kind == 'cutting' then t.most = max(t.most, abs(w:height(p[k * 4 + 1], p[k * 4 + 3]) - p[k * 4 + 2])) end end
+                out[#out + 1] = t
+            end
+            add(a, from, 'cutting') add(from, to, 'bridge') add(to, b, 'cutting')
+        end
+    end
+    line.stretches = out
+    return moved
+end
