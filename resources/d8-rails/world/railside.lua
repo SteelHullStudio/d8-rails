@@ -353,6 +353,12 @@ AddWorldStep('ground', function(w)
         }
         local more, told = W.Dress(plan, set, see, add)
         for k, v in pairs(more) do out[k] = v end
+        for _, p in ipairs(out.platforms) do -- with its steps at both ends
+            local dx, dz, off = sin(rad(p.yaw)), cos(rad(p.yaw)), (2.2 + p.width / 2) * p.side
+            local function at(m) return p.x + dx * m + dz * off, p.z + dz * m - dx * off end
+            local ax, az = at(p.from - 3) local bx, bz = at(p.to + 3)
+            W.KeepClear(w, { ax, p.y, az, bx, p.y, bz }, p.width + 2, 4)
+        end
         print(('railway: beside it %d signals, %d posts with the distance, %d boards, %d poles, %d platforms, %.1f km of fence'):format(#out.signals, told.posts, told.boards, told.poles, #out.platforms, told.panels * 8 / 1000))
     end
     w:save('railside', out)

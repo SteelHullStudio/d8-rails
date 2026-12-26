@@ -416,7 +416,7 @@ AddWorldStep('ground', function(w)
                 if one and #one.road >= 6 then
                     local wide = one.right - one.left
                     w:shape({ line = one.road, bed = wide + 3, side = 2, blend = 2 }) -- the masts beside it stand level with it
-                    if w.dig then w:dig({ line = one.road, width = min(16, wide + 4), bare = true }) end
+                    W.KeepClear(w, one.road, wide + 4, 3)
                     for _, a in ipairs(one.arms) do
                         a.y, a.my, a.aside = short(w:height(a.x, a.z)), short(w:height(a.mx, a.mz)), nil
                         for _, k in ipairs({ 'x', 'z', 'mx', 'mz', 'yaw', 'arm', 's', 't' }) do a[k] = short(a[k]) end
