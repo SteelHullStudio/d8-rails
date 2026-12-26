@@ -13,9 +13,10 @@ W.Underpasses = {
     Rounding = 100,                     -- metres in which a slope changes
     Earth = 60000,                      -- the most cubic metres one may take; dearer places get none
     Reach = 900,                        -- so near to one no road crosses on the level: it goes to the underpass
-    Free = 500,                         -- none so near to where a drawn highway crosses: the line gets a viaduct over that one
-    Beside = 14,                        -- metres of bridge past both edges of a highway
+    Free = 500,                         -- none so near to where a drawn highway crosses: there is a viaduct or a bridge there already
+    Beside = 17,                        -- metres of bridge past both edges of a highway
     Below = 7.5,                        -- a highway so far above the rails stays: the line goes through a tunnel under it
+    Under = 16,                         -- where a road has a bridge of its own over the line: so many metres stay free under it
 }
 
 local BED, SIDE = 6, 1.5
@@ -53,7 +54,9 @@ function W.Raise(w, line, settings, over)
         if s.kind == 'bridge' or s.kind == 'tunnel' then for i = max(0, floor(s.from / step) - 5), min(n, floor(s.to / step) + 6) do shut[i] = true end end
     end
     for _, s in ipairs(line.fixed or {}) do for i = max(0, floor(s.from / step) - 2), min(n, floor(s.to / step) + 3) do shut[i] = true end end
-    for _, at in ipairs(not over and line.highways or {}) do for i = max(0, floor((at - set.Free) / step)), min(n, floor((at + set.Free) / step)) do shut[i] = true end end
+    local function clear(at) for i = max(0, floor((at - set.Free) / step)), min(n, floor((at + set.Free) / step)) do shut[i] = true end end
+    for _, at in ipairs(not over and line.highways or {}) do clear(at) end
+    for _, b in ipairs(not over and line.bridged or {}) do clear(b.at) end
     -- What a place costs, and how much the line is lifted there: from the opening it goes down with one slope until it meets
     -- the line that was there, and every change of slope is spread over Rounding metres.
     local round = max(1, floor(set.Rounding / 2 / step + 0.5))
@@ -214,9 +217,13 @@ function W.OverHighways(w, net, settings, every)
         for _, m in ipairs(W.Meets(line, highways, 3)) do
             local k = floor(m.at / line.step + 0.5)
             local below = m.y - line.places[k * 4 + 2]
-            if below >= set.Below then
+            -- a road that has its own bridge here needs nothing of the line
+            for _, b in ipairs(m.road.bridges or {}) do
+                if b.from and ((b.from.x + b.to.x) / 2 - m.x) ^ 2 + ((b.from.z + b.to.z) / 2 - m.z) ^ 2 < (b.length / 2 + 2) ^ 2 and below > 5 then below = nil count = count + 1 break end
+            end
+            if below and below >= set.Below then
                 -- as long as the bank of the road over it is higher than the arch
-                local half = (m.road.width / 2 + 2 * (below - 6) + 1) / max(0.5, m.sin)
+                local half = (m.road.width / 2 + 2 * (below - 6) + 9) / max(0.5, m.sin)
                 local a, b = max(0, floor((m.at - half) / line.step)) * line.step, math.ceil((m.at + half) / line.step) * line.step
                 W.Piece(line, a, min(b, line.length), 'tunnel', below)
                 below, count = nil, count + 1
@@ -292,6 +299,23 @@ function W.KeepRoads(w, line, from, to, width, every, settings)
         end
         if #t >= 6 then options.line = t w:keep(options) end
     end
+    local over = {}
+    for _, at in ipairs(line.highways or {}) do over[#over + 1] = { at = at } end
+    for _, b in ipairs(line.bridged or {}) do over[#over + 1] = b end
+    table.sort(over, function(a, b) return a.at < b.at end)
+    -- a piece of the strip. Where a highway comes it never crosses on the level: it does not get the height of the line there,
+    -- and where the road has a bridge of its own there is room for that (an older Day8Core has none: the road lies as the ground does)
+    local function free(a, b, options)
+        for _, h in ipairs(over) do
+            if h.at + 40 > a and h.at - 40 < b then
+                if h.at - 40 > a then keep(a, h.at - 40, options) end
+                keep(max(a, h.at - 40), min(b, h.at + 40), { width = h.kind and set.Under or options.width, cross = false, bridge = h.kind })
+                a = h.at + 40
+            end
+        end
+        if b > a then keep(a, b, options) end
+    end
+    local level, closed = { width = width, every = every }, { width = wide, cross = false }
     local at = from
     for u, one in ipairs(line.unders or {}) do
         local before, after = line.unders[u - 1], line.unders[u + 1]
@@ -300,12 +324,12 @@ function W.KeepRoads(w, line, from, to, width, every, settings)
         -- far from both: roads may cross on the level
         if before then a = max(a, one.at - set.Reach) end
         if after then b = min(b, one.at + set.Reach) end
-        if a > at then keep(at, a, { width = width, every = every }) end
-        keep(a, one.at - 60, { width = wide, cross = false })
+        if a > at then free(at, a, level) end
+        free(a, one.at - 60, closed)
         -- the only place where the height fits is the middle of the opening
         keep(one.at - 60, one.at + 60, { width = wide, every = 100 }, function(i, x, z) return w:height(x, z) - (abs(i - one.place) * step <= 9 and 0 or 100) end)
-        keep(one.at + 60, b, { width = wide, cross = false })
+        free(one.at + 60, b, closed)
         at = max(at, b)
     end
-    if to > at then keep(at, to, { width = width, every = every }) end
+    if to > at then free(at, to, level) end
 end

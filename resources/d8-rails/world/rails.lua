@@ -81,7 +81,13 @@ AddWorldStep('first', function(w)
     for _, line in ipairs(net.lines) do
         local wet = W.Banks(w, line, rivers)
         line.highways = {}
-        for _, meet in ipairs(W.Meets(line, drawn and drawn.highways or {}, 2)) do table.insert(line.highways, meet.at) end
+        line.bridged = {}       -- there the highway goes over the line, on a bridge of its own
+        for _, meet in ipairs(W.Meets(line, drawn and drawn.highways or {}, 2)) do
+            local kind
+            for _, o in ipairs(drawn.over) do if (o.x - meet.x) ^ 2 + (o.z - meet.z) ^ 2 < 150 ^ 2 then kind = o.kind end end
+            if kind then table.insert(line.bridged, { at = meet.at, kind = kind }) else table.insert(line.highways, meet.at) end
+        end
+        table.sort(line.highways)
         local n, m = W.Raise(w, line, under)
         -- a raised line has wider banks
         if n > 0 then wet = W.Banks(w, line, rivers) end

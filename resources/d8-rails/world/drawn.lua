@@ -304,7 +304,7 @@ function W.Drawn(w, settings)
             highways[#highways + 1] = { line = line }
         end
     end
-    return good[1] and { lines = good, highways = highways, stations = type(own.stations) == 'table' and own.stations or {} } or nil
+    return good[1] and { lines = good, highways = highways, over = type(own.over) == 'table' and own.over or {}, stations = type(own.stations) == 'table' and own.stations or {} } or nil
 end
 
 --- The railway along the drawing, in the same form as W.Main: { stations, lines, towns, closed, junctions, note }.
