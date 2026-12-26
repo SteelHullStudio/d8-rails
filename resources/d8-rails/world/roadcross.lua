@@ -281,6 +281,39 @@ function W.LayCrossing(c, road, track, set, height)
     return out
 end
 
+--- Every drawn road and gravel road, cut into short pieces with the box around each: looking through all of them takes long.
+function W.CutRoads(laid, roads)
+    local pieces = {}
+    local function cut(r, q, stride, half)
+        for from = 1, #q - stride, stride * 16 do
+            local p = { road = r, line = {}, stride = stride, half = half, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9 }
+            for i = from, min(#q, from + stride * 17 - 1) do p.line[#p.line + 1] = q[i] end
+            for i = 1, #p.line, stride do
+                local x, z = p.line[i], p.line[i + stride - 1]
+                p.x0, p.x1, p.z0, p.z1 = min(p.x0, x), max(p.x1, x), min(p.z0, z), max(p.z1, z)
+            end
+            pieces[#pieces + 1] = p
+        end
+    end
+    for _, r in ipairs(laid) do cut(r, r.line, 3, r.width / 2) end
+    for _, r in ipairs(roads) do if r.kind == 'gravel' or #laid == 0 then cut(r, r.points, 2, min(r.width, 26) / 2) end end
+    return pieces
+end
+
+--- Those of a list of pieces that come within reach metres of a place.
+function W.Around(x, z, reach, list)
+    local out = {}
+    for _, p in ipairs(list) do if x > p.x0 - reach and x < p.x1 + reach and z > p.z0 - reach and z < p.z1 + reach then out[#out + 1] = p end end
+    return out
+end
+
+--- Metres from a place to the nearest edge of a road out of a list of pieces.
+function W.ToRoad(x, z, list)
+    local best = 1e9
+    for _, p in ipairs(W.Around(x, z, 30, list)) do local _, _, d = nearest(p.line, p.stride, x, z) best = min(best, d - p.half) end
+    return best
+end
+
 AddWorldStep('ground', function(w)
     local settings = type(Config) == 'table' and type(Config.World) == 'table' and Config.World or {}
     if settings.Enabled ~= true then return end
@@ -319,26 +352,7 @@ AddWorldStep('ground', function(w)
         end end
         return out
     end
-    -- every drawn road and gravel road, cut into short pieces with the box around each: looking through all of them takes long
-    local pieces = {}
-    local function cut(r, q, stride, half)
-        for from = 1, #q - stride, stride * 16 do
-            local p = { road = r, line = {}, stride = stride, half = half, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9 }
-            for i = from, min(#q, from + stride * 17 - 1) do p.line[#p.line + 1] = q[i] end
-            for i = 1, #p.line, stride do
-                local x, z = p.line[i], p.line[i + stride - 1]
-                p.x0, p.x1, p.z0, p.z1 = min(p.x0, x), max(p.x1, x), min(p.z0, z), max(p.z1, z)
-            end
-            pieces[#pieces + 1] = p
-        end
-    end
-    for _, r in ipairs(laid) do cut(r, r.line, 3, r.width / 2) end
-    for _, r in ipairs(roads) do if r.kind == 'gravel' or #laid == 0 then cut(r, r.points, 2, min(r.width, 26) / 2) end end
-    local function around(x, z, reach, list)
-        local near_ = {}
-        for _, p in ipairs(list) do if x > p.x0 - reach and x < p.x1 + reach and z > p.z0 - reach and z < p.z1 + reach then near_[#near_ + 1] = p end end
-        return near_
-    end
+    local pieces, around = W.CutRoads(laid, roads), W.Around
 
     local out, armed, signed = { version = 1, crossings = {} }, 0, 0
     for _, line in ipairs(plan.lines) do for _, c in ipairs(line.crossings) do

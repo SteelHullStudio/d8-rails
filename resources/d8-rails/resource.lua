@@ -31,6 +31,8 @@ server_scripts {
     'server/worldline.lua',
     'server/roadcross.lua',
     'server/tunnels.lua',
+    'server/platforms.lua',
+    'server/signals.lua',
     'server/autocomplete.lua',
     'server/barriers.lua',
     'server/power.lua',

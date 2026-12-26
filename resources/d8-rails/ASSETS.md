@@ -149,11 +149,14 @@ track pieces put them 0.20 m up, like a car.
 
 ## Beside the track (data/railside.glb)
 
-Posts, arms, signs, fences and cabinets along the railway of a world. Made by `tools/railside.py` out of boxes and round bars, with one small
+Posts, arms, signs, fences and cabinets along the railway of a world. Our own work, made by a script out of boxes and round bars, with one small
 picture for all colours; run it again after a change. The pivot of each model is on the ground, its front looks to -Z. `Arm_10` to `Arm_80` are
 arms of 1 to 8 m (the number is decimetres) that lie along +X with their axle in the pivot. A lamp is a material of its own (`LampA`, `LampB`
 red, `LampG` green, `LampW` white) that is dark until `SetObjectEmission` lights it. `Portal` and `Wings` (the walls along the cutting before it)
 stand at the place where the ground closes over the line, looking out of the tunnel, for a hole of 6 by 6 m.
+Along the line: `Signal`, `KmPost` with the digits `D0` to `D9`, `Whistle`, `Pole` and `Wire` (one metre of it, stretched to the next
+pole), `Buffer`, `Relay`, `Sleepers`, `FenceWire` and `FenceOld` (8 m, stretched to the next place). On a platform, with the floor at 0:
+`Lamp`, `Bench`, `Shelter`, `Clock` with its hands `HandH` and `HandM`.
 
 ## Materials
 | Material | Kind | Used on |

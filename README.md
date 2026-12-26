@@ -209,6 +209,14 @@ Config.Railside.Far = 160                                 -- for slower computer
 
 The layout is saved with the world as `railcrossings`, for other resources: `GetWorldFile('railcrossings').crossings` has for each `{ x, y, z, yaw, heading, angle, kind, arms, things, stops, road }`. `yaw` is the direction of the track, `heading` that of the road, `road` its middle line up to the rails (`x, y, z, ...`), `arms` the place and length of every arm, `stops` the stop lines in metres along and beside the road. The kinds of `w:road` that are known are `provincial`, `village` and `highway`; add your own in `W.LevelCrossings.Profiles` at the top of `world/roadcross.lua`.
 
+Along the line stand signals, posts with the distance, boards before level crossings, telegraph poles with wires, relay cabinets, buffer stops and the fences. Every station has a platform with lamps, benches, a shelter and a clock that shows the time of the world. `Config.World.Dressing` sets each of them and is read when the world is made; `Config.Railside` says how much a game shows. A signal is red while a train is in the station or on the switches behind it; it tells, it does not stop a train. Your own script hears of it:
+
+```lua
+AddEventHandler('d8-rails:signalChanged', function(guard, red)
+    print('signal group ' .. guard .. ' is ' .. (red and 'red' or 'green'))
+end)
+```
+
 A tunnel has a concrete portal at both ends, with walls along the cutting in front of it, and a smooth lining inside that bends with the track. `Config.World.Track.Tunnels` sets it: `Ribs = 0` leaves the ribs out, `Tunnels = false` leaves bare rock.
 
 For other resources, on the server:
