@@ -16,7 +16,7 @@ W.Underpasses = {
     Free = 500,                         -- none so near to where a drawn highway crosses: there is a viaduct or a bridge there already
     Beside = 17,                        -- metres of bridge past both edges of a highway
     Below = 7.5,                        -- a highway so far above the rails stays: the line goes through a tunnel under it
-    Under = 16,                         -- where a road has a bridge of its own over the line: so many metres stay free under it
+    Under = 34,                         -- where a road has a bridge of its own over the line: metres that stay free under it, for the slopes of its banks
 }
 
 local BED, SIDE = 6, 1.5
