@@ -26,6 +26,9 @@ W.LevelCrossings = {
     },
 }
 
+-- The mast with the lamps stands beside the drive that turns its arm, so many metres further from the road.
+local ASIDE, BACK = 0.67, 0.42 -- and so many nearer to the track (client/railside.lua has the same number)
+
 local function short(v) return floor(v * 100 + 0.5) / 100 end
 
 --- The bands of a road as { surface, from, to }, metres from its middle. near: how far it has narrowed to the street of a town, 0 to 1.
@@ -161,11 +164,41 @@ function W.LayCrossing(c, road, track, set, height)
     out.road = whole
 
     local function thing(model, s, t, turn, scale) local x, z = P(s, t) things[#things + 1] = { model, x, z, (yaw + (turn or 0)) % 360, scale } end
-    local function fence(x1, z1, x2, z2)
+    -- from one place to another, but not into a mast or a drive of that side of the crossing
+    local function fence(x1, z1, x2, z2, posts)
         local d = sqrt((x2 - x1) ^ 2 + (z2 - z1) ^ 2)
+        local dx, dz = (x2 - x1) / max(0.01, d), (z2 - z1) / max(0.01, d)
+        local function free(at)
+            local x, z = x1 + dx * at, z1 + dz * at
+            for _, a in ipairs(posts) do
+                local bx, bz = a.x + sin(rad(a.yaw)) * BACK, a.z + cos(rad(a.yaw)) * BACK
+                if (a.mx - x) ^ 2 + (a.mz - z) ^ 2 < 0.3 ^ 2 or (bx - x) ^ 2 + (bz - z) ^ 2 < 0.4 ^ 2 then return false end
+            end
+            return true
+        end
+        local from, to = 0, d
+        while from < to and not free(from) do from = from + 0.05 end
+        while to > from and not free(to) do to = to - 0.05 end
+        x1, z1, x2, z2, d = x1 + dx * from, z1 + dz * from, x1 + dx * to, z1 + dz * to, to - from
         if d < 0.6 then return end
         local n = max(1, floor(d / 2 + 0.5))
         for i = 0, n - 1 do things[#things + 1] = { 'Fence', x1 + (x2 - x1) * i / n, z1 + (z2 - z1) * i / n, deg(atan2(x2 - x1, z2 - z1)) - 90, d / n / 2 } end
+    end
+    -- beside the edge of a group, on that side: metres to the arm, and how much further the mast stands; 0 is right before the drive
+    local function beside(edge, side)
+        for i, b in ipairs(road.bands) do
+            if abs((side > 0 and b[2] or b[3]) - edge) < 0.01 then
+                if b[1] ~= 'verge' then return 0.35, 0 end
+                local last = i == 1 or i == #road.bands
+                return 0.8, (last or b[3] - b[2] >= 3.6) and ASIDE or 0
+            end
+        end
+        return 0.8, ASIDE
+    end
+    -- how far a drive at t on that side of a group reaches with its mast
+    local function reach(group, side, t)
+        local _, aside = beside(side > 0 and groups[group].to or groups[group].from, side)
+        return t + side * (aside > 0 and aside + 0.35 or 0), aside
     end
     if road.dirt or slant < set.Slant or not lanes then
         -- a cross for who comes, on the right
@@ -176,28 +209,25 @@ function W.LayCrossing(c, road, track, set, height)
             -- to: where the arm begins, the side of the road it stands on; side: 1 the right of the road, -1 the left
             local function arm(kind, group, side, from, to, s, exit, length)
                 local x, z = P(s, from)
+                local _, aside = reach(group, side, from)
+                local mx, mz = P(s, from + side * aside)
                 local a = { x = x, z = z, yaw = (yaw + turn) % 360, arm = (yaw + (side > 0 and 180 or 0)) % 360, length = length or max(1, min(8, floor(abs(from - to) * 2 + 0.25) / 2)),
-                    post = kind == 'lanes' and 'Mast' or 'Post', kind = kind, group = group, way = way, s = s, t = from, exit = exit or nil }
+                    post = kind == 'lanes' and 'Mast' or 'Post', mx = mx, mz = mz, aside = aside, kind = kind, group = group, way = way, s = s, t = from, exit = exit or nil }
                 arms[#arms + 1], posts[#posts + 1] = a, a
                 return a
             end
             for i, g in ipairs(groups) do
                 local wide = g.to - g.from
                 if g.kind == 'lanes' then
-                    local function off(side) -- a verge has room for the post, a pavement less
-                        local edge = side > 0 and g.to or g.from
-                        for _, b in ipairs(road.bands) do if abs((side > 0 and b[2] or b[3]) - edge) < 0.01 then return b[1] == 'pavement' and 0.35 or 0.8 end end
-                        return 0.8
-                    end
-                    local a, b, mine = g.from - off(-1), g.to + off(1), way < 0 and 1 or -1 -- mine: the half of who comes from here
+                    local a, b, mine = g.from - beside(g.from, -1), g.to + beside(g.to, 1), way < 0 and 1 or -1 -- mine: the half of who comes from here
                     if wide >= set.ExitArms and set.ExitArms > 0 then
-                        local s, mid = stand(way, a, b, set.Clear), (g.from + g.to) / 2
+                        local s, mid = stand(way, reach(i, -1, a), reach(i, 1, b), set.Clear), (g.from + g.to) / 2
                         arm('lanes', i, 1, b, mid + 0.1, s, mine < 0)
                         arm('lanes', i, -1, a, mid - 0.1, s, mine > 0)
                         stops[#stops + 1] = { s = short(s + way * 1.2), from = short(mine > 0 and mid + 0.15 or g.from + 0.15), to = short(mine > 0 and g.to - 0.15 or mid - 0.15) }
                     else
                         local to = wide >= 5.5 and (g.from + g.to) / 2 or mine > 0 and g.from or g.to
-                        local s = stand(way, mine > 0 and b or a, to, set.Clear)
+                        local s = stand(way, reach(i, mine, mine > 0 and b or a), to, set.Clear)
                         arm('lanes', i, mine, mine > 0 and b or a, to, s)
                         stops[#stops + 1] = { s = short(s + way * 1.2), from = short(g.from + 0.15), to = short(g.to - 0.15) }
                     end
@@ -207,7 +237,7 @@ function W.LayCrossing(c, road, track, set, height)
                     local from, to = side > 0 and g.to + 0.35 or g.from - 0.35, side > 0 and g.from or g.to
                     if g.kind == 'pavement' then to = to + side * 0.6 end -- the big post stands on its inner edge
                     local long = g.kind == 'cycle' and min(8, ceil(wide * 2) / 2 + 0.5) or nil
-                    local s = stand(way, from, long and from - side * long or to, set.Clear)
+                    local s = stand(way, reach(i, side, from), long and from - side * long or to, set.Clear)
                     arm(g.kind, i, side, from, to, s, nil, long)
                     if g.kind == 'cycle' then stops[#stops + 1] = { s = short(s + way * 0.8), from = short(g.from + 0.1), to = short(g.to - 0.1), thin = true } end
                 end
@@ -217,21 +247,23 @@ function W.LayCrossing(c, road, track, set, height)
             local spans = {}
             for i, a in ipairs(posts) do
                 local toRight = abs((a.arm - yaw + 540) % 360 - 180) < 1
-                spans[i] = { a.s, toRight and a.t or a.t - a.length, toRight and a.t + a.length or a.t }
+                local mast = a.aside > 0 and a.aside + 0.35 or 0     -- the mast stands in the row too, on the other side than the arm
+                spans[i] = { a.s, toRight and a.t - mast or a.t - a.length, toRight and a.t + a.length or a.t + mast, mast }
             end
             for i = 1, #spans - 1 do
                 local a, b = spans[i], spans[i + 1]
                 if b[2] - a[3] > 1.2 or (abs(a[1] - b[1]) > 1.2 and posts[i].group ~= posts[i + 1].group) then
                     local x1, z1 = P(a[1], a[3])
                     local x2, z2 = P(b[1], b[2])
-                    fence(x1, z1, x2, z2)
+                    fence(x1, z1, x2, z2, posts)
                 end
             end
             if set.Fence > 0 then
                 for _, side in ipairs({ -1, 1 }) do
                     local a = spans[side < 0 and 1 or #spans]
                     local x, z = P(a[1], a[side < 0 and 2 or 3])
-                    x, z = x + ux * side * 0.5, z + uz * side * 0.5
+                    local on = a[4] > 0 and 0.1 or 0.5
+                    x, z = x + ux * side * on, z + uz * side * on
                     -- along the track, and turned away from it where the track bends towards it
                     local best, bx, bz = -1, nil, nil
                     for turned = 0, 60 do
@@ -241,7 +273,7 @@ function W.LayCrossing(c, road, track, set, height)
                         if room > best + 0.01 then best, bx, bz = room, ex, ez end
                         if room >= set.Clear - 0.05 then break end
                     end
-                    if best > set.Clear - 0.3 then fence(x, z, x + bx, z + bz) end
+                    if best > set.Clear - 0.3 then fence(x, z, x + bx, z + bz, posts) end
                 end
             end
         end
@@ -383,11 +415,21 @@ AddWorldStep('ground', function(w)
                 local one = W.LayCrossing(c, road, track, set, function(x, z) return w:height(x, z) end)
                 if one and #one.road >= 6 then
                     local wide = one.right - one.left
-                    w:shape({ line = one.road, bed = wide + 1, side = 2, blend = 2 })
+                    w:shape({ line = one.road, bed = wide + 3, side = 2, blend = 2 }) -- the masts beside it stand level with it
                     if w.dig then w:dig({ line = one.road, width = min(16, wide + 4), bare = true }) end
-                    for _, a in ipairs(one.arms) do a.x, a.y, a.z, a.yaw, a.arm, a.s, a.t = short(a.x), short(w:height(a.x, a.z)), short(a.z), short(a.yaw), short(a.arm), short(a.s), short(a.t) end
+                    for _, a in ipairs(one.arms) do
+                        a.y, a.my, a.aside = short(w:height(a.x, a.z)), short(w:height(a.mx, a.mz)), nil
+                        for _, k in ipairs({ 'x', 'z', 'mx', 'mz', 'yaw', 'arm', 's', 't' }) do a[k] = short(a[k]) end
+                    end
                     local list = {}
-                    for i, t in ipairs(one.things) do list[i] = { t[1], short(t[2]), short(w:height(t[2], t[3])), short(t[3]), short(t[4]), t[5] and short(t[5]) or nil } end
+                    for i, t in ipairs(one.things) do
+                        local y = w:height(t[2], t[3])
+                        list[i] = { t[1], short(t[2]), short(y), short(t[3]), short(t[4]), t[5] and short(t[5]) or nil }
+                        if t[1] == 'Fence' then                     -- goes up and down with the ground
+                            local long, h = t[5] * 2, rad(t[4])
+                            list[i][7] = short(deg(atan2(w:height(t[2] + cos(h) * long, t[3] - sin(h) * long) - y, long)))
+                        end
+                    end
                     for i, v in ipairs(one.road) do one.road[i] = short(v) end
                     one.things, one.line, one.at, one.gravel = list, line.id, c.at, road.gravel
                     -- the piece of track under the planks
