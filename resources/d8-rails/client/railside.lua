@@ -1,19 +1,27 @@
 -- d8-rails: what stands along the railway of the world: arms, lamps, signs, fences. The world was made with a list of it
--- (GetWorldFile), so nothing is sent for it. Only what is near the player exists in this game; each kind is one small model
--- (data/railside.glb) that is drawn in one go however often it stands there. A few squares of the map are looked at each
--- frame, so walking or riding past costs the same everywhere.
+-- (GetWorldFile), so nothing is sent for it. Only what is near the player exists in this game; each kind is one model that gets
+-- simpler with the distance, all of them with one of two sheets, so they are drawn together however many there are. A few squares
+-- of the map are looked at each frame, so walking or riding past costs the same everywhere.
 
-local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
-local FILE, CELL, UP = 'data/railside.glb?', 64, 84
-local OWN = { Enabled = true, Far = 300, PerFrame = 3, Squares = 6, Lamps = 12, Night = { 19, 6 } }
+local floor, max, min, sqrt, sin, cos, rad = math.floor, math.max, math.min, math.sqrt, math.sin, math.cos, math.rad
+local FILE, STATION, CELL, UP = 'data/d8rails_side.unity3d?', 'data/railside.glb?', 64, 84
+local CABINET, SIZE, UNDER = 'game:Entities/Industrial/utilityElectricalBox_01Prefab.prefab', 1.35, 0.51 -- the game's own; it begins so far under its place
+local BACK, AXLE = 0.42, 1.05       -- the drive stands so much nearer to the track than its mast; its axle is so high
+local OWN = { Enabled = true, Far = 300, PerFrame = 3, Squares = 6, Lamps = 12, Night = { 19, 6 }, Broken = 0.15 }
 -- metres to where a kind is still there; what is thin is gone sooner
-local FAR = { Mast = 260, Post = 180, Cross = 180, Warn_1 = 180, Warn_2 = 180, Fence = 110, Relay = 160, Arm = 260,
+local FAR = { Mast = 260, Post = 180, Cross = 180, Drive = 200, Warn_1 = 180, Warn_2 = 180, Fence = 110, Cabinet = 160, Arm = 260, Deck_A = 90, Deck_B = 90,
     Signal = 260, KmPost = 120, Whistle = 180, Pole = 300, Wire = 300, Buffer = 180, Sleepers = 120, Lamp = 220, Bench = 100, Shelter = 220,
     Clock = 180, HandH = 70, HandM = 70, FenceWire = 110, FenceOld = 110 }
 for d = 0, 9 do FAR['D' .. d] = 50 end
 local STRETCHED = { Wire = true, FenceWire = true, FenceOld = true } -- six numbers each: also how steep and how long
 local LARGE = { Portal = 700, Wings = 400 }
-local SOLID = { Fence = true, Relay = true, Arm = true, Buffer = true, Bench = true, Sleepers = true }
+local SOLID = { Fence = true, Cabinet = true, Arm = true, Buffer = true, Bench = true, Sleepers = true, Mast = true, Post = true, Cross = true, Drive = true, Signal = true, Pole = true }
+local AT_STATION = { Portal = true, Wings = true, Lamp = true, Bench = true, Shelter = true, Clock = true, HandH = true, HandM = true }
+-- these have a broken twin; a sign never stands quite straight any more
+local BREAKS = { Mast = true, Post = true, Cross = true, Warn_1 = true, Warn_2 = true, Whistle = true, Fence = true, FenceWire = true, FenceOld = true, Pole = true, Wire = true }
+local TORN = {} -- an arm that was driven off is there in five lengths
+for long = 25, 80, 5 do TORN[long] = ('Arm_%02d_Broken'):format(long < 35 and 30 or long < 45 and 40 or long < 60 and 50 or long < 70 and 60 or 80) end
+local LEANS = { Cross = true, Warn_1 = true, Warn_2 = true, Whistle = true }
 
 local function C(key)
     local own = nil
@@ -26,15 +34,32 @@ local cells, shown, count = {}, {}, 0 -- square -> { thing, ... }; things that a
 local large = {}                      -- the few that are seen from far away
 local crossings = {}                  -- number of a crossing of the world -> { mask, pos, posts = { thing }, arms = { thing } }
 
+-- 0 to 1, always the same for a place: what stands there looks the same in everybody's game
+local function chance(x, z, salt)
+    local v = sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453
+    return v - floor(v)
+end
+
 local names = {}                      -- model -> { its address, its kind }: made once
-local function add(model, x, y, z, yaw, scale)
+local function add(model, x, y, z, yaw, scale, pitch)
+    if model == 'Relay' then
+        -- two cabinets of the game side by side
+        local dx, dz = cos(rad(yaw)) * 0.35, -sin(rad(yaw)) * 0.35
+        add('Cabinet', x - dx, y + UNDER * SIZE, z - dz, yaw, { x = SIZE, y = SIZE, z = SIZE })
+        return add('Cabinet', x + dx, y + UNDER * SIZE, z + dz, yaw, { x = SIZE, y = SIZE, z = SIZE })
+    end
+    local lean = nil
+    if LEANS[model] then lean = { x = (chance(x, z, 2) - 0.5) * 4, y = yaw + (chance(x, z, 3) - 0.5) * 8, z = (chance(x, z, 4) - 0.5) * 4 } end
+    if BREAKS[model] and chance(x, z, 1) < C('Broken') then model = model .. '_Broken' end
     local name = names[model]
     if not name then
-        name = { FILE .. model, model:match('^(%a+)_%d%d$') == 'Arm' and 'Arm' or model }
+        local kind = model:gsub('_Broken$', '')
+        if kind:match('^Arm_%d%d$') then kind = 'Arm' end
+        name = { kind == 'Cabinet' and CABINET or (AT_STATION[kind] and STATION or FILE) .. model, kind }
         names[model] = name
     end
     local kind = name[2]
-    local t = { model = name[1], x = x, y = y, z = z, yaw = yaw, scale = scale, solid = SOLID[kind] == true, far = min(C('Far'), FAR[kind] or 120) }
+    local t = { model = name[1], x = x, y = y, z = z, yaw = yaw, scale = scale, pitch = pitch, lean = lean, solid = SOLID[kind] == true, far = min(C('Far'), FAR[kind] or 120) }
     if LARGE[model] then
         t.far = LARGE[model]
         large[#large + 1] = t
@@ -47,13 +72,13 @@ local function add(model, x, y, z, yaw, scale)
     return t
 end
 
---- More of it, from another script of d8-rails: a list of { model, x, y, z, yaw, scale }.
-function RailsideAdd(list) for _, t in ipairs(list) do add(t[1], t[2], t[3], t[4], t[5], t[6]) end end
+--- More of it, from another script of d8-rails: a list of { model, x, y, z, yaw, scale, pitch }.
+function RailsideAdd(list) for _, t in ipairs(list) do add(t[1], t[2], t[3], t[4], t[5], t[6], t[7]) end end
 
 local function down(mask, bit) return floor(mask / 2 ^ (bit - 1)) % 2 == 1 end
 
 local function show(t)
-    local turn = t.pitch and { x = 0, y = t.yaw, z = t.pitch } or t.arm and { x = 0, y = t.yaw, z = down(t.arm.mask, t.bit) and 0 or UP } or t.yaw
+    local turn = t.lean or t.pitch and { x = 0, y = t.yaw, z = t.pitch } or t.arm and { x = 0, y = t.yaw, z = down(t.arm.mask, t.bit) and 0 or UP } or t.yaw
     t.h = CreateObject(t.model, { x = t.x, y = t.y, z = t.z }, turn, { collision = t.solid, scale = type(t.scale) == 'table' and t.scale or t.scale and { x = t.scale, y = 1, z = 1 } or nil })
     count = count + 1
     shown[count] = t
@@ -79,12 +104,14 @@ function RailsideArms(id, mask)
     end
 end
 
---- Where a crossing of the world lies, and the posts with lamps of it that are there now.
+--- Where a crossing of the world lies, its posts with lamps and its arms.
 function RailsideCrossing(id)
     local c = crossings[-id]
     if not c then return nil end
-    return c.pos, c.posts
+    return c.pos, c.posts, c.arms
 end
+
+local function unlit(t) t.lit = nil end -- a lamp that comes back is dark
 
 -- ---- signals, clocks and lamps ----
 
@@ -154,19 +181,26 @@ end
 local function load()
     local ok, file = pcall(GetWorldFile, 'railcrossings')
     if ok and type(file) == 'table' and file.version == 1 then
+        -- baulks over the rails, where the server lays planks of wood under them
+        local own, set = type(Config.World) == 'table' and Config.World.LevelCrossings, nil
+        if type(own) == 'table' then set = own.Look end
+        local deck = set ~= false and (type(set) ~= 'table' or set.Deck ~= false and (set.Planks or 'wood') == 'wood')
         for i, w in ipairs(file.crossings) do
             local c = { mask = 0, pos = { x = w.x, y = w.y, z = w.z }, posts = {}, arms = {} }
             crossings[i] = c
             for n, a in ipairs(w.arms) do
-                local h = math.rad(a.yaw)
-                c.posts[#c.posts + 1] = add(a.post, a.x, a.y, a.z, a.yaw)
-                -- the arm turns behind its post
-                local back = a.post == 'Mast' and 0.42 or 0.32
-                local arm = add(('Arm_%02d'):format(floor(a.length * 10 + 0.5)), a.x - math.sin(h) * -back, a.y + 1.05, a.z - math.cos(h) * -back, a.arm)
-                arm.arm, arm.bit = c, n
+                -- the drive, with the arm on its axle; the mast stands beside it, or right before it where there is no room
+                local x, z, long = a.x + sin(rad(a.yaw)) * BACK, a.z + cos(rad(a.yaw)) * BACK, floor(a.length * 10 + 0.5)
+                c.posts[#c.posts + 1] = add(a.post, a.mx or a.x, a.my or a.y, a.mz or a.z, a.yaw)
+                -- the door that hangs open is on the side of the arm, there is room for it
+                if chance(a.x, a.z, 5) < C('Broken') then add('Drive_Broken', x, a.y, z, a.arm) else add('Drive', x, a.y, z, a.yaw) end
+                local torn = long >= 25 and chance(a.x, a.z, 6) < C('Broken')
+                local arm = add(torn and TORN[floor(long / 5 + 0.5) * 5] or ('Arm_%02d'):format(long), x, a.y + AXLE, z, a.arm)
+                arm.arm, arm.bit, arm.shown = c, n, unlit
                 c.arms[n] = arm
             end
             RailsideAdd(w.things)
+            if deck then RailsCrossingBaulks(w, function(n, x, y, z, yaw, pitch) add(n % 2 == 0 and 'Deck_B' or 'Deck_A', x, y + 0.2, z, yaw, nil, pitch) end) end
         end
     end
     -- the hole of a tunnel is 6 by 6 m unless the world was made with another

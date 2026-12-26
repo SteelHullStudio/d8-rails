@@ -2,7 +2,7 @@
 
 Models for the Day8 railway: track, a diesel shunting locomotive, a mine cart, wrecks, a crossing barrier and two
 repair kit props. Unity 2022.3.62f3, Built-in pipeline, linear colour, StandaloneWindows64, ChunkBasedCompression,
-Unity Standard (metallic) shader. Prefab name = asset name; names are unique across the three bundles.
+Unity Standard (metallic) shader. Prefab name = asset name; names are unique across the bundles.
 
 | File | Holds |
 |---|---|
@@ -10,6 +10,7 @@ Unity Standard (metallic) shader. Prefab name = asset name; names are unique acr
 | `data/d8rails_rolling.unity3d` | `Loco_Shunter`, `Cart_Mine`, `Prop_Kit_Engine`, `Prop_Kit_RunningGear` |
 | `data/d8rails_rolling_extra.unity3d` | `Loco_Freight`, `Loco_Draisine`, `Wagon_Flat`, `Wagon_Box`, `Wagon_Tank`, `Wagon_Passenger`, `Wagon_Caboose`, `Wagon_Gun`, `Wagon_Cannon` |
 | `data/d8rails_wrecks.unity3d` | `Wreck_Loco_Rusted`, `Wreck_Loco_NoAxle`, `Wreck_Loco_Derailed` |
+| `data/d8rails_side.unity3d` | what stands along the railway of a world: level crossings, signs, signals, fences, telegraph poles |
 | `data/pieces.json` | per prefab: kind, connectors, length, bogie, wheelRadius, bounds, tris, routes and more |
 | `data/validate_report.txt` | result of the bundle check (every prefab loaded back from the built bundles) |
 | `data/testloop_report.txt` | result of the test loop: joints of a snapped layout, locomotive and cart run over it on their bogies |
@@ -147,16 +148,30 @@ The locomotive's meshes with rust materials and cracked glass, as static props (
 Placed straight on the ground (no track under them) the first two stand with their wheel treads on the ground; on
 track pieces put them 0.20 m up, like a car.
 
-## Beside the track (data/railside.glb)
+## Beside the track (d8rails_side)
+What stands along the railway of a world, whole and worn; most of it also broken (`..._Broken`: run into, bent, shot at, wires hanging down).
+`shared/crossings.lua` and `client/railside.lua` put it in the world. The pivot is on the ground, the front looks to -Z.
 
-Posts, arms, signs, fences and cabinets along the railway of a world. Our own work, made by a script out of boxes and round bars, with one small
-picture for all colours; run it again after a change. The pivot of each model is on the ground, its front looks to -Z. `Arm_10` to `Arm_80` are
-arms of 1 to 8 m (the number is decimetres) that lie along +X with their axle in the pivot. A lamp is a material of its own (`LampA`, `LampB`
-red, `LampG` green, `LampW` white) that is dark until `SetObjectEmission` lights it. `Portal` and `Wings` (the walls along the cutting before it)
-stand at the place where the ground closes over the line, looking out of the tunnel, for a hole of 6 by 6 m.
-Along the line: `Signal`, `KmPost` with the digits `D0` to `D9`, `Whistle`, `Pole` and `Wire` (one metre of it, stretched to the next
-pole), `Buffer`, `Relay`, `Sleepers`, `FenceWire` and `FenceOld` (8 m, stretched to the next place). On a platform, with the floor at 0:
-`Lamp`, `Bench`, `Shelter`, `Clock` with its hands `HandH` and `HandM`.
+| Prefab | What |
+|---|---|
+| `Mast`, `Post` | mast of a level crossing with a cross, two lamps under hoods and a bell; a short one for a cycle path or a pavement |
+| `Drive`, `Arm_10` ... `Arm_80` | the drive that turns an arm, with its axle at 1.05 m; arms of 1 to 8 m (the number is decimetres) with a counterweight, along +X, the axle in the pivot. Broken arms: 30, 40, 50, 60, 80 |
+| `Deck_A`, `Deck_B` | baulks with bolts between and beside the rails, 2 m along the track, top in the pivot |
+| `Cross`, `Warn_1`, `Warn_2` | cross without lamps, warning signs with their striped boards |
+| `Fence`, `FenceWire`, `FenceOld` | railing of 2 m; concrete posts with wire and wooden posts with sagging wire, 8 m. Along +X, stretched to the next one |
+| `Signal`, `KmPost` with `D0` ... `D9`, `Whistle` | signal with a ladder and a cabinet, post with the distance, whistle board |
+| `Pole`, `Wire` | telegraph pole; one metre of its wires, stretched to the next pole |
+| `Buffer`, `Sleepers` | buffer stop, a stack of old sleepers |
+
+Every prefab has three LODs that change at 25 and 60 m whatever its size, and is gone at 60 to 300 m. Near by 300 to 3,600 triangles, from 60 m
+8 to 200 (a digit: 34 and 6). All of them share two sheets of 2048 (`D8_crossing`, `D8_trackside`: colour, normal; metallic/smoothness 1024), so they are drawn
+together. A lamp is a material of its own (`LampA`, `LampB` red, `LampG` green) that is dark until `SetObjectEmission` lights it.
+The cabinets beside a crossing and a signal are the game's own (`utilityElectricalBox_01Prefab`).
+
+## At a station and a tunnel (data/railside.glb)
+Made by a script out of boxes and round bars, with one small picture for all colours. `Portal` and `Wings` (the walls along the cutting before it)
+stand at the place where the ground closes over the line, looking out of the tunnel, for a hole of 6 by 6 m. On a platform, with the floor at 0:
+`Lamp` (`LampW` white), `Bench`, `Shelter`, `Clock` with its hands `HandH` and `HandM`.
 
 ## Materials
 | Material | Kind | Used on |
@@ -173,6 +188,8 @@ pole), `Buffer`, `Relay`, `Sleepers`, `FenceWire` and `FenceOld` (8 m, stretched
 | `D8Cart` | own atlas 2048 | cart and both kits |
 | `D8Barrier` | own atlas 1024 | barrier |
 | `Lamp` | own, emission enabled with the lit colour | lamp lenses |
+| `D8_crossing`, `D8_trackside` | own sheets 2048 (albedo, normal; metallic/smoothness 1024), with a fine normal map over it for who is near | everything in `d8rails_side` |
+| `LampA`, `LampB`, `LampG`, `LensDead` | own, a lens with a pattern; dark until it is lit, `LensDead` never burns | lamps of masts, arms and signals |
 
 `Game:<name>` is the exact name of a material in the game (all on the game's `Game/Entity Tint Mask` shader, except
 the two glass ones on `Game/Transparent`). Where they live in the game's addressables

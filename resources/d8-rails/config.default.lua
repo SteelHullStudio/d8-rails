@@ -346,8 +346,9 @@ Config = {
             Slant = 35,             -- a road at a smaller angle than this gets signs only
             Signs = { 80, 160 },    -- metres before it where a warning sign stands
             Fence = 6,              -- metres of fence beside the outermost posts; 0: none
-            -- the planks are 'wood', 'concrete' or 'asphalt'; Road = false: no asphalt over the ground. Look = false: neither
-            Look = { Planks = 'wood', Edge = 'concrete', Road = true },
+            -- the planks are 'wood', 'concrete' or 'asphalt'; Deck: worn baulks with bolts on those of wood, for who is near.
+            -- Road = false: no asphalt over the ground. Look = false: none of it
+            Look = { Planks = 'wood', Edge = 'concrete', Road = true, Deck = true },
         },
         -- What stands along the line, worked out when the world is made. Dressing = false: nothing.
         Dressing = {
@@ -412,7 +413,8 @@ Config = {
     -- player. Far: metres, at most; small things are gone sooner. PerFrame: new things a frame, Squares: pieces of the
     -- map looked at a frame; lower is lighter and slower to appear. Enabled = false: nothing of it (arms and lamps too).
     -- Lamps: how many lamps on platforms may burn at once near a player, Night: from which hour to which.
-    Railside = { Enabled = true, Far = 300, PerFrame = 3, Squares = 6, Lamps = 12, Night = { 19, 6 } },
+    -- Broken: which part of the posts, arms, signs, fences and poles stands there broken, 0 to 1.
+    Railside = { Enabled = true, Far = 300, PerFrame = 3, Squares = 6, Lamps = 12, Night = { 19, 6 }, Broken = 0.15 },
 
     -- The signals of the world's railway: red while a train is on the piece they guard. Tick: seconds between two looks.
     Signals = { Enabled = true, Tick = 1 },
