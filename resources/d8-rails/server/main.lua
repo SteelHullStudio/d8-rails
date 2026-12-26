@@ -183,7 +183,7 @@ end
 local function saveWrecks()
     local repaired = {}
     for id, w in pairs(RailsState.wrecks) do
-        if w.repairedAt and not w.first then -- the first ones keep that themselves (firstwreck.lua)
+        if w.repairedAt and not w.first and not w.burnt then -- the first ones keep that themselves (firstwreck.lua)
             repaired[id] = w.repairedAt
         end
     end

@@ -449,6 +449,7 @@ RegisterNetEvent('d8-rails:control', {
         throttle = 0
         cruiseKmh = false
     end
+    throttle, cruiseKmh = D8Rails.WornControl(RailsEngineShare(trainId), throttle, cruiseKmh)
 
     SetTrainControl(trainId, {
         throttle = throttle,
@@ -1078,6 +1079,7 @@ function RailsCanPickUp(tid, idx, source)
     if RailsHasPassengers and RailsHasPassengers(tid, idx) then return false, 'Passengers are still seated inside.' end
     if RailsHasGunner and RailsHasGunner(tid, idx) then return false, 'Someone is manning the turret.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
+    if RailsWearInfo(tid, idx) then return false, 'It is damaged: repair it first.' end
     if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end
     if D8Rails.HasStorage(carType) and RailsGetCartStorageItems then
         local items = RailsGetCartStorageItems(tid, idx)
@@ -1362,7 +1364,7 @@ function tellHud(source, trainId)
     if not kmh then return end
     if st.back then reverse = not reverse end
     local fuel, most, minutes = st.fuel or 0, st.maxFuel or 1000, RailsFuelMinutes(st)
-    local lights = st.lights == true
+    local lights, health = st.lights == true, RailsWearInfo(trainId, driverCar(GetTrain(trainId), st))
     if RailsGameReads and RailsGameReads(source) then
         -- as the bar shows them: whole percents and minutes
         local percent = math.floor((most > 0 and fuel / most or 0) * 100 + 0.5)
@@ -1370,9 +1372,9 @@ function tellHud(source, trainId)
         local last, now = hudSent[source], GetGameTimer()
         if last and now - last.at < 5000 and last.train == trainId and last.percent == percent and last.left == left
             and last.empty == (fuel <= 0) and last.reverse == reverse and last.lights == lights and last.derailed == derailed
-            and last.count == count then return end
+            and last.count == count and last.health == health then return end
         hudSent[source] = { at = now, train = trainId, percent = percent, left = left, empty = fuel <= 0, reverse = reverse,
-            lights = lights, derailed = derailed, count = count }
+            lights = lights, derailed = derailed, count = count, health = health }
     end
     TriggerClientEvent('d8-rails:hud', source, {
         trainId = trainId,
@@ -1388,6 +1390,7 @@ function tellHud(source, trainId)
         lights = lights,
         derailed = derailed,
         cars = count,
+        health = health,
     })
 end
 

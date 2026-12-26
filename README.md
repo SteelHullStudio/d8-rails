@@ -272,6 +272,43 @@ Weapons, tools and other items with quality keep it in a mine cart: each quality
 
 Cargo in a mine cart survives a restart or a crash and is never doubled by one. The game saves what players carry only every 30 seconds, so what was loaded in the last half minute before a crash is not in the cart afterwards, and unloading takes two seconds: the cargo leaves the save before the player gets it.
 
+### Damage, breakdowns and repairs (`Config.Damage`)
+
+On by default; `Damage.Enabled = false` switches all of it off, and then nothing of it runs. Every setting can also be set in `day8.cfg`, for example `d8-rails.Damage.Explode false`.
+
+**What stands on the track.** A train breaks what it can: `speed x BlockDamagePerKmh` for a train of 20 t, more for a heavy one. A car wreck, a fence or a tree flies apart and slows the train down a little; a boulder, a wall of concrete or steel stops it hard (`Hard` says how much stronger than its health a material is). What stands in a land claim, a protected area or at a trader stays whole: the train stops in front of it (`RespectClaims`). The track itself, its bed, bridges, tunnels and platforms are never damaged, and a door or gate over the track is left alone. This needs a Day8Core with `GetTrainObstacles`; with an older one trains go through blocks, as before.
+
+**Health.** Every car has its own (`MaxHealth` for locomotives, `CarHealth` for the others, `PerModel` per kind), and keeps it when trains are coupled or parted and over a restart. Hitting something, another train or the end of the track above `SafeKmh`, and derailing cost health.
+
+| Health of the locomotive | What happens |
+|---|---|
+| above 60 % | nothing |
+| 60 to 30 % | grey smoke, 80 % of its power |
+| 30 to 10 % | black smoke, half its power, and the engine stalls now and then |
+| below 10 % | the engine is off |
+| 0 % | fire for `FireSeconds`, then it explodes: the more fuel, the bigger. With an empty tank it only burns out. |
+
+A burnt-out car stays on the track and can still be pushed and towed. After `WreckMinutes` a locomotive is put beside the track, where both repair kits bring it back; a wagon is taken away. On a server without player killing the explosion does not hurt players. A parked train takes no damage unless `WhenParked = true`.
+
+**Repairs.** Hold a repair tool and press Use at the car: each time one forged iron for 5 % of its health, up to `ToolMaxPercent` (60). The rest takes a **Locomotive Engine Repair Kit** (wagons: a **Running-Gear Repair Kit**), a burnt-out car both. A damaged car cannot be picked up. The bar in the cab and the prompt at the car show how much of it is whole.
+
+**From another resource.** `Config.DamageCheck = { resource = 'my-server', export = 'TrainBlow' }` names an export that is asked about every blow:
+
+```lua
+-- no damage at our own depot, half of it for everybody else
+exports('TrainBlow', function(trainId, car, amount, cause, driver)
+    if isAtDepot(trainId) then return false end
+    return amount / 2
+end)
+
+-- a mechanic repairs 1000 health
+exports['d8-rails']:RepairTrain(trainId, 1000)
+
+AddEventHandler('d8-rails:trainDisabled', function(trainId, car)
+    -- call for help
+end)
+```
+
 ## What you hear and see
 
 Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
@@ -325,6 +362,9 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `DeleteManagedTrain(trainId)` | Unseats any driver, cleans up state, and removes the train. |
 | `GetTrainState(trainId)` | Returns `GetTrain(trainId)` enriched with `fuel`, `maxFuel`, `lights`, `driver`, and `meta`. |
 | `SetTrainFuel(trainId, amount)` / `GetTrainFuel(trainId)` | Sets or reads locomotive fuel (`fuel, maxFuel`). |
+| `GetTrainHealth(trainId, car)` | Health and most health of a car; without `car` the first locomotive. |
+| `SetTrainHealth(trainId, health, car)` | Sets it; `0` destroys the car. `true`, or `false`. |
+| `DamageTrain(trainId, amount, { cause, by, car })` / `RepairTrain(trainId, amount, car)` | Hurts or repairs a car (without `amount`: makes it whole). The health after it, or `nil, reason`. |
 | `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
 | `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
 | `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). When the same piece already lies there (or, with `attach`, is already joined to that end), returns that one: `pieceId, nil, true`. `options.persist = false` keeps the piece out of the save (track laid for a while, gone after a restart). |
@@ -365,6 +405,9 @@ Stations:
 - `d8-rails:trainDeleted(trainId)`
 - `d8-rails:driverEntered(source, trainId)`
 - `d8-rails:driverExited(source, trainId)`
+- `d8-rails:trainDamaged(trainId, car, amount, health, maxHealth, cause, driver)`: `cause` is `block`, `train`, `track`, `derailed`, `vehicle`, `zombie`, `animal`, `explosion` or what a script said
+- `d8-rails:trainDisabled(trainId, car)`: the engine gave out; `d8-rails:trainDestroyed(trainId, car, driver)`; `d8-rails:trainRepaired(trainId, car, health, maxHealth)`
+- `d8-rails:trainHitBlock(trainId, block, kmh, broken)`: `block` has `x`, `y`, `z` and `name`
 - `d8-rails:wreckRepaired(source, wreckId, trainId)`
 - `d8-rails:trackPlaced(source, pieceId, prefab, pos, yaw)`
 - `d8-rails:trackRemoved(source, pieceId, prefab)`

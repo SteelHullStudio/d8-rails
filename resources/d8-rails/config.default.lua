@@ -420,6 +420,51 @@ Config = {
     Effects = { Sounds = true, Volume = 1, Smoke = true },
 
     -- =========================================================================
+    -- Damage: trains break what stands on the track, wear, break down, burn and can be repaired
+    -- =========================================================================
+    -- Every setting can also be set in day8.cfg, as d8-rails.Damage.<name>.
+    Damage = {
+        -- false: nothing of this runs, trains go through blocks and never wear
+        Enabled = true,
+        -- the train breaks what stands on the track, and stops against what is too strong for it (needs a Day8Core with
+        -- GetTrainObstacles; with an older one trains go through blocks as before)
+        ToBlocks = true,
+        -- the train has health and can break down
+        ToTrain = true,
+        -- false: at 0 % it only stops, without fire or explosion
+        Explode = true,
+        -- the time to get away before the explosion
+        FireSeconds = 15,
+        -- health of a locomotive and of any other car; per kind: PerModel = { minecart = 400 }
+        MaxHealth = 5000,
+        CarHealth = 2500,
+        PerModel = { minecart = 800 },
+        -- what a train of 20 t breaks for every km/h (a heavier one more): at 60 km/h blocks up to 2400 health
+        BlockDamagePerKmh = 40,
+        -- how much stronger than its health a block is, by a part of the name of its material
+        Hard = { boulder = 8, stone = 4, concrete = 2, ore = 6, steel = 1.5 },
+        -- everything a train suffers times this; up to SafeKmh a bump does nothing
+        TrainDamageScale = 1.0,
+        SafeKmh = 10,
+        -- land claims, protected areas and traders stay whole: the train stops in front of what stands on the track there
+        RespectClaims = true,
+        -- true: a parked train that is run into is damaged too
+        WhenParked = false,
+        -- with a full tank; an empty one only burns out. FuelScale: how much the fuel counts.
+        Explosion = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 },
+        -- true: the cars beside it can catch fire from the explosion as well
+        Chain = false,
+        -- then a wreck is put beside the track (a wagon is taken away); 0: never
+        WreckMinutes = 60,
+        -- with a repair tool in hand: Count of Item for Percent of health, up to ToolMaxPercent; the rest takes an engine
+        -- repair kit (wagons: a running-gear kit), a wreck both
+        Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true },
+    },
+    -- Another resource may change or stop a blow: DamageCheck = { resource = 'my-server', export = 'TrainBlow' }, called with
+    -- (trainId, car, amount, cause, driver); it returns false (no damage) or another amount.
+    DamageCheck = false,
+
+    -- =========================================================================
     -- Collisions: a moving train or cart hits what stands on the track in front of it
     -- =========================================================================
     Collision = {

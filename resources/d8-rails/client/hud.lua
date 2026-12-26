@@ -42,7 +42,7 @@ function RailsHudUpdateCab(reverse)
         data = {
             trainId = told.trainId, speedKmh = kmh, throttle = throttle, brake = brake,
             reverse = reverse, handbrake = handbrake, cruiseKmh = cruise > 0 and cruise or false,
-            fuel = told.fuel, maxFuel = told.maxFuel, fuelMinutes = told.fuelMinutes, lights = told.lights,
+            fuel = told.fuel, maxFuel = told.maxFuel, fuelMinutes = told.fuelMinutes, lights = told.lights, health = told.health,
             derailed = derailed or told.derailed == true, cars = told.cars,
         },
     })
@@ -57,7 +57,7 @@ function RailsHudShowCab(data)
         local full = (told.maxFuel or 0) > 0 and (told.fuel or 0) / told.maxFuel or 0
         local minutes = tonumber(told.fuelMinutes)
         toldLook = ('%d|%.0f|%s|%s|%s'):format(told.trainId or 0, full * 100,
-            minutes and (minutes < 1 and '<1' or ('%.0f'):format(minutes)) or '-', tostring(told.lights), tostring(told.derailed))
+            minutes and (minutes < 1 and '<1' or ('%.0f'):format(minutes)) or '-', tostring(told.lights) .. tostring(told.health), tostring(told.derailed))
         return RailsHudUpdateCab()
     end
     shownAt, reverser = nil, nil

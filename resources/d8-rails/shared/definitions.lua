@@ -866,7 +866,17 @@ end
 -- The prompt for a car from the server's look info. keys = { cab, couple, pickup } labels; canPickupHere: the
 -- player's hand lets right-click pick up (empty, or a rail car item). Returns the text and what the use key does:
 -- 'refuel', 'cab', 'storage' or nil.
-function D8Rails.LookPrompt(info, keys, canPickupHere)
+--- What a worn engine makes of the driver's wish (Config.Damage): share is how much of its power is left. The driver's own
+--- game works it out too, so the train does the same there.
+function D8Rails.WornControl(share, throttle, cruise)
+    if share >= 1 then return throttle, cruise end
+    if share <= 0 then return 0, false end
+    local top = (Config.Locomotive and tonumber(Config.Locomotive.MaxSpeedKmh)) or 40
+    return throttle * share, cruise and math.min(cruise, top * share) or cruise
+end
+
+-- tool: the player holds a repair tool.
+function D8Rails.LookPrompt(info, keys, canPickupHere, tool)
     local parts, use = {}, nil
     keys = keys or {}
     local function add(s) parts[#parts + 1] = s end
@@ -874,6 +884,9 @@ function D8Rails.LookPrompt(info, keys, canPickupHere)
         return 'Derailed  ·  [{key}] Put back on the track', 'rerail'
     end
     local label = D8Rails.CarLabel(info.kind)
+    if info.wreck then return label .. ': burnt out  ·  [{key}] Repair (both repair kits)', 'repair' end
+    if info.wear and tool then return label .. ': ' .. info.wear .. '%  ·  [{key}] Repair', 'repair' end
+    if info.wear then add(info.wear .. '% whole') end
     if info.loco then
         if info.occupied then
             if (info.freeSeats or 0) > 0 then

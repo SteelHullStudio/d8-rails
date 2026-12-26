@@ -134,11 +134,15 @@ local function predictControl()
     if type(PredictTrainControl) ~= 'function' then return end
     local braked = GetGameTimer() < heldUntil
     local pulls = not braked and not RailsHudOutOfFuel()
+    local throttle, cruise = D8Rails.WornControl(RailsWornShare(seatedTrain), pulls and ctl.throttle or 0, pulls and ctl.cruiseKmh)
     PredictTrainControl(seatedTrain, {
-        throttle = pulls and ctl.throttle or 0, brake = braked and math.max(ctl.brake, heldBrake) or ctl.brake,
-        reverse = ctl.reverse, handbrake = ctl.handbrake, cruiseKmh = pulls and ctl.cruiseKmh, car = seatedCarIdx,
+        throttle = throttle, brake = braked and math.max(ctl.brake, heldBrake) or ctl.brake,
+        reverse = ctl.reverse, handbrake = ctl.handbrake, cruiseKmh = cruise, car = seatedCarIdx,
     })
 end
+
+--- The engine of this train lost or won power: the train in this game follows at once.
+function RailsControlAgain(trainId) if seatedTrain and trainId == seatedTrain then predictControl() end end
 
 local function endPrediction()
     if seatedTrain and type(PredictTrainControl) == 'function' then PredictTrainControl(seatedTrain, nil) end
@@ -1165,6 +1169,9 @@ AddEventHandler('interactionPressed', function(id)
         TriggerServerEvent('d8-rails:enterPassenger', look.trainId, look.carIndex)
     elseif look.use == 'rerail' then
         TriggerServerEvent('d8-rails:rerail', look.trainId)
+    elseif look.use == 'repair' then
+        TriggerServerEvent('d8-rails:repair', look.trainId, look.carIndex)
+        lookAskedMs = GetGameTimer() - 1000 -- and see how it is now
     end
 end)
 
@@ -1385,13 +1392,14 @@ function RailsUpdateLook()
     end
     if not lookInfo or lookInfo.trainId ~= look.trainId or lookInfo.carIndex ~= look.carIndex then return end
     local canPickHere = heldName == nil or (heldEntry ~= nil and heldEntry.kind == 'car')
-    if look.info ~= lookInfo or look.pick ~= canPickHere then
-        look.info, look.pick = lookInfo, canPickHere
+    local tool = heldName ~= nil and heldName:find('^meleeToolRepair') ~= nil
+    if look.info ~= lookInfo or look.pick ~= canPickHere or look.tool ~= tool then
+        look.info, look.pick, look.tool = lookInfo, canPickHere, tool
         look.text, look.use = D8Rails.LookPrompt(lookInfo, {
             cab = boundKey('d8rail_cab', keys.EnterCab or 'F'),
             couple = boundKey('d8rail_couple', keys.Couple or 'K'),
             pickup = boundKey('d8rail_remove', keys.Remove or 'MOUSE_RIGHT'),
-        }, canPickHere)
+        }, canPickHere, tool)
     end
     local text = look.text
     if text == '' then

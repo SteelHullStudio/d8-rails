@@ -31,6 +31,8 @@ function RailsSpawnWreck(def)
         repairedAt = nil,
         owner = def.owner, -- a player's first wreck: only for them, their friends and staff
         first = def.first,
+        car = def.car, -- the locomotive it was, when a train was destroyed (damage.lua)
+        burnt = def.burnt,
     }
 
     RailsAddPoint('d8rails:wreck:' .. tostring(def.id), {
@@ -149,7 +151,7 @@ local function repairWreck(source, wreckId)
 
                     RailsRemoveWreck(wreckId)
                     -- the kits pay for a new locomotive, even when an older one stands on the same spot
-                    local trainId, spawnErr = RailsSpawnTrainInternal({ 'shunter' }, tp, {
+                    local trainId, spawnErr = RailsSpawnTrainInternal({ w.car and D8Rails.CarDef(w.car) and w.car or 'shunter' }, tp, {
                         owner = GetPlayerSteamId(source),
                         persist = true,
                         reuse = false,
@@ -166,6 +168,7 @@ local function repairWreck(source, wreckId)
 
                     w.repairedAt = os.time()
                     RailsMarkDirty('wrecks')
+                    if w.burnt then RailsBurntDone(wreckId) end
                     if w.first then
                         RailsFirstWreckDone(w.owner)
                         RailsSaveAll(false) -- the locomotive is in the save when the wreck leaves it
@@ -233,7 +236,8 @@ RegisterCommand('railwreck', function(source, args)
         if not best then SendChatMessage(source, 'railwreck: no wreck within 10 m.') return end
         RailsRemoveWreck(best.id)
         if best.first then RailsFirstWreckDone(best.owner) end
-        SendChatMessage(source, 'Wreck removed.' .. (best.first and '' or ' One from Config.Wrecks is back after a restart; take it out of the list too.'))
+        if best.burnt then RailsBurntDone(best.id) end
+        SendChatMessage(source, 'Wreck removed.' .. ((best.first or best.burnt) and '' or ' One from Config.Wrecks is back after a restart; take it out of the list too.'))
         return
     end
     local modelMap = {

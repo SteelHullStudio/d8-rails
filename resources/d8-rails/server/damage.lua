@@ -1,0 +1,486 @@
+-- d8-rails damage: every car has health, kept with the car itself (RailsState.cars), so it stays right when trains join and
+-- split. A worn locomotive smokes and pulls less, a destroyed one burns, explodes and stays on the track as a wreck that can
+-- be pushed, towed or repaired. The server decides all of it; a game only shows it (client/damage.lua) and hears one short
+-- message when a car comes to another stage. Config.Damage; Enabled = false: nothing of this runs.
+-- What stands on the track is server/obstacles.lua.
+
+local max, min, floor = math.max, math.min, math.floor
+
+local STANDARD = {
+    Enabled = true, ToBlocks = true, ToTrain = true, Explode = true, FireSeconds = 15,
+    MaxHealth = 5000, CarHealth = 2500, BlockDamagePerKmh = 40, TrainDamageScale = 1.0, SafeKmh = 10,
+    RespectClaims = true, WhenParked = false, WreckMinutes = 60, Chain = false,
+}
+local BLAST = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 }
+local REPAIR = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true }
+
+--- One setting of Config.Damage, or what it is when it is not there.
+function RailsDamageSet(key)
+    local own = Config.Damage
+    if own == false then return key ~= 'Enabled' and STANDARD[key] or false end
+    if type(own) == 'table' and type(own[key]) == type(STANDARD[key]) then return own[key] end
+    return STANDARD[key]
+end
+local C = RailsDamageSet
+
+local function part(name, standard, key)
+    local own = type(Config.Damage) == 'table' and type(Config.Damage[name]) == 'table' and Config.Damage[name] or nil
+    if own and type(own[key]) == type(standard[key]) then return own[key] end
+    return standard[key]
+end
+
+local function on() return C('Enabled') and C('ToTrain') end
+
+-- ---- health ----
+
+local function most(car)
+    local kind = car.type
+    local own = type(Config.Damage) == 'table' and type(Config.Damage.PerModel) == 'table' and tonumber(Config.Damage.PerModel[kind]) or nil
+    if own then return max(1, own) end
+    return max(1, car.loco and C('MaxHealth') or C('CarHealth'))
+end
+
+-- 0 whole, 1 grey smoke, 2 black smoke, 3 the engine is off, 4 burning, 5 a burnt-out wreck
+local burning = {} -- car id -> { at, by }
+local function stageOf(car, rec)
+    if not rec or not rec.health and not rec.wreck then return 0 end
+    if burning[car.id] then return 4 end
+    if rec.wreck then return 5 end
+    local share = (rec.health or most(car)) / most(car)
+    return share > 0.6 and 0 or share > 0.3 and 1 or share > 0.1 and 2 or 3
+end
+
+-- The car a call about a train means: the one asked for, else its first locomotive, else its first car.
+local function pick(trainId, index)
+    local live = GetTrain(tonumber(trainId) or -1)
+    if not live or not live.cars then return nil end
+    if index then return live.cars[index], index, live end
+    for i, c in ipairs(live.cars) do if c.loco then return c, i, live end end
+    return live.cars[1], 1, live
+end
+
+--- Health and most health of a car; nil when there is no such train.
+function RailsCarHealth(trainId, index)
+    local car = pick(trainId, index)
+    if not car then return nil end
+    local rec = car.id and RailsState.cars[car.id]
+    local top = most(car)
+    if rec and rec.wreck then return 0, top end
+    return rec and rec.health or top, top
+end
+
+local PULLS = { [0] = 1, 0.8, 0.5, 0, 0, 0 }
+local shares, told = {}, {} -- train -> how much of its power is left; train -> what the games were told of it
+
+-- Works out how much a train still pulls, and tells the games when a car of it came to another stage.
+local function weigh(trainId)
+    local live = GetTrain(trainId)
+    if not live or not live.cars then
+        if told[trainId] then TriggerClientEvent('d8-rails:worn', -1, trainId, false) end
+        shares[trainId], told[trainId] = nil, nil
+        return 1
+    end
+    local engines, pulls, cars, key = 0, 0, {}, {}
+    for i, car in ipairs(live.cars) do
+        local stage = stageOf(car, car.id and RailsState.cars[car.id])
+        if car.loco then engines, pulls = engines + 1, pulls + PULLS[stage] end
+        if stage > 0 then
+            local n = #cars + 1
+            cars[n], key[n] = { i, stage, car.id }, i .. ':' .. stage .. ':' .. tostring(car.id)
+        end
+    end
+    local share = engines > 0 and pulls / engines or 1
+    shares[trainId] = share
+    local what = #cars > 0 and table.concat(key, ' ') or nil
+    if what ~= (told[trainId] and told[trainId].key) then
+        told[trainId] = what and { key = what, cars = cars, share = share } or nil
+        TriggerClientEvent('d8-rails:worn', -1, trainId, what and { cars = cars, share = share } or false)
+        if RailsFxTouch then RailsFxTouch(trainId) end
+    end
+    return share
+end
+
+--- How much of its power a train still has, 0 to 1.
+function RailsEngineShare(trainId)
+    if not on() then return 1 end
+    return shares[trainId] or weigh(trainId)
+end
+
+local function again(trainId)
+    if trainId and on() then shares[trainId] = nil weigh(trainId) end
+end
+AddEventHandler('trainCoupled', function(trainId, joined) shares[joined] = nil if told[joined] then told[joined] = nil TriggerClientEvent('d8-rails:worn', -1, joined, false) end again(trainId) end)
+AddEventHandler('trainUncoupled', function(trainId, new) again(trainId) again(new) end)
+AddEventHandler('d8-rails:trainSpawned', again)
+AddEventHandler('d8-rails:trainDeleted', function(trainId) shares[trainId] = nil if told[trainId] then told[trainId] = nil TriggerClientEvent('d8-rails:worn', -1, trainId, false) end end)
+
+RegisterNetEvent('d8-rails:wornHello', { rate = 1, burst = 3, maxBytes = 64 }, function()
+    for trainId, t in pairs(told) do TriggerClientEvent('d8-rails:worn', source, trainId, { cars = t.cars, share = t.share }) end
+end)
+
+-- Another resource may stop a blow or change it: Config.DamageCheck = { resource, export }, called with the train, the number
+-- of the car, the amount, the cause and who did it; false: no damage, a number: that much.
+local function asked(trainId, index, amount, cause, by)
+    local c = Config.DamageCheck
+    if type(c) ~= 'table' or type(c.resource) ~= 'string' or type(c.export) ~= 'string' then return amount end
+    if type(GetResourceState) == 'function' and GetResourceState(c.resource) ~= 'started' then return amount end
+    local ok, answer = pcall(function() local e = exports[c.resource] return e[c.export](e, trainId, index, amount, cause, by) end)
+    if ok and answer == false then return 0 end
+    return ok and type(answer) == 'number' and max(0, answer) or amount
+end
+
+local ignite
+
+--- Hurts a car. opts: { cause, by, car }. Its health after it, or nil and why not.
+function RailsDamageTrain(trainId, amount, opts)
+    opts = type(opts) == 'table' and opts or {}
+    if not on() then return nil, 'damage to trains is switched off' end
+    local car, index, live = pick(trainId, tonumber(opts.car))
+    if not car or not car.id then return nil, 'no such train' end
+    amount = floor(asked(trainId, index, tonumber(amount) or 0, opts.cause, opts.by) * C('TrainDamageScale') + 0.5)
+    local rec, top = RailsCar(car), most(car)
+    if rec.wreck or burning[car.id] then return 0 end
+    local before = rec.health or top
+    if amount <= 0 then return before end
+    local stage = stageOf(car, rec)
+    rec.health = max(0, before - amount)
+    RailsMarkDirty('trains')
+    TriggerEvent('d8-rails:trainDamaged', trainId, index, before - rec.health, rec.health, top, opts.cause, opts.by)
+    local st = RailsState.trains[trainId]
+    if rec.health <= 0 then
+        ignite(trainId, index, car, rec, opts.by)
+    elseif stageOf(car, rec) > stage then
+        local now = stageOf(car, rec)
+        if st and st.driver and car.loco then
+            Notify(st.driver, now == 3 and 'The engine gave out: repair the locomotive or have it towed.' or now == 2 and 'The locomotive is badly damaged: half its power is left.' or 'The locomotive is damaged and pulls less.', { type = 'error' })
+        end
+        if now == 3 then TriggerEvent('d8-rails:trainDisabled', trainId, index) end
+    end
+    again(trainId)
+    if RailsEngineShare(trainId) <= 0 and live.cars then
+        local _, _, brake, _, reverse, handbrake = D8Rails.Motion(trainId)
+        SetTrainControl(trainId, { throttle = 0, brake = brake or 0, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false })
+    end
+    return rec.health
+end
+
+--- Repairs a car: amount of health, or nil for all of it. Its health after it, or nil and why not.
+function RailsRepairTrain(trainId, amount, index)
+    local car, i = pick(trainId, tonumber(index))
+    if not car or not car.id then return nil, 'no such train' end
+    if burning[car.id] then return nil, 'it is on fire' end
+    local rec, top = RailsCar(car), most(car)
+    local before = rec.wreck and 0 or rec.health or top
+    local after = min(top, before + (tonumber(amount) or top))
+    if after <= before then return before end
+    rec.health, rec.wreck, rec.deadAt = after < top and after or nil, nil, nil
+    RailsMarkDirty('trains')
+    again(trainId)
+    TriggerEvent('d8-rails:trainRepaired', trainId, i, after, top)
+    return after
+end
+
+-- ---- what hurts a train ----
+
+local function leading(trainId)
+    local kmh = D8Rails.Motion(trainId)
+    local live = GetTrain(trainId)
+    return kmh and kmh < 0 and live and live.cars and #live.cars or 1
+end
+
+local function blow(kmh) return max(0, kmh - C('SafeKmh')) * C('BlockDamagePerKmh') * 0.5 end
+
+AddEventHandler('trainCollided', function(trainId, other, kmh)
+    kmh = tonumber(kmh) or 0
+    if not on() or kmh <= C('SafeKmh') then return end
+    local cause = other ~= -1 and 'train' or RailsObstacleHit and RailsObstacleHit(trainId, kmh) and 'block' or 'track'
+    local st = RailsState.trains[trainId]
+    local by = st and st.driver
+    local speed, theirs = D8Rails.Motion(trainId), other ~= -1 and D8Rails.Motion(other) or nil
+    local live = GetTrain(trainId)
+    -- which end was hit: the one nearest to the other train, else the one that goes first
+    local mine = leading(trainId)
+    if other ~= -1 and live and live.front and live.rear then
+        local o = GetTrain(other)
+        if o and o.front and o.rear then
+            local function near(p) return min(RailsDist3(p, o.front), RailsDist3(p, o.rear)) end
+            mine = near(live.front) <= near(live.rear) and 1 or #live.cars
+            local function back(p) return min(RailsDist3(p, live.front), RailsDist3(p, live.rear)) end
+            -- one that stood still did nothing wrong
+            local stood = not (RailsState.trains[other] and RailsState.trains[other].driver) and math.abs(theirs or 0) < 1 
+            if C('WhenParked') or not stood then RailsDamageTrain(other, blow(kmh), { cause = 'train', by = by, car = back(o.front) <= back(o.rear) and 1 or #o.cars }) end
+        end
+    end
+    RailsDamageTrain(trainId, blow(kmh), { cause = cause, by = by, car = mine })
+end)
+AddEventHandler('trainDerailed', function(trainId, kmh) if on() then RailsDamageTrain(trainId, blow(tonumber(kmh) or 0), { cause = 'derailed', car = leading(trainId) }) end end)
+AddEventHandler('d8-rails:trainHit', function(trainId, kind, _, kmh)
+    if not on() or kind == 'player' then return end
+    RailsDamageTrain(trainId, kind == 'vehicle' and blow(kmh) * 0.5 or max(0, kmh - C('SafeKmh')) * 0.5, { cause = kind, car = leading(trainId) })
+end)
+
+-- A badly damaged engine stalls now and then, for some seconds.
+local stalls = {}
+CreateThread(function()
+    while true do
+        Wait(5000)
+        if on() and next(told) then
+            for trainId, t in pairs(told) do
+                local st = RailsState.trains[trainId]
+                if t.share <= 0 then -- a script may still ask for power
+                    local _, throttle, brake, cruise, reverse, handbrake = D8Rails.Motion(trainId)
+                    if throttle and (throttle > 0 or cruise > 0) then SetTrainControl(trainId, { throttle = 0, brake = brake, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false }) end
+                end
+                if t.share > 0 and t.share <= 0.5 and st and st.driver and RailsHoldTrain then
+                    stalls[trainId] = (stalls[trainId] or 0) + 1
+                    if stalls[trainId] >= 6 + trainId % 4 then
+                        stalls[trainId] = 0
+                        RailsHoldTrain(trainId, 0, 2500)
+                        Notify(st.driver, 'The engine stalls.', { type = 'error', seconds = 2 })
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ---- fire, the blast and the wreck ----
+
+local function pvp() return type(GetConvarInt) ~= 'function' or GetConvarInt('gamepref_PlayerKillingMode', 3) ~= 0 end
+
+--- A blast at a place: { radius, blockDamage, entityDamage, by, trainId }. Blocks in land claims, protected areas and at
+--- traders stay whole (Config.Damage.RespectClaims); on a server without player killing no player is hurt.
+function RailsBlast(pos, o)
+    local radius = max(1, min(32, tonumber(o.radius) or 6))
+    TriggerClientEvent('d8-rails:blast', -1, { x = pos.x, y = pos.y, z = pos.z }, radius)
+    -- the balls stand on the ground instead of in it: what the track lies on stays. The middle is hit hardest.
+    if type(DamageBlocksInRadius) == 'function' and (o.blockDamage or 0) > 0 then
+        local ground, amount, keep = pos.y - D8Rails.RailTop, max(1, floor(o.blockDamage / 2)), { respectProtection = C('RespectClaims') }
+        local function ball(x, z, r) DamageBlocksInRadius(x, ground + r - 0.35, z, r, amount, keep) end
+        ball(pos.x, pos.z, radius)
+        ball(pos.x, pos.z, radius / 2)
+        for i = 1, 6 do ball(pos.x + math.cos(i * math.pi / 3) * radius / 2, pos.z + math.sin(i * math.pi / 3) * radius / 2, radius / 2) end
+    end
+    local hurts, reach = pvp(), radius * 1.5
+    for _, e in ipairs(GetEntitiesInArea(vector3(pos.x, pos.y, pos.z), reach, { 'zombie', 'animal', 'player', 'vehicle' }) or {}) do
+        local p = e.pos or pos
+        local dx, dz = p.x - pos.x, p.z - pos.z
+        local d = math.sqrt(dx * dx + dz * dz)
+        local force = 1 - 0.8 * min(1, d / reach)
+        local amount = floor((o.entityDamage or 0) * force + 0.5)
+        if amount >= 1 then
+            if e.kind == 'zombie' or e.kind == 'animal' then
+                local k = d > 0.1 and 9 * force / d or 0
+                if type(DamageEntity) == 'function' then DamageEntity(e.id, amount * 2, { type = 'heat', velocity = vector3(dx * k, 4 * force, dz * k), by = o.by }) end
+            elseif e.kind == 'vehicle' then
+                local v = type(GetVehicle) == 'function' and GetVehicle(e.id)
+                if v and type(v.health) == 'number' then SetVehicleHealth(e.id, max(1, v.health - amount * 3)) end
+            elseif hurts then
+                for _, src in ipairs(GetPlayers() or {}) do
+                    local who = GetPlayer(src)
+                    if who and who.entityId == e.id and not (type(IsPlayerSafe) == 'function' and IsPlayerSafe(src)) then
+                        DamagePlayer(src, amount, 'heat')
+                        RagdollPlayer(src, 1 + 2 * force, 600 * force)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function blowUp(carId, b)
+    burning[carId] = nil
+    local trainId, index, live = RailsFindCar(carId)
+    if not trainId then return end
+    local car, st = live.cars[index], RailsState.trains[trainId]
+    local rec, pos = RailsCar(car), GetTrainCarPosition(trainId, index)
+    rec.health, rec.wreck, rec.deadAt = 0, true, os.time()
+    -- the tank: the locomotives share it
+    local locos = 0
+    for _, c in ipairs(live.cars) do if c.loco then locos = locos + 1 end end
+    local fuel = 0
+    if car.loco and st and (st.fuel or 0) > 0 then
+        fuel = min(1, st.fuel / max(1, st.maxFuel or 1000))
+        st.fuel = st.fuel * (locos - 1) / locos
+    end
+    RailsMarkDirty('trains')
+    if RailsUnseatDriver and st and st.driver and (locos <= 1 or st.driverCarId == carId) then RailsUnseatDriver(st.driver, nil, 'the locomotive exploded') end
+    if pos and C('Explode') and fuel > 0.01 then
+        local size = 0.5 + 0.5 * min(2, fuel * part('Explosion', BLAST, 'FuelScale'))
+        RailsBlast(pos, { radius = part('Explosion', BLAST, 'Radius') * size, blockDamage = part('Explosion', BLAST, 'BlockDamage') * size, entityDamage = part('Explosion', BLAST, 'EntityDamage') * size, by = b.by })
+        -- what stands next to it is hurt; unless Chain, nothing else goes up in flames from it
+        for _, i in ipairs({ index - 1, index + 1 }) do
+            local other = live.cars[i]
+            if other and other.id then
+                local health = RailsCarHealth(trainId, i)
+                local hurt = part('Explosion', BLAST, 'BlockDamage') * size
+                RailsDamageTrain(trainId, C('Chain') and hurt or min(hurt, max(0, (health or 1) - 1)), { cause = 'explosion', by = b.by, car = i })
+            end
+        end
+    end
+    again(trainId)
+    TriggerEvent('d8-rails:trainDestroyed', trainId, index, b.by)
+end
+
+function ignite(trainId, index, car, rec, by)
+    local pos = GetTrainCarPosition(trainId, index)
+    if not C('Explode') or not car.loco then -- it only stops
+        rec.health, rec.wreck, rec.deadAt = 0, true, os.time()
+        TriggerEvent('d8-rails:trainDestroyed', trainId, index, by)
+        return
+    end
+    local seconds = max(0, C('FireSeconds'))
+    burning[car.id] = { at = GetGameTimer() + seconds * 1000, by = by }
+    for _, src in ipairs(GetPlayers() or {}) do
+        local p = GetPlayer(src)
+        if p and p.position and pos and RailsDist3(p.position, pos) < 30 then Notify(src, ('The locomotive is on fire: get away from it! It explodes in %d seconds.'):format(floor(seconds)), { type = 'error', seconds = 6 }) end
+    end
+    CreateThread(function()
+        while burning[car.id] and GetGameTimer() < burning[car.id].at do Wait(250) end
+        if burning[car.id] then blowUp(car.id, burning[car.id]) end
+    end)
+end
+
+-- After a while a wreck is put beside the track, so no line stays closed for ever: the locomotive waits there for both repair
+-- kits, a wagon is gone. Those beside the track are kept over a restart.
+local aside = {}
+local function keepAside() if Config.EnablePersistence then SetResourceKvp('d8rails:burnt', aside) end end
+function RailsWreckAside(carId)
+    local trainId, index, live = RailsFindCar(carId)
+    if not trainId then return false end
+    local car, rec = live.cars[index], RailsState.cars[carId] or {}
+    local pos, yaw = GetTrainCarPosition(trainId, index)
+    if car.loco and pos then
+        -- beside the track where there is room for it: here, or further on (in a tunnel or a cutting there is none)
+        local function free(x, y, z)
+            for up = 1, 3 do
+                local b = GetBlock(floor(x), floor(y) + up, floor(z))
+                if b and not D8Rails.IsNonSolidBlockName(b.name) then return false end
+            end
+            return true
+        end
+        local x, z, y, found = nil, nil, pos.y, false
+        for metres = 0, type(GetTrainLead) == 'function' and 100 or 0, 20 do
+            local at, way = pos, yaw or 0
+            if metres > 0 then at, way = GetTrainLead(trainId, metres) end
+            if not at then break end
+            for _, side in ipairs({ 4.6, -4.6 }) do
+                local px, pz = D8Rails.RotateXZ(at.x, at.z, side, 0, way or 0)
+                if not x or not found and free(px, at.y, pz) then
+                    x, z, y, yaw = px, pz, at.y, way or 0
+                    found = free(px, at.y, pz)
+                end
+            end
+            if found then break end
+        end
+        local def = { id = 'burnt_' .. tostring(carId) .. '_' .. tostring(rec.deadAt or 0), model = 'Wreck_Loco_Rusted', pos = { x = x, y = y - D8Rails.RailTop, z = z }, yaw = yaw or 0, owner = rec.owner, car = car.type, burnt = true }
+        if RailsSpawnWreck(def) then
+            aside[#aside + 1] = { id = def.id, pos = def.pos, yaw = def.yaw, owner = def.owner, car = def.car }
+            keepAside()
+        end
+    end
+    return RailsRemoveCars({ carId })
+end
+--- A wreck beside the track was repaired or taken away.
+function RailsBurntDone(id)
+    for i, w in ipairs(aside) do if w.id == id then table.remove(aside, i) keepAside() return end end
+end
+
+CreateThread(function()
+    while not RailsState.ready do Wait(500) end
+    local saved = Config.EnablePersistence and GetResourceKvp('d8rails:burnt') or nil
+    for _, w in ipairs(type(saved) == 'table' and saved or {}) do
+        if RailsSpawnWreck({ id = w.id, model = 'Wreck_Loco_Rusted', pos = w.pos, yaw = w.yaw, owner = w.owner, car = w.car, burnt = true }) then aside[#aside + 1] = w end
+    end
+    for trainId in pairs(RailsState.trains) do again(trainId) end
+    while true do
+        Wait(60000)
+        local minutes = C('WreckMinutes')
+        if on() and minutes > 0 then
+            local late = {}
+            for id, rec in pairs(RailsState.cars) do if rec.wreck and os.time() - (rec.deadAt or 0) >= minutes * 60 then late[#late + 1] = id end end
+            for _, id in ipairs(late) do RailsWreckAside(id) Wait(0) end
+        end
+    end
+end)
+
+-- ---- repairs ----
+
+local busy = {}
+local function repair(source, trainId, index)
+    local car = pick(trainId, index)
+    local health, top = RailsCarHealth(trainId, index)
+    if not car or not on() or busy[source] then return end
+    if burning[car.id] then Notify(source, 'It is on fire: get away!', { type = 'error' }) return end
+    if health >= top then Notify(source, 'This one is not damaged.') return end
+    local rec, percent = RailsCar(car), health / top * 100
+    local limit, item, count = part('Repair', REPAIR, 'ToolMaxPercent'), part('Repair', REPAIR, 'Item'), part('Repair', REPAIR, 'Count')
+    local engine, gear = D8Rails.Items.KitEngine, D8Rails.Items.KitRunningGear
+    local function done(after, why)
+        busy[source] = nil
+        Notify(source, after and ('%s: %d%%.'):format(D8Rails.CarLabel(car.type), floor(after / top * 100 + 0.5)) or tostring(why), { type = after and 'success' or 'error', seconds = 3 })
+    end
+    -- takes the items one after the other; what was taken comes back when one is missing
+    local function take(list, i, good, missing)
+        local want = list[i]
+        if not want then return good() end
+        TakeItem(source, want[1], want[2], function(ok)
+            if ok then return take(list, i + 1, good, missing) end
+            for k = 1, i - 1 do GiveItem(source, list[k][1], list[k][2]) end
+            missing()
+        end)
+    end
+    local function finish(list, amount) return function()
+        local after, why = RailsRepairTrain(trainId, amount, index)
+        if not after then for _, l in ipairs(list) do GiveItem(source, l[1], l[2]) end end
+        done(after, why)
+    end end
+    busy[source] = true
+    local kits = rec.wreck and { { engine, 1 }, { gear, 1 } } or { { car.loco and engine or gear, 1 } }
+    local function withKit()
+        if not part('Repair', REPAIR, 'Kit') then return done(nil, 'It cannot be repaired any further here.') end
+        take(kits, 1, finish(kits, nil), function()
+            done(nil, rec.wreck and 'A wreck needs a Locomotive Engine Repair Kit and a Running-Gear Repair Kit.'
+                or percent < limit and ('You need %d %s, or a repair kit.'):format(count, item) or ('From %d%% on it takes a repair kit.'):format(limit))
+        end)
+    end
+    if rec.wreck or not part('Repair', REPAIR, 'Tool') or percent >= limit then return withKit() end
+    local iron = { { item, count } }
+    take(iron, 1, finish(iron, min(top * part('Repair', REPAIR, 'Percent') / 100, max(1, top * limit / 100 - health))), withKit)
+end
+
+RegisterNetEvent('d8-rails:repair', { rate = 3, burst = 4, maxBytes = 64, args = { 'integer', 'integer' } }, function(trainId, index)
+    local source = source
+    local p, live = GetPlayer(source), GetTrain(trainId)
+    if not p or not p.position or not live or not live.cars or not live.cars[index] then return end
+    local at = GetTrainCarPosition(trainId, index)
+    if at and RailsDist3(at, p.position) <= 9 then repair(source, trainId, index) end
+end)
+AddEventHandler('playerDropped', function(player) if player and player.source then busy[player.source] = nil end end)
+
+--- What the look prompt says of a car: percent, and wreck.
+function RailsWearInfo(trainId, index)
+    if not on() then return nil end
+    local health, top = RailsCarHealth(trainId, index)
+    if not health or health >= top then return nil end
+    return floor(health / top * 100), health <= 0
+end
+
+exports('GetTrainHealth', function(trainId, car) return RailsCarHealth(trainId, tonumber(car)) end)
+exports('SetTrainHealth', function(trainId, health, car)
+    local now = RailsCarHealth(trainId, tonumber(car))
+    health = tonumber(health)
+    if not now or not health then return false end
+    if health > now then return RailsRepairTrain(trainId, health - now, car) ~= nil end
+    if health == now then return true end
+    local c = pick(trainId, tonumber(car))
+    local rec = RailsCar(c)
+    if not rec then return false end
+    if health <= 0 then return RailsDamageTrain(trainId, 1e9, { cause = 'script', car = car }) ~= nil end
+    rec.health = health
+    RailsMarkDirty('trains')
+    again(trainId)
+    return true
+end)
+exports('DamageTrain', function(trainId, amount, opts) return RailsDamageTrain(trainId, amount, opts) end)
+exports('RepairTrain', function(trainId, amount, car) return RailsRepairTrain(trainId, amount, car) end)

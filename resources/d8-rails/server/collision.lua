@@ -47,6 +47,7 @@ local function holdTrain(trainId, brake, ms)
     local st = RailsState.trains[trainId]
     if st and st.driver then RailsTellHold(st.driver, trainId) end
 end
+RailsHoldTrain = holdTrain
 
 -- 7DTD PlayerKillingMode: 0 no killing, 1 allies only, 2 strangers only, 3 everyone. Read every 30 s.
 local function pvpAllowed()

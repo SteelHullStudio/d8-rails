@@ -70,6 +70,7 @@ function RailsLookInfo(source, trainId, carIndex)
         info.owner, info.mine = owner, mine or nil
     end
     info.derailed = live.derailed == true or nil
+    info.wear, info.wreck = RailsWearInfo(trainId, carIndex)
     local p = GetPlayer(source)
     -- at a coupling K takes it apart; next to a gap it joins the cars
     info.canUncouple = (p and p.position and RailsCouplingAt(p.position) ~= nil) or nil
