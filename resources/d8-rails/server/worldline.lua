@@ -109,6 +109,10 @@ local function stretch(l, from, to)
             roads[#roads + 1] = one
         end
     end
+    if l.kept then
+        part.kept = {}
+        for i, k in ipairs(l.kept) do part.kept[i] = { k[1] - first, k[2] - first } end
+    end
     return part
 end
 
@@ -127,6 +131,13 @@ local function layWorld(pause)
     local options = { model = model(set), tolerance = set.Tolerance or 0.02, piece = set.Piece or 64, top = D8Rails.RailTop }
     local bridges, boxes, count = RailsBridgeSettings and RailsBridgeSettings(set.Bridges), {}, 0
     local function ground(x, z) return tonumber((GetTerrainHeight(x, z))) end
+    -- the roads that a script drew for this world and keeps in it (slip roads, cycle paths): no pillar on those either
+    if bridges then
+        local fine, drawn = pcall(GetWorldFile, 'roads')
+        if fine and type(drawn) == 'table' and type(drawn.roads) == 'table' then
+            for _, l in ipairs(plan.lines) do l.kept = RailsRoadsUnder(l, drawn.roads, bridges) pause() end
+        end
+    end
     local failed = {}
     local function lay(line, closed)
         if #line < 8 then return end

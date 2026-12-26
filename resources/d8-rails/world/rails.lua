@@ -214,7 +214,7 @@ AddWorldStep('ground', function(w)
     for i, line in ipairs(net.lines) do
         local crossings, fences, stretches = {}, W.FenceLine(line, near, fence, set.Bed, set.Slope), {}
         for j, c in ipairs(line.crossings) do
-            crossings[j] = { at = short(c.at), x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), angle = short(c.angle), width = c.width, kind = c.kind, over = short(c.over), level = c.level }
+            crossings[j] = { at = short(c.at), x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), angle = short(c.angle), width = c.width, wide = c.wide, drawn = c.drawn, kind = c.kind, over = short(c.over), level = c.level }
             if c.level then level = level + 1 else bridged = bridged + 1 end
         end
         for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most), road = s.road, water = s.water, roofs = s.roofs and #s.roofs > 0 and s.roofs or nil } end

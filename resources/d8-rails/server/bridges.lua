@@ -4,7 +4,7 @@
 --
 -- Every size is a setting: Config.World.Track.Bridges. false: no bridges are drawn.
 
-local min, max, floor, ceil, sqrt, sin, rad = math.min, math.max, math.floor, math.ceil, math.sqrt, math.sin, math.rad
+local min, max, floor, ceil, sqrt, sin, cos, rad, abs = math.min, math.max, math.floor, math.ceil, math.sqrt, math.sin, math.cos, math.rad, math.abs
 
 local STANDARD = {
     Enabled = true,
@@ -14,6 +14,9 @@ local STANDARD = {
     Posts = 2,                  -- metres between the posts of a railing
     Span = 24,                  -- metres between two pillars, at most (more over a wide road); 0: no pillars
     Pillar = 1.2,               -- how thick a pillar is
+    Clear = 1.5,                -- metres that stay free between a pillar and the edge of a road
+    -- how wide the roads are that a script drew for this world, when they do not say it themselves; Road: any other
+    Roads = { highway = 26, provincial = 17, village = 12, main = 17, lane = 7, slip = 6, ring = 8, cycle = 3, patch = 10, square = 20 }, Road = 8,
     Deck = 'concrete', Steel = 'metal', -- what it is made of: concrete, metal or wood
 }
 
@@ -41,8 +44,16 @@ local function lengths(places)
 end
 
 --- Where the pillars go between two ends: evenly, and out of the way of the roads underneath ({ from, to } each).
-function RailsBridgePillars(from, to, span, roads)
+function RailsBridgePillars(from, to, span, under)
     if span <= 0 or to - from <= span then return {} end
+    -- roads side by side with too little room between them for a pillar are one
+    local list, roads = {}, {}
+    for i, road in ipairs(under) do list[i] = road end
+    table.sort(list, function(a, b) return a[1] < b[1] end)
+    for _, road in ipairs(list) do
+        local last = roads[#roads]
+        if last and road[1] <= last[2] then last[2] = max(last[2], road[2]) else roads[#roads + 1] = { road[1], road[2] } end
+    end
     local count, out = ceil((to - from) / span - 0.01), {}
     for i = 1, count - 1 do
         local at = from + (to - from) * i / count
@@ -54,6 +65,53 @@ function RailsBridgePillars(from, to, span, roads)
         local free = at > from + 3 and at < to - 3 and (not out[1] or at - out[#out] > 3)
         for _, road in ipairs(roads) do if at > road[1] and at < road[2] then free = false end end
         if free then out[#out + 1] = at end
+    end
+    return out
+end
+
+--- Where the roads that a script drew ({ { line = { x, y, z, ... }, width or kind }, ... }) lie under the bridges of a line of the plan:
+--- { { from, to }, ... } in metres of its places, where no pillar fits. Also slip roads and cycle paths, which the plan does not know.
+function RailsRoadsUnder(line, roads, set)
+    local p, step, last = line.places, line.step, #line.places / 4 - 1
+    local cell, squares, spots = 32, {}, {}
+    for _, s in ipairs(line.stretches or {}) do if s.kind == 'bridge' and last > 0 then
+        for at = floor(s.from), ceil(s.to) do
+            local n = max(0, min(last, at / step))
+            local i = min(last - 1, floor(n))
+            local q, t = i * 4, n - i
+            local spot = { at = at, x = p[q + 1] + (p[q + 5] - p[q + 1]) * t, y = p[q + 2] + (p[q + 6] - p[q + 2]) * t, z = p[q + 3] + (p[q + 7] - p[q + 3]) * t }
+            local k = floor(spot.x / cell) * 65536 + floor(spot.z / cell)
+            squares[k] = squares[k] or {}
+            table.insert(squares[k], spot)
+            spots[#spots + 1] = spot
+        end
+    end end
+    if not spots[1] then return {} end
+    -- the corner of a pillar is so far from its middle
+    local corner = sqrt((set.Width * 0.3) ^ 2 + (set.Pillar / 2) ^ 2)
+    for _, road in ipairs(roads) do
+        local l, wide = road.line, tonumber(road.width) or set.Roads[road.kind] or set.Road
+        local reach = wide / 2 + set.Clear + corner
+        for j = 1, type(l) == 'table' and #l - 5 or 0, 3 do
+            local ax, az, dx, dz = l[j], l[j + 2], l[j + 3] - l[j], l[j + 5] - l[j + 2]
+            local long
+            for cx = floor((min(ax, ax + dx) - reach) / cell), floor((max(ax, ax + dx) + reach) / cell) do
+                for cz = floor((min(az, az + dz) - reach) / cell), floor((max(az, az + dz) + reach) / cell) do
+                    for _, spot in ipairs(squares[cx * 65536 + cz] or {}) do if not spot.shut then
+                        long = long or dx * dx + dz * dz
+                        local t = long > 0 and max(0, min(1, ((spot.x - ax) * dx + (spot.z - az) * dz) / long)) or 0
+                        if (ax + dx * t - spot.x) ^ 2 + (az + dz * t - spot.z) ^ 2 < reach * reach and l[j + 1] + (l[j + 4] - l[j + 1]) * t < spot.y - 2 then spot.shut = true end
+                    end end
+                end
+            end
+        end
+    end
+    local out = {}
+    for _, spot in ipairs(spots) do
+        if spot.shut then
+            local one = out[#out]
+            if one and spot.at - one[2] < 1.6 then one[2] = spot.at + 0.5 else out[#out + 1] = { spot.at - 0.5, spot.at + 0.5 } end
+        end
     end
     return out
 end
@@ -97,9 +155,12 @@ function RailsBridges(line, set, start, height, boxes)
             end
             -- a road that passes under it keeps its whole width, however slantwise it goes
             local roads = {}
+            for _, k in ipairs(line.kept or {}) do roads[#roads + 1] = k end
             for _, c in ipairs(line.crossings or {}) do
                 if not c.level and c.at > s.from and c.at < s.to then
-                    local free = (c.width or 8) / 2 / max(0.35, sin(rad(c.angle or 90))) + set.Width / 2 * 0.4 + set.Pillar / 2 + 1
+                    -- an older plan does not say how wide a highway is, only that it is 20 m or more
+                    local a, wide = rad(c.angle or 90), c.wide or (c.width or 0) >= 20 and 26 or c.width or 8
+                    local free = (wide / 2 + set.Clear + 0.3 + set.Width * 0.3 * abs(cos(a))) / max(0.35, sin(a)) + set.Pillar / 2 -- a road may bend there
                     roads[#roads + 1] = { c.at - free, c.at + free }
                 end
             end

@@ -5,7 +5,7 @@ local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, mat
 
 --- For every line of the net: { { at, x, y, z, yaw, angle, width, kind, over = rails above the road, level, road, place }, ... }.
 --- place is where on the road it is: after point place (1, 2, ...) of road number road. A drawn road (w:road) has neither, but drawn = true:
---- it is painted in strips, its lanes and its cycle path, and still meets the line once, where its own middle does.
+--- it is painted in strips, its lanes and its cycle path, and still meets the line once, where its own middle does; wide is its whole width.
 function W.Crossings(w, net, roads, level)
     local cell, squares = 32, {}
     for l, line in ipairs(net.lines) do
@@ -60,7 +60,7 @@ function W.Crossings(w, net, roads, level)
             end
             local reach, kept = r.width / 2 / max(0.3, math.sin(math.rad(c.angle))) + 6, {}
             for _, o in ipairs(line.crossings) do if abs(o.at - c.at) > reach or o.drawn then kept[#kept + 1] = o end end
-            c.width, c.kind, c.drawn = min(r.width, 20), r.kind == 'gravel' and 'gravel' or 'highway', true
+            c.width, c.wide, c.kind, c.drawn = min(r.width, 20), r.width, r.kind == 'gravel' and 'gravel' or 'highway', true
             kept[#kept + 1] = c
             line.crossings = kept
         end)
@@ -71,7 +71,7 @@ function W.Crossings(w, net, roads, level)
         local kept = {}
         for _, c in ipairs(line.crossings) do
             local last = kept[#kept]
-            if last and c.at - last.at < 12 then last.width = max(last.width, c.width) last.angle = min(last.angle, c.angle) else kept[#kept + 1] = c end
+            if last and c.at - last.at < 12 then last.width, last.angle, last.wide = max(last.width, c.width), min(last.angle, c.angle), (last.wide or c.wide) and max(last.wide or 0, c.wide or 0) else kept[#kept + 1] = c end
         end
         line.crossings = kept
     end

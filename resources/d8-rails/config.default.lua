@@ -376,11 +376,12 @@ Config = {
             Enabled = true, Sidings = true, Throw = true, Tolerance = 0.02, Model = nil,
             Detail = { Near = 18, Middle = 60, Solid = 24, Budget = 0.5 },
             -- What stands where the line hangs over a road, a valley or water; metres. Bridges = false: nothing.
-            -- Girders, Railing, Span = 0: none. Span: at most so far between two pillars (a road underneath stays free).
+            -- Girders, Railing, Span = 0: none. Span: at most so far between two pillars. Clear: so far a pillar stays from the
+            -- edge of a road (over a wide road the span is longer). Roads: how wide roads are that a script drew, by their kind.
             -- Deck and Steel are 'concrete', 'metal' or 'wood'.
             Bridges = {
                 Enabled = true, Width = 4.2, Thick = 0.5, Girders = 1.1, Railing = 1.0, Posts = 2,
-                Span = 24, Pillar = 1.2, Deck = 'concrete', Steel = 'metal',
+                Span = 24, Pillar = 1.2, Clear = 1.5, Deck = 'concrete', Steel = 'metal',
             },
             -- The inside of a tunnel. Tunnels = false: bare rock, no portals. Room: metres between the rock and the inside of
             -- the walls. Ribs: metres between two ribs around it, 0: none. Portals = false: none (when the world is made).
