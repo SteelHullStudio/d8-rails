@@ -4,7 +4,8 @@ local W = D8World
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 
 --- For every line of the net: { { at, x, y, z, yaw, angle, width, kind, over = rails above the road, level, road, place }, ... }.
---- place is where on the road it is: after point place (1, 2, ...) of road number road.
+--- place is where on the road it is: after point place (1, 2, ...) of road number road. A drawn road (w:road) has neither, but drawn = true:
+--- it is painted in strips, its lanes and its cycle path, and still meets the line once, where its own middle does.
 function W.Crossings(w, net, roads, level)
     local cell, squares = 32, {}
     for l, line in ipairs(net.lines) do
@@ -16,10 +17,11 @@ function W.Crossings(w, net, roads, level)
             table.insert(squares[k], { l, i })
         end
     end
-    for number, road in ipairs(roads) do
-        local q = road.points
-        for j = 1, #q - 3, 2 do
-            local ax, az, dx, dz = q[j], q[j + 1], q[j + 2] - q[j], q[j + 3] - q[j + 1]
+    -- every place where a line of points (x first, z last of every stride numbers) meets the rails
+    local function meets(q, stride, found)
+        for j = 1, #q - stride * 2 + 1, stride do
+            local ax, az = q[j], q[j + stride - 1]
+            local dx, dz = q[j + stride] - ax, q[j + stride * 2 - 1] - az
             for cx = floor(min(ax, ax + dx) / cell) - 1, floor(max(ax, ax + dx) / cell) + 1 do
                 for cz = floor(min(az, az + dz) / cell) - 1, floor(max(az, az + dz) / cell) + 1 do
                     for _, one in ipairs(squares[cx * 65536 + cz] or {}) do
@@ -33,15 +35,35 @@ function W.Crossings(w, net, roads, level)
                                 local x, z = ax + dx * t, az + dz * t
                                 local y = p[i + 1] + (p[i + 5] - p[i + 1]) * s
                                 local over = y - w:height(x, z)
-                                table.insert(line.crossings, { at = ((i - 1) / 4 + s) * line.step, x = x, y = y, z = z, yaw = p[i + 3],
+                                found(line, { at = ((i - 1) / 4 + s) * line.step, x = x, y = y, z = z, yaw = p[i + 3],
                                     angle = math.deg(math.asin(min(1, abs(d) / sqrt((dx * dx + dz * dz) * (ex * ex + ez * ez))))),
-                                    width = min(road.width, 20), kind = road.kind, over = over, level = abs(over) <= level, road = number, place = (j + 1) / 2 })
+                                    over = over, level = abs(over) <= level }, (j - 1) / stride + 1)
                             end
                         end
                     end
                 end
             end
         end
+    end
+    for number, road in ipairs(roads) do
+        meets(road.points, 2, function(line, c, place)
+            c.width, c.kind, c.road, c.place = min(road.width, 20), road.kind, number, place
+            line.crossings[#line.crossings + 1] = c
+        end)
+    end
+    for _, r in ipairs(w.laid and w:laid() or {}) do
+        meets(r.line, 3, function(line, c)
+            for _, b in ipairs(r.bridges or {}) do -- on a bridge of its own it does not come down to the rails
+                local dx, dz = b.to.x - b.from.x, b.to.z - b.from.z
+                local t = ((c.x - b.from.x) * dx + (c.z - b.from.z) * dz) / max(1, dx * dx + dz * dz)
+                if t > -0.02 and t < 1.02 and (b.from.x + dx * t - c.x) ^ 2 + (b.from.z + dz * t - c.z) ^ 2 < 25 then return end
+            end
+            local reach, kept = r.width / 2 / max(0.3, math.sin(math.rad(c.angle))) + 6, {}
+            for _, o in ipairs(line.crossings) do if abs(o.at - c.at) > reach or o.drawn then kept[#kept + 1] = o end end
+            c.width, c.kind, c.drawn = min(r.width, 20), r.kind == 'gravel' and 'gravel' or 'highway', true
+            kept[#kept + 1] = c
+            line.crossings = kept
+        end)
     end
     -- one road that wobbles over the line, or two that share their last metres, is one crossing
     for _, line in ipairs(net.lines) do

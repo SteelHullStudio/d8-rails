@@ -88,7 +88,8 @@ end
 
 -- The part of a planned line between two distances, with its bridges.
 local function stretch(l, from, to)
-    local list, part = {}, { places = {}, step = l.step, length = to - from, stretches = list }
+    local list, roads = {}, {}
+    local part = { places = {}, step = l.step, length = to - from, stretches = list, crossings = roads }
     local p, q = l.places, 0
     for n = math.ceil(from / l.step - 1e-6), math.min(math.floor(to / l.step + 1e-6), #p / 4 - 1) do
         for k = 1, 4 do q = q + 1 part.places[q] = p[n * 4 + k] end
@@ -99,6 +100,13 @@ local function stretch(l, from, to)
             local one = {} for k, v in pairs(s) do one[k] = v end
             one.from, one.to = math.max(0, s.from - first), math.min(to, s.to) - first
             list[#list + 1] = one
+        end
+    end
+    for _, c in ipairs(l.crossings or {}) do
+        if c.at > first and c.at < to then
+            local one = {} for k, v in pairs(c) do one[k] = v end
+            one.at = c.at - first
+            roads[#roads + 1] = one
         end
     end
     return part
