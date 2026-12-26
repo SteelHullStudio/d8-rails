@@ -335,6 +335,32 @@ Config = {
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
         Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
+        -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
+        -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
+        -- When they close is under Crossings. Enabled = false: a bare crossing.
+        LevelCrossings = {
+            Enabled = true,
+            Clear = 3.2,            -- metres that arms, posts and fences stay away from the middle of the track
+            Level = 6, Ramp = 12,   -- metres of road level with the rails on both sides, and metres it takes to get there
+            ExitArms = 5.5,         -- lanes together at least so wide get arms on both halves (0: only in front of who comes)
+            Slant = 35,             -- a road at a smaller angle than this gets signs only
+            Signs = { 80, 160 },    -- metres before it where a warning sign stands
+            Fence = 6,              -- metres of fence beside the outermost posts; 0: none
+            -- the planks are 'wood', 'concrete' or 'asphalt'; Road = false: no asphalt over the ground. Look = false: neither
+            Look = { Planks = 'wood', Edge = 'concrete', Road = true },
+        },
+        -- What stands along the line, worked out when the world is made. Dressing = false: nothing.
+        Dressing = {
+            Enabled = true,
+            Clear = 3.2,            -- metres everything stays away from the middle of any track
+            KmPosts = 200,          -- metres between two posts with the distance; 0: none
+            Poles = 50, PoleSide = -1, PoleAway = 7.5, -- telegraph: metres between poles (0: none), left -1 or right 1, metres away
+            Whistle = 200,          -- metres before a level crossing where a board says: sound the horn; 0: none
+            Signals = 70,           -- metres before a station or a switch where a signal stands; 0: none
+            Relays = true, Buffers = true, Sleepers = true, Fences = true,
+            -- Lamps: metres between two. Platforms = false: none.
+            Platforms = { Enabled = true, Length = 100, Width = 4, Height = 0.95, Lamps = 16, Clock = true, Shelter = true },
+        },
         -- Bridges over rivers. Price: what a metre over water costs beside a metre of flat line; more makes the line look further
         -- for a narrow place. Beside: what a metre costs more within Band metres of water, so that it goes over it square and
         -- not along it; a crossing under Square degrees is tried again elsewhere, Again times. Free: dry metres between the
@@ -356,6 +382,9 @@ Config = {
                 Enabled = true, Width = 4.2, Thick = 0.5, Girders = 1.1, Railing = 1.0, Posts = 2,
                 Span = 24, Pillar = 1.2, Deck = 'concrete', Steel = 'metal',
             },
+            -- The inside of a tunnel. Tunnels = false: bare rock, no portals. Room: metres between the rock and the inside of
+            -- the walls. Ribs: metres between two ribs around it, 0: none. Portals = false: none (when the world is made).
+            Tunnels = { Enabled = true, Portals = true, Room = 0.5, Lining = 'concrete', Ribs = 12, Cables = true },
         },
     },
 
@@ -377,6 +406,15 @@ Config = {
         -- clip day8:train.json#train_drive; without it the driver just stands there).
         DriverPose = true,
     },
+
+    -- What stands along the railway of a world (arms, lamps, signs, fences) exists in a player's game only near that
+    -- player. Far: metres, at most; small things are gone sooner. PerFrame: new things a frame, Squares: pieces of the
+    -- map looked at a frame; lower is lighter and slower to appear. Enabled = false: nothing of it (arms and lamps too).
+    -- Lamps: how many lamps on platforms may burn at once near a player, Night: from which hour to which.
+    Railside = { Enabled = true, Far = 300, PerFrame = 3, Squares = 6, Lamps = 12, Night = { 19, 6 } },
+
+    -- The signals of the world's railway: red while a train is on the piece they guard. Tick: seconds between two looks.
+    Signals = { Enabled = true, Tick = 1 },
 
     -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
     Effects = { Sounds = true, Volume = 1, Smoke = true },

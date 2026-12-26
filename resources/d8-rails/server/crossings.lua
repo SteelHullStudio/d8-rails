@@ -70,6 +70,12 @@ local function gather()
             if not b.auto and C('Enabled') and b.kind == 'road' then b.auto = true SetRailBarrier(b.markerId, b.down == true) end
         end
     end
+    -- those of the world itself have a number below 0, and arms of their own
+    for i, w in ipairs(RailsWorldCrossings or {}) do
+        if #w.arms > 0 then
+            crossings[-i] = old[-i] or { id = -i, state = 'open', world = w, pos = w.pos, yaw = w.yaw, barriers = {}, points = { w.pos }, wide = 0, mask = 0 }
+        end
+    end
 end
 
 -- Has a crossing power? What a resource said of it, else a barrier that needs none (kind 'road'), else the network: one
@@ -77,6 +83,7 @@ end
 local function hasPower(c)
     if not C('Power') then return false end
     if c.power ~= nil then return c.power end
+    if c.world then return true end
     for _, b in ipairs(c.barriers) do if not b.electric or RailsBarrierPowered(b) then return true end end
     return false
 end
@@ -95,7 +102,8 @@ local see, asked = 100, 0
 
 -- Metres of track between the end of a train that goes first and a crossing, or nil when the train does not come there.
 -- Along the track is never shorter than straight, so it goes ahead by what is left in a straight line until it is there.
-local function away(train, lead, point, reach)
+-- world: a crossing of the world, whose track is known further on than the core looks.
+local function away(train, lead, point, reach, world)
     local m, last = dist(lead, point), nil
     for _ = 1, 60 do
         if m > reach then return nil end
@@ -109,6 +117,8 @@ local function away(train, lead, point, reach)
         local d = dist(p, point)
         if d <= 1.5 then return m end
         if m >= see then
+            local rest = world and RailsMetresBefore(world, p.x, p.y, p.z, heading)
+            if rest then return see + rest <= reach and see + rest or nil end
             local h = rad(heading)
             local toward = (sin(h) * (point.x - p.x) + cos(h) * (point.z - p.z)) / d
             return toward > 0.7 and see + d <= reach and see + d or nil
@@ -165,12 +175,14 @@ end
 
 -- The lamps: on or off for everybody, and the games near it make them blink (client/effects.lua).
 local function lampsOf(c)
+    if c.world then return { id = c.id, mask = c.mask } end
     local handles = {}
     for _, b in ipairs(c.barriers) do if b.objectHandle and DoesObjectExist(b.objectHandle) then handles[#handles + 1] = b.objectHandle end end
     return { id = c.id, handles = handles, pos = { x = c.pos.x, y = c.pos.y, z = c.pos.z } }
 end
 
 local function lamps(c, on)
+    if c.world then return end
     for _, b in ipairs(c.barriers) do
         b.warns = on
         if b.objectHandle and DoesObjectExist(b.objectHandle) then
@@ -188,6 +200,82 @@ RegisterNetEvent('d8-rails:crossingsHello', { rate = 1, burst = 3, maxBytes = 64
     TriggerClientEvent('d8-rails:crossings', source, list)
 end)
 
+local function moving() return type(Config.Physics) == 'table' and tonumber(Config.Physics.BarrierSeconds) or 3 end
+
+-- What stands around the arms of a crossing of the world, as metres along its road (s) and to the right of it (t).
+local function aroundWorld(w)
+    local list = {}
+    for _, e in ipairs(GetEntitiesInArea(w.pos, min(60, w.reach), { 'player', 'vehicle' }) or {}) do
+        if abs(e.pos.y - w.y) < 4 then
+            local x, z = e.pos.x - w.x, e.pos.z - w.z
+            list[#list + 1] = { vehicle = e.kind == 'vehicle', x = e.pos.x, z = e.pos.z, s = x * w.dx + z * w.dz, t = x * w.dz - z * w.dx }
+        end
+    end
+    return list
+end
+
+local function underWorldArm(a, list)
+    local h = rad(a.arm)
+    local ax, az = cos(h), -sin(h)
+    for _, e in ipairs(list) do
+        local x, z = e.x - a.x, e.z - a.z
+        local along = max(0, min(a.length, x * ax + z * az))
+        local dx, dz = x - ax * along, z - az * along
+        if sqrt(dx * dx + dz * dz) < (e.vehicle and C('VehicleFree') or C('ArmFree')) then return true end
+    end
+    return false
+end
+
+-- Is somebody between the arms? On a road only vehicles count, who walks there walks on.
+local function inside(zone, list, walkers)
+    for _, e in ipairs(list) do
+        if (e.vehicle or walkers) and e.s > zone.from and e.s < zone.to and e.t > zone.left - 0.5 and e.t < zone.right + 0.5 then return true end
+    end
+    return false
+end
+
+-- A crossing of the world. In front of who comes the arm goes down first; behind them, where a car leaves the crossing, last and
+-- never while one is still between the arms. A road with one arm on each side opens again for who is in there.
+local function workWorld(c, at)
+    local w, moves, mask, was = c.world, moving(), 0, c.told
+    if not c.need then
+        if at - (c.last or 0) < C('Open') then return end
+        for _, a in ipairs(w.arms) do a.down = nil end
+        c.state, c.since, c.looked, c.mask, c.told = 'open', nil, nil, 0, nil
+        TriggerClientEvent('d8-rails:worldCrossing', -1, c.id, false, 0)
+        TriggerEvent('d8-rails:crossingOpened', c.id)
+        return
+    end
+    c.last = at
+    if c.state == 'open' then
+        c.state, c.since = 'warning', at
+        TriggerEvent('d8-rails:crossingClosing', c.id, c.need, c.train)
+    end
+    if at - c.since >= C('Arm') or c.need <= C('Closed') + moves * 2 + C('Tick') then
+        if c.state == 'closed' and at - (c.looked or 0) < 1 then return end
+        c.looked = at
+        local list, all, first = aroundWorld(w), true, {}
+        for _, a in ipairs(w.arms) do if not a.exit and not (a.down and at - a.down >= moves) then first[a.group] = true end end
+        for _, a in ipairs(w.arms) do
+            local zone, still = w.zones[a.group], a.down and at - a.down >= moves
+            local busy = false
+            if a.exit or not zone.exit then busy = inside(zone, list, a.kind ~= 'lanes') end
+            -- a train that is there has the rails: what is down stays down
+            if c.covered and still then busy = false end
+            if not still and not busy then busy = underWorldArm(a, list) end
+            if a.exit and first[a.group] and not a.down then busy = true end
+            if busy then a.down = nil elseif not a.down then a.down = at end
+            if not a.down or at - a.down < moves then all = false end
+        end
+        c.state = all and 'closed' or 'closing'
+    end
+    for i, a in ipairs(w.arms) do if a.down then mask = mask + 2 ^ (i - 1) end end
+    if mask ~= was then
+        c.mask, c.told = mask, mask
+        TriggerClientEvent('d8-rails:worldCrossing', -1, c.id, true, mask)
+    end
+end
+
 local function open(c)
     for _, b in ipairs(c.barriers) do b.byHand = nil arm(b, false) end
     c.state, c.since = 'open', nil
@@ -197,6 +285,7 @@ local function open(c)
 end
 
 local function work(c, at)
+    if c.world then return workWorld(c, at) end
     if not c.need then
         if c.state ~= 'open' and at - (c.last or 0) >= C('Open') then open(c) end
         return
@@ -208,7 +297,7 @@ local function work(c, at)
         lamps(c, true)
         TriggerEvent('d8-rails:crossingClosing', c.id, c.need, c.train)
     end
-    local moves = type(Config.Physics) == 'table' and tonumber(Config.Physics.BarrierSeconds) or 3
+    local moves = moving()
     if at - c.since < C('Arm') and c.need > C('Closed') + moves + C('Tick') then return end
     if c.state == 'closed' and at - (c.looked or 0) < 1 then return end
     c.looked = at
@@ -260,11 +349,11 @@ local function look()
                         local far = c.state ~= 'open' and reach * 1.4 or reach
                         if not need and v > 0.3 and d <= far then
                             local since = e.at and at - e.at or 9
-                            if since < 1 and abs(v - e.v) < 0.05 * v and (not e.need or e.need > 3) then
+                            if since < (e.need and 1 or 0.4) and abs(v - e.v) < 0.05 * v and (not e.need or e.need > 3) then
                                 need = e.need and e.need - since -- found less than a second ago, at this speed
                             else
                                 for _, p in ipairs(c.points) do
-                                    local left = away(train, lead, p, far)
+                                    local left = away(train, lead, p, far, c.world)
                                     if left then need = max(0, left - c.wide) / v break end
                                 end
                                 e.need, e.at, e.v = need, at, v
@@ -289,13 +378,16 @@ CreateThread(function()
 end)
 
 --- The crossings of this world: { { id, name, position, state = 'open'|'warning'|'closing'|'closed', seconds, power, barriers } }.
+--- One that was made with the world has an id below 0, no barriers, and arms = how many it has and down = how many are down.
 exports('GetCrossings', function()
     if stale then gather() end
     local out = {}
     for id, c in pairs(crossings) do
         local list = {}
         for i, b in ipairs(c.barriers) do list[i] = b.id end
-        out[#out + 1] = { id = id, name = c.name, position = c.pos, state = c.state, seconds = c.need, power = hasPower(c), barriers = list }
+        local down = nil
+        if c.world then down = 0 for _, a in ipairs(c.world.arms) do if a.down then down = down + 1 end end end
+        out[#out + 1] = { id = id, name = c.name, position = c.pos, state = c.state, seconds = c.need, power = hasPower(c), barriers = list, arms = c.world and #c.world.arms, down = down }
     end
     table.sort(out, function(a, b) return a.id < b.id end)
     return out

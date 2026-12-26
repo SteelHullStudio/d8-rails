@@ -26,6 +26,14 @@ local function silence(id, c)
 end
 
 local function glow(c, step)
+    -- a crossing of the world: the two lamps of every post take turns (client/railside.lua)
+    for _, t in ipairs(c.posts or {}) do
+        if t.h and DoesObjectExist(t.h) then
+            local on = C('Glow') * 2.5
+            SetObjectEmission(t.h, 'LampA', step == 0 and on or 0)
+            SetObjectEmission(t.h, 'LampB', step == 1 and on or 0)
+        end
+    end
     for i, h in ipairs(c.handles) do
         -- the lamps of one post are one material, so the posts of a crossing take turns
         if DoesObjectExist(h) then SetObjectEmission(h, 'Lamp', step and ((i + step) % 2 == 0 and C('Glow') or 0) or 0) end
@@ -60,18 +68,30 @@ local function run()
     end)
 end
 
-local function news(id, on, handles, pos)
+local function news(id, on, handles, pos, posts)
     local c = active[id]
     if c then silence(id, c) glow(c, nil) active[id] = nil end
-    if on then active[id] = { handles = handles or {}, pos = pos } run() end
+    if on then active[id] = { handles = handles or {}, pos = pos, posts = posts } run() end
 end
 
 RegisterNetEvent('d8-rails:crossing', news)
 
+-- One of the world: its lamps go on or off, and mask says which of its arms are down (1, 2, 4, ...).
+local function worldNews(id, on, mask)
+    local pos, posts = nil, nil
+    if RailsideCrossing then pos, posts = RailsideCrossing(id) end
+    if not pos then return end
+    RailsideArms(id, mask)
+    if on ~= (active[id] ~= nil) then news(id, on, nil, pos, posts) end
+end
+RegisterNetEvent('d8-rails:worldCrossing', worldNews)
+
 local answered = false
 RegisterNetEvent('d8-rails:crossings', function(list)
     answered = true
-    for _, c in ipairs(type(list) == 'table' and list or {}) do news(c.id, true, c.handles, c.pos) end
+    for _, c in ipairs(type(list) == 'table' and list or {}) do
+        if c.mask then worldNews(c.id, true, c.mask) else news(c.id, true, c.handles, c.pos) end
+    end
 end)
 
 CreateThread(function()
