@@ -16,6 +16,7 @@ local function settings()
     return type(world.Track) == 'table' and world.Track or {}
 end
 
+function RailsWorldStations() return Line.stations end
 function RailsIsWorldTrack(pieceId) return Line.pieces[pieceId] == true end
 
 local function model(set)

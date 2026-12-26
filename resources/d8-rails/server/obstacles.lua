@@ -34,7 +34,7 @@ end
 -- What a train can break at this speed: heavier hits harder.
 local function force(trainId, s, kmh)
     if not s.mass then local live = GetTrain(trainId) s.mass = live and live.mass or 20000 end
-    return kmh * C('BlockDamagePerKmh') * max(0.3, min(2, math.sqrt(s.mass / 20000)))
+    return abs(kmh) * C('BlockDamagePerKmh') * max(0.3, min(2, math.sqrt(s.mass / 20000))) * (RailsPloughShare(trainId, kmh))
 end
 
 local function open(trainId)
@@ -59,7 +59,7 @@ end
 function RailsObstacleHit(trainId, kmh)
     local g = gates[trainId]
     if not g then return false end
-    if not g.keep then hit(g.x, g.y, g.z, force(trainId, seen[trainId] or {}, kmh) * g.soft) end
+    if not g.keep then hit(g.x, g.y, g.z, force(trainId, seen[trainId] or {}, kmh * ((seen[trainId] or {}).way or 1)) * g.soft) end
     TriggerEvent('d8-rails:trainHitBlock', trainId, { x = g.x, y = g.y, z = g.z, name = g.name }, kmh, false)
     return true
 end
@@ -82,13 +82,15 @@ local function smash(trainId, b, have, kmh)
         bang[trainId] = t
         TriggerClientEvent('d8-rails:smash', -1, { x = b.x + 0.5, y = b.y + 0.5, z = b.z + 0.5 }, min(1, 0.3 + kmh / 80))
     end
-    RailsDamageTrain(trainId, need * 0.25, { cause = 'block', by = st and st.driver, car = (D8Rails.Motion(trainId) or 0) < 0 and #(GetTrain(trainId) or { cars = {} }).cars or 1 })
+    local _, share = RailsPloughShare(trainId, D8Rails.Motion(trainId) or 0)
+    RailsDamageTrain(trainId, need * 0.25 * share, { cause = 'block', by = st and st.driver, car = (D8Rails.Motion(trainId) or 0) < 0 and #(GetTrain(trainId) or { cars = {} }).cars or 1 })
     return min(1, need / max(1, have))
 end
 
 -- One look for one train. True: something is near, look again soon.
 local function look(trainId, kmh, t)
     local way, v = kmh < 0 and -1 or 1, abs(kmh) / 3.6
+    local signed = kmh
     kmh = abs(kmh)
     local s = seen[trainId]
     if not s or s.way ~= way or t - s.at > 2000 then
@@ -107,7 +109,7 @@ local function look(trainId, kmh, t)
     end
     s.at, s.to = t, 0
     local list = GetTrainObstacles(trainId, far) or {}
-    local have, taken, broken, any = force(trainId, s, kmh), 0, 0, false
+    local have, taken, broken, any = force(trainId, s, signed), 0, 0, false
     for i = 1, #list do
         local b = list[i]
         -- a door or a gate over the track is no obstacle: nobody can tell from here whether it is open
@@ -125,7 +127,7 @@ local function look(trainId, kmh, t)
             end
         end
     end
-    if taken > 0 and RailsHoldTrain then RailsHoldTrain(trainId, min(1, 0.3 + taken), floor(250 + 1500 * taken)) end
+    if taken > 0 and RailsHoldTrain then RailsHoldTrain(trainId, min(1, 0.15 + taken), floor(150 + 1500 * taken)) end
     if not any then s.near = false s.to = far end
     return any
 end

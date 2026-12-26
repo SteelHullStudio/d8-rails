@@ -31,15 +31,22 @@ local function clear(id)
     shown[id] = nil
 end
 
-local function show(id, obj, stage)
+local function show(id, obj, stage, plough)
     local s = shown[id]
-    if s and s.obj == obj and s.stage == stage then return end
+    if s and s.obj == obj and s.stage == stage and s.plough == plough then return end
     clear(id)
     -- the exhaust when it has one, else the middle of the car
     local child = GetObjectChildPosition(obj, 'Fx_Exhaust') and 'Fx_Exhaust' or nil
     local pos = GetObjectChildPosition(obj, child)
     if not pos then return end
-    s = { obj = obj, stage = stage, things = {} }
+    s = { obj = obj, stage = stage, plough = plough, things = {} }
+    if plough then -- on its front, at the height of the buffers
+        local ok, h = pcall(CreateObject, 'data/railside.glb?Plough', pos, 0, { collision = false })
+        if ok and h then
+            s.things[1] = h
+            AttachObjectToObject(h, obj, nil, { x = 0, y = 0, z = plough })
+        end
+    end
     for i, name in ipairs(LOOKS[stage] or {}) do
         local h = thing('ParticleEffects/' .. name, pos)
         if h then
@@ -56,15 +63,16 @@ local function look()
     end
     if next(worn) == nil and next(shown) == nil then return end
     local at, near = GetEntityCoords(PlayerPedId()), {}
-    if at and (Config.Effects or {}).Smoke ~= false then
+    local smoke = (Config.Effects or {}).Smoke ~= false
+    if at then
         for trainId, w in pairs(worn) do
             for _, c in ipairs(w.cars or {}) do
                 local obj = GetTrainCarObject(trainId, c[1])
                 local pos = obj and GetObjectChildPosition(obj)
-                if pos then
+                if pos and (smoke or c[4]) then
                     local x, z = pos.x - at.x, pos.z - at.z
                     local d = x * x + z * z
-                    if d < RANGE * RANGE then near[#near + 1] = { c[3] or trainId * -100 - c[1], obj, c[2], d } end
+                    if d < RANGE * RANGE then near[#near + 1] = { c[3] or trainId * -100 - c[1], obj, smoke and c[2] or 0, d, c[4] } end
                 end
             end
         end
@@ -73,7 +81,7 @@ local function look()
     local keep = {}
     for i = 1, math.min(MOST, #near) do
         keep[near[i][1]] = true
-        show(near[i][1], near[i][2], near[i][3])
+        show(near[i][1], near[i][2], near[i][3], near[i][5])
     end
     local gone = {}
     for id in pairs(shown) do if not keep[id] then gone[#gone + 1] = id end end

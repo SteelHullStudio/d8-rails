@@ -343,6 +343,19 @@ Item('d8railKitRunningGear', {
     },
 })
 
+Item('d8railPlough', {
+    extends = 'resourceForgedSteel',
+    name = 'Locomotive Plough',
+    description = 'Two worn steel blades for the front of a locomotive. It pushes harder through what lies on the track, and the locomotive suffers far less from it. Hold it and press Use at a locomotive to fit it; /railplough takes it off again.',
+    icon = 'icons/Plough.png',
+    tags = 'd8rail',
+    properties = {
+        Stacknumber = 1,
+        EconomicValue = 1400,
+        SellableToTrader = true,
+    },
+})
+
 -- =============================================================================
 -- Placeable rail infrastructure blocks (activatable via blockActivated)
 -- =============================================================================

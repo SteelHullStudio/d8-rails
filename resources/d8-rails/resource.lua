@@ -49,6 +49,7 @@ server_scripts {
     'server/collision.lua',
     'server/damage.lua',
     'server/obstacles.lua',
+    'server/lineobstacles.lua',
     'server/look.lua',
     'server/passengers.lua',
     'server/turrets.lua',

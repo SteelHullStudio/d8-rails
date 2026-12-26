@@ -290,7 +290,11 @@ On by default; `Damage.Enabled = false` switches all of it off, and then nothing
 
 A burnt-out car stays on the track and can still be pushed and towed. After `WreckMinutes` a locomotive is put beside the track, where both repair kits bring it back; a wagon is taken away. On a server without player killing the explosion does not hurt players. A parked train takes no damage unless `WhenParked = true`.
 
-**Repairs.** Hold a repair tool and press Use at the car: each time one forged iron for 5 % of its health, up to `ToolMaxPercent` (60). The rest takes a **Locomotive Engine Repair Kit** (wagons: a **Running-Gear Repair Kit**), a burnt-out car both. A damaged car cannot be picked up. The bar in the cab and the prompt at the car show how much of it is whole.
+**Repairs.** Hold a repair tool and press Use at the car: each time one forged iron for 5 % of its health, up to `ToolMaxPercent` (60). The rest takes a **Locomotive Engine Repair Kit** (wagons: a **Running-Gear Repair Kit**), a burnt-out car both. At a station each iron does twice as much (`Repair.AtStation`). A damaged car cannot be picked up. The bar in the cab and the prompt at the car show how much of it is whole.
+
+**The plough** (`d8railPlough`, workbench). Hold it and press Use at a locomotive to fit it on its front; `/railplough` beside the locomotive takes it off again. With its front ahead a train then hits harder (`Plough.Force`, 1.5) and takes less of the damage (`Plough.Damage`, 0.3).
+
+**Things on the line of a new world.** `World.Obstacles = 'few'` or `'many'` leaves a car wreck, rubbish or (many) a boulder on the track now and then, never on a bridge, in a tunnel or near a station or a road. `'none'` is the standard.
 
 **From another resource.** `Config.DamageCheck = { resource = 'my-server', export = 'TrainBlow' }` names an export that is asked about every blow:
 
@@ -364,6 +368,8 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `SetTrainFuel(trainId, amount)` / `GetTrainFuel(trainId)` | Sets or reads locomotive fuel (`fuel, maxFuel`). |
 | `GetTrainHealth(trainId, car)` | Health and most health of a car; without `car` the first locomotive. |
 | `SetTrainHealth(trainId, health, car)` | Sets it; `0` destroys the car. `true`, or `false`. |
+| `SetTrainPlough(trainId, fitted, car)` | Puts a plough on a locomotive or takes it off, without the item. |
+| `GetLineObstacles()` | The places on the line of the world where something lies on purpose: `{ x, y, z, name }`. |
 | `DamageTrain(trainId, amount, { cause, by, car })` / `RepairTrain(trainId, amount, car)` | Hurts or repairs a car (without `amount`: makes it whole). The health after it, or `nil, reason`. |
 | `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
 | `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
@@ -407,6 +413,7 @@ Stations:
 - `d8-rails:driverExited(source, trainId)`
 - `d8-rails:trainDamaged(trainId, car, amount, health, maxHealth, cause, driver)`: `cause` is `block`, `train`, `track`, `derailed`, `vehicle`, `zombie`, `animal`, `explosion` or what a script said
 - `d8-rails:trainDisabled(trainId, car)`: the engine gave out; `d8-rails:trainDestroyed(trainId, car, driver)`; `d8-rails:trainRepaired(trainId, car, health, maxHealth)`
+- `d8-rails:obstaclePlaced(pos, name)`: something was laid on the line on purpose (`World.Obstacles`)
 - `d8-rails:trainHitBlock(trainId, block, kmh, broken)`: `block` has `x`, `y`, `z` and `name`
 - `d8-rails:wreckRepaired(source, wreckId, trainId)`
 - `d8-rails:trackPlaced(source, pieceId, prefab, pos, yaw)`

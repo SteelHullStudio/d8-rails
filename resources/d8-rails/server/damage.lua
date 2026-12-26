@@ -11,8 +11,9 @@ local STANDARD = {
     MaxHealth = 5000, CarHealth = 2500, BlockDamagePerKmh = 40, TrainDamageScale = 1.0, SafeKmh = 10,
     RespectClaims = true, WhenParked = false, WreckMinutes = 60, Chain = false,
 }
+local PLOUGH = { Force = 1.5, Damage = 0.3 }
 local BLAST = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 }
-local REPAIR = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true }
+local REPAIR = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true, AtStation = 2 }
 
 --- One setting of Config.Damage, or what it is when it is not there.
 function RailsDamageSet(key)
@@ -84,9 +85,11 @@ local function weigh(trainId)
     for i, car in ipairs(live.cars) do
         local stage = stageOf(car, car.id and RailsState.cars[car.id])
         if car.loco then engines, pulls = engines + 1, pulls + PULLS[stage] end
-        if stage > 0 then
+        local plough = car.id and RailsState.cars[car.id] and RailsState.cars[car.id].plough
+        if stage > 0 or plough then
             local n = #cars + 1
-            cars[n], key[n] = { i, stage, car.id }, i .. ':' .. stage .. ':' .. tostring(car.id)
+            cars[n] = { i, stage, car.id, plough and ((D8Rails.CarDef(car.type) or {}).length or 8) / 2 or nil }
+            key[n] = i .. ':' .. stage .. ':' .. tostring(car.id) .. (plough and 'p' or '')
         end
     end
     local share = engines > 0 and pulls / engines or 1
@@ -179,6 +182,71 @@ function RailsRepairTrain(trainId, amount, index)
     TriggerEvent('d8-rails:trainRepaired', trainId, i, after, top)
     return after
 end
+
+-- ---- the plough ----
+
+--- Can a plough go on this locomotive?
+function RailsPloughFits(trainId, index)
+    local car = on() and pick(trainId, index)
+    local rec = car and car.loco and car.id and RailsState.cars[car.id]
+    return rec and not rec.plough and not rec.wreck and not burning[car.id] or false
+end
+
+--- How much harder a train hits with the plough at the end that goes first, and what share of the damage it still takes.
+function RailsPloughShare(trainId, kmh)
+    local live = GetTrain(trainId)
+    local car = live and live.cars and live.cars[kmh < 0 and #live.cars or 1]
+    local rec = car and car.id and RailsState.cars[car.id]
+    -- its front has to go first
+    if not rec or not rec.plough or (car.flipped == true) ~= (kmh < 0) then return 1, 1 end
+    return part('Plough', PLOUGH, 'Force'), part('Plough', PLOUGH, 'Damage')
+end
+
+local function closeTo(source, trainId, index)
+    local p = GetPlayer(source)
+    local live = p and p.position and GetTrain(trainId)
+    if not live or not live.cars or not live.cars[index] or math.abs(live.speed or 0) > 0.5 then return false end
+    local at = GetTrainCarPosition(trainId, index)
+    return at ~= nil and RailsDist3(at, p.position) <= 9
+end
+
+local function fit(source, trainId, index)
+    if not closeTo(source, trainId, index) or not RailsPloughFits(trainId, index) then return end
+    local car = pick(trainId, index)
+    if RailsMayUse and not RailsMayUse(source, car, 'pickup') then return Notify(source, 'This locomotive belongs to somebody else.', { type = 'error' }) end
+    TakeItem(source, D8Rails.Items.Plough, 1, function(ok)
+        if not ok then return Notify(source, 'You need a Locomotive Plough.', { type = 'error' }) end
+        local rec = RailsState.cars[car.id]
+        if not rec or rec.plough or not RailsCarExists(car.id) then return GiveItem(source, D8Rails.Items.Plough, 1) end
+        rec.plough = true
+        RailsMarkDirty('trains')
+        again((RailsFindCar(car.id)))
+        Notify(source, 'The plough is on.', { type = 'success', seconds = 3 })
+    end)
+end
+RegisterNetEvent('d8-rails:plough', { rate = 2, burst = 3, maxBytes = 64, args = { 'integer', 'integer' } }, function(trainId, index) fit(source, trainId, index) end)
+
+-- Takes the plough off the nearest locomotive that has one, or puts one on.
+RegisterCommand('railplough', function(source)
+    for _, wanted in ipairs({ true, false }) do
+        for _, trainId in ipairs(GetTrains() or {}) do
+            local live = GetTrain(trainId)
+            for i, car in ipairs(live and live.cars or {}) do
+                local rec = car.id and RailsState.cars[car.id]
+                if car.loco and rec and (rec.plough == true) == wanted and closeTo(source, trainId, i) then
+                    if not wanted then return fit(source, trainId, i) end
+                    if RailsMayUse and not RailsMayUse(source, car, 'pickup') then return Notify(source, 'This locomotive belongs to somebody else.', { type = 'error' }) end
+                    rec.plough = nil
+                    RailsMarkDirty('trains')
+                    again(trainId)
+                    GiveItem(source, D8Rails.Items.Plough, 1)
+                    return Notify(source, 'The plough is off.', { seconds = 3 })
+                end
+            end
+        end
+    end
+    Notify(source, 'Stand next to a locomotive that stands still.', { type = 'error' })
+end, false)
 
 -- ---- what hurts a train ----
 
@@ -406,6 +474,13 @@ end)
 
 -- ---- repairs ----
 
+--- Is this place at a station, one that players built or one of the world?
+function RailsNearStation(p)
+    for _, st in pairs(RailsState.stations or {}) do if st.x and RailsDist3(st, p) < 35 then return true end end
+    for _, st in ipairs(RailsWorldStations and RailsWorldStations() or {}) do if RailsDist3(st.position, p) < (st.length or 60) / 2 + 20 then return true end end
+    return false
+end
+
 local busy = {}
 local function repair(source, trainId, index)
     local car = pick(trainId, index)
@@ -435,6 +510,9 @@ local function repair(source, trainId, index)
         if not after then for _, l in ipairs(list) do GiveItem(source, l[1], l[2]) end end
         done(after, why)
     end end
+    -- at a station there is a pit to work from
+    local at = GetTrainCarPosition(trainId, index)
+    local better = at and RailsNearStation(at) and max(1, part('Repair', REPAIR, 'AtStation')) or 1
     busy[source] = true
     local kits = rec.wreck and { { engine, 1 }, { gear, 1 } } or { { car.loco and engine or gear, 1 } }
     local function withKit()
@@ -446,7 +524,7 @@ local function repair(source, trainId, index)
     end
     if rec.wreck or not part('Repair', REPAIR, 'Tool') or percent >= limit then return withKit() end
     local iron = { { item, count } }
-    take(iron, 1, finish(iron, min(top * part('Repair', REPAIR, 'Percent') / 100, max(1, top * limit / 100 - health))), withKit)
+    take(iron, 1, finish(iron, min(top * part('Repair', REPAIR, 'Percent') * better / 100, max(1, top * limit / 100 - health))), withKit)
 end
 
 RegisterNetEvent('d8-rails:repair', { rate = 3, burst = 4, maxBytes = 64, args = { 'integer', 'integer' } }, function(trainId, index)
@@ -466,6 +544,14 @@ function RailsWearInfo(trainId, index)
     return floor(health / top * 100), health <= 0
 end
 
+exports('SetTrainPlough', function(trainId, fitted, index)
+    local car = pick(trainId, tonumber(index))
+    if not car or not car.loco or not car.id then return false end
+    RailsCar(car).plough = fitted == true or nil
+    RailsMarkDirty('trains')
+    again(trainId)
+    return true
+end)
 exports('GetTrainHealth', function(trainId, car) return RailsCarHealth(trainId, tonumber(car)) end)
 exports('SetTrainHealth', function(trainId, health, car)
     local now = RailsCarHealth(trainId, tonumber(car))

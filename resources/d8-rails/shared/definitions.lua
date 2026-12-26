@@ -275,6 +275,7 @@ D8Rails.Items = {
     KitEngine = 'd8railKitEngine',
     KitRunningGear = 'd8railKitRunningGear',
     StationPlan = 'd8railStationPlan',
+    Plough = 'd8railPlough',
 }
 
 -- Ordered rolling stock type keys (used for registration, build lists and /railspawn help).
@@ -884,6 +885,7 @@ function D8Rails.LookPrompt(info, keys, canPickupHere, tool)
         return 'Derailed  ·  [{key}] Put back on the track', 'rerail'
     end
     local label = D8Rails.CarLabel(info.kind)
+    if info.canPlough then return label .. '  ·  [{key}] Fit the plough', 'plough' end
     if info.wreck then return label .. ': burnt out  ·  [{key}] Repair (both repair kits)', 'repair' end
     if info.wear and tool then return label .. ': ' .. info.wear .. '%  ·  [{key}] Repair', 'repair' end
     if info.wear then add(info.wear .. '% whole') end

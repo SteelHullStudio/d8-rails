@@ -1080,6 +1080,7 @@ function RailsCanPickUp(tid, idx, source)
     if RailsHasGunner and RailsHasGunner(tid, idx) then return false, 'Someone is manning the turret.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
     if RailsWearInfo(tid, idx) then return false, 'It is damaged: repair it first.' end
+    if rec and rec.plough then return false, 'Take the plough off first (/railplough).' end
     if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end
     if D8Rails.HasStorage(carType) and RailsGetCartStorageItems then
         local items = RailsGetCartStorageItems(tid, idx)

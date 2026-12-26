@@ -221,6 +221,13 @@ local RECIPES = {
         ingredients = { resourceForgedSteel = 25, resourceMechanicalParts = 24, resourceElectricParts = 16, resourceOil = 6, resourceDuctTape = 6 },
     },
     {
+        item = 'd8railPlough',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 60,
+        ingredients = { resourceForgedSteel = 20, resourceForgedIron = 30, resourceMechanicalParts = 6 },
+    },
+    {
         item = 'd8railKitRunningGear',
         count = 1,
         craft_area = 'workbench',

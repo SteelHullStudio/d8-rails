@@ -1169,6 +1169,9 @@ AddEventHandler('interactionPressed', function(id)
         TriggerServerEvent('d8-rails:enterPassenger', look.trainId, look.carIndex)
     elseif look.use == 'rerail' then
         TriggerServerEvent('d8-rails:rerail', look.trainId)
+    elseif look.use == 'plough' then
+        TriggerServerEvent('d8-rails:plough', look.trainId, look.carIndex)
+        lookAskedMs = GetGameTimer() - 1000
     elseif look.use == 'repair' then
         TriggerServerEvent('d8-rails:repair', look.trainId, look.carIndex)
         lookAskedMs = GetGameTimer() - 1000 -- and see how it is now
@@ -1392,14 +1395,15 @@ function RailsUpdateLook()
     end
     if not lookInfo or lookInfo.trainId ~= look.trainId or lookInfo.carIndex ~= look.carIndex then return end
     local canPickHere = heldName == nil or (heldEntry ~= nil and heldEntry.kind == 'car')
-    local tool = heldName ~= nil and heldName:find('^meleeToolRepair') ~= nil
+    local tool = heldName == D8Rails.Items.Plough and heldName or heldName ~= nil and heldName:find('^meleeToolRepair') ~= nil
     if look.info ~= lookInfo or look.pick ~= canPickHere or look.tool ~= tool then
         look.info, look.pick, look.tool = lookInfo, canPickHere, tool
+        lookInfo.canPlough = lookInfo.noPlough and heldName == D8Rails.Items.Plough or nil
         look.text, look.use = D8Rails.LookPrompt(lookInfo, {
             cab = boundKey('d8rail_cab', keys.EnterCab or 'F'),
             couple = boundKey('d8rail_couple', keys.Couple or 'K'),
             pickup = boundKey('d8rail_remove', keys.Remove or 'MOUSE_RIGHT'),
-        }, canPickHere, tool)
+        }, canPickHere, tool == true)
     end
     local text = look.text
     if text == '' then

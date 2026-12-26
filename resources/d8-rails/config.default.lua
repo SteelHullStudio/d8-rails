@@ -335,6 +335,10 @@ Config = {
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
         Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
+        -- Something on the track on purpose, a car wreck or rubbish: 'none', 'few' (about every 3 km) or 'many' (every km, and
+        -- some boulders). Never on a bridge, in a tunnel, near a station or a road. Or { Every = metres, AgainHours = 24,
+        -- Blocks = { block names }, Hard = { block names that stop a train } }; AgainHours: when a cleared one may be back, 0: never.
+        Obstacles = 'none',
         -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
         -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
         -- When they close is under Crossings. Enabled = false: a bare crossing.
@@ -458,7 +462,10 @@ Config = {
         WreckMinutes = 60,
         -- with a repair tool in hand: Count of Item for Percent of health, up to ToolMaxPercent; the rest takes an engine
         -- repair kit (wagons: a running-gear kit), a wreck both
-        Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true },
+        Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true,
+            AtStation = 2 }, -- so many times as much at a station
+        -- a plough on the front (item d8railPlough): hits so much harder, and takes this share of the damage
+        Plough = { Force = 1.5, Damage = 0.3 },
     },
     -- Another resource may change or stop a blow: DamageCheck = { resource = 'my-server', export = 'TrainBlow' }, called with
     -- (trainId, car, amount, cause, driver); it returns false (no damage) or another amount.
