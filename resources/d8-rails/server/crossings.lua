@@ -318,7 +318,11 @@ local function look()
     if stale then gather() end
     if not next(crossings) then return end
     local at = now()
-    for _, c in pairs(crossings) do c.need, c.covered = nil, false end
+    for _, c in pairs(crossings) do
+        c.need, c.covered = nil, false
+        -- closed without a train (CloseCrossing): as if one keeps coming
+        if c.held and at < c.held and hasPower(c) then c.need, c.train = C('Warn'), nil else c.held = nil end
+    end
     do
         local warn, metres = C('Warn') + C('Tick'), C('WarnMetres')
         for train in pairs(RailsState.trains) do
@@ -402,3 +406,34 @@ exports('SetCrossingPower', function(id, on)
     if on == nil then c.power = nil else c.power = on == true end
     return true
 end)
+
+--- Closes a crossing without a train for so many seconds (30; 0: it opens again): lamps and bell first, then the arms, and still
+--- never on somebody who is under one. To see whether it works, for a film, or to keep a road shut. false: there is no such crossing.
+local function close(id, seconds)
+    if stale then gather() end
+    local c = crossings[tonumber(id) or 0]
+    if not c then return false end
+    c.held = now() + max(0, min(3600, tonumber(seconds) or 30))
+    return true
+end
+exports('CloseCrossing', close)
+
+-- Admin command, also in the server console: railcrossing <number|near|all> [seconds]. The number is that of GetCrossings.
+RegisterCommand('railcrossing', function(source, args)
+    if stale then gather() end
+    local which, count, seconds = string.lower(tostring(args[1] or 'near')), 0, tonumber(args[2]) or 30
+    if which == 'all' then
+        for id in pairs(crossings) do if close(id, seconds) then count = count + 1 end end
+    elseif tonumber(which) then
+        count = close(which, seconds) and 1 or 0
+    else
+        local p, best, most = GetPlayer(source), nil, 150
+        for id, c in pairs(crossings) do
+            local d = p and p.position and dist(c.pos, p.position)
+            if d and d < most then best, most = id, d end
+        end
+        if best then count = close(best, seconds) and 1 or 0 end
+    end
+    local text = count > 0 and ('%d level crossing(s) closed for %d s.'):format(count, seconds) or 'railcrossing <number|near|all> [seconds]: no crossing found.'
+    if (tonumber(source) or 0) > 0 then SendChatMessage(source, text) else print('[d8-rails] ' .. text) end
+end, true)

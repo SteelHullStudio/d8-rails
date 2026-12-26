@@ -302,7 +302,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 - **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railstation undo|remove|name <text>|list`, `/rerail`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
-- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
+- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
 ## Crafting & Locomotive Wrecks
 
@@ -339,6 +339,7 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. A barrier already on that side of the crossing is returned instead: `barrierId, nil, true`. `options.persist = false` keeps it out of the save. |
 | `GetCrossings()` | The level crossings: `{ { id, name, position, state, seconds, power, barriers } }`. `state` is `open`, `warning`, `closing` or `closed`; `seconds` is how long until the next train, `nil` when none comes. A crossing of the world itself has an `id` below 0, no `barriers`, and `arms` and `down`: how many it has and how many are down. |
 | `SetCrossingPower(id, on)` | Says whether a crossing has power; `nil` looks at the network again. Kept until the resource restarts. |
+| `CloseCrossing(id, seconds)` | Closes a level crossing without a train: lamps and bell, then the arms, never on somebody who is under one. `0` opens it again. `false` when there is no such crossing. |
 | `SetSwitchPower(pieceId, on)` / `IsSwitchPowered(pieceId)` | The same for a switch. For electricity Day8 cannot see: `true` or `false` says so, `nil` looks at the network again. |
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
 | `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |
