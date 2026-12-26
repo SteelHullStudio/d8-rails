@@ -321,7 +321,9 @@ local function look()
     for _, c in pairs(crossings) do
         c.need, c.covered = nil, false
         -- closed without a train (CloseCrossing): as if one keeps coming
-        if c.held and at < c.held and hasPower(c) then c.need, c.train = C('Warn'), nil else c.held = nil end
+        if c.held then
+            if at < c.held and hasPower(c) then c.need, c.train = C('Warn'), nil else c.held = nil end
+        end
     end
     do
         local warn, metres = C('Warn') + C('Tick'), C('WarnMetres')
