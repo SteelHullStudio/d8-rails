@@ -19,19 +19,36 @@ local BED, SIDE = 6, 1.5
 --- Where there is water on this land: places on the banks and in the middle of rivers and brooks, at most some 64 m apart. Looks
 --- along lines 64 m apart, every 4 m, so a brook of 4 m is not missed.
 function W.Shores(w, from, to)
-    local out = {}
+    local out, count = {}, 0
+    local function add(way, lane, open, last)
+        if last - open > 80 then
+            out[count + 1], out[count + 2] = way == 1 and { open, lane } or { lane, open }, way == 1 and { last, lane } or { lane, last }
+            count = count + 2
+        else
+            local middle = (open + last) / 2
+            count = count + 1
+            out[count] = way == 1 and { middle, lane } or { lane, middle }
+        end
+    end
     for lane = from, to, 64 do for way = 1, 2 do
-        local open = nil
-        for d = from, to + 4, 4 do
-            local wet
-            if d <= to then if way == 1 then wet = w:water(d, lane) else wet = w:water(lane, d) end end
-            if wet and not open then open = d end
-            if open and not wet then
-                local last = d - 4
-                local at = last - open > 80 and { open, last } or { (open + last) / 2 }
-                for _, a in ipairs(at) do out[#out + 1] = way == 1 and { a, lane } or { lane, a } end
-                open = nil
+        if w.wet then -- the whole lane in one go
+            for _, part in ipairs(w:wet({ line = way == 1 and { from, 0, lane, to, 0, lane } or { lane, 0, from, lane, 0, to }, every = 4 })) do
+                add(way, lane, from + part.from, from + part.to)
             end
+        else
+            local open, last = nil, nil
+            for d = from, to, 4 do
+                local wet
+                if way == 1 then wet = w:water(d, lane) else wet = w:water(lane, d) end
+                if wet then
+                    if not open then open = d end
+                    last = d
+                elseif open then
+                    add(way, lane, open, last)
+                    open = nil
+                end
+            end
+            if open then add(way, lane, open, last) end
         end
     end end
     return out
@@ -41,17 +58,21 @@ end
 local function wetParts(w, line)
     local p, out, open = line.places, {}, nil
     local n = #p / 4 - 1
-    for i = 0, n do for part = 0, i < n and 0.75 or 0, 0.25 do
+    local x, z = p[1], p[3]
+    for i = 0, n do
         local q = i * 4
-        local x, z = p[q + 1], p[q + 3]
-        if part > 0 then x, z = x + (p[q + 5] - x) * part, z + (p[q + 7] - z) * part end
-        local level = w:water(x, z)
-        if level then
-            if not open then open = { from = i + part, level = level } out[#out + 1] = open end
-            open.to = i + part
-            if part == 0 then open.seen = true end
-        else open = nil end
-    end end
+        local nx, nz = p[q + 5], p[q + 7]
+        for part = 0, i < n and 0.75 or 0, 0.25 do
+            local level
+            if part == 0 then level = w:water(x, z) else level = w:water(x + (nx - x) * part, z + (nz - z) * part) end
+            if level then
+                if not open then open = { from = i + part, level = level } out[#out + 1] = open end
+                open.to = i + part
+                if part == 0 then open.seen = true end
+            else open = nil end
+        end
+        x, z = nx, nz
+    end
     return out
 end
 
@@ -94,38 +115,57 @@ end
 
 --- Is there water where the bank of the line would lie at place i, looking ahead (way 1) or back (-1) to the bridge, or only to
 --- both sides (way 0)? The bank goes down to all sides until it meets the ground, or the bed of the river 2 m under its surface.
+local feet = {} -- how far to the side is looked, and how far the bank has gone down by there; for every free
 local function wetFoot(w, p, i, way, free)
-    local x, y, z, h = p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3], rad(p[i * 4 + 4])
+    local foot = feet[free]
+    if not foot then
+        foot = { level = 0 } feet[free] = foot
+        for d = 0, 45, 1.5 do
+            local n = #foot + 1
+            foot[n] = { d, max(0, d - BED / 2 - free) / SIDE }
+            if d <= BED / 2 + free then foot.level = n end
+        end
+    end
+    local q = i * 4
+    local x, y, z, h, level = p[q + 1], p[q + 2], p[q + 3], rad(p[q + 4]), foot.level
     for turn = -90, 90, way == 0 and 180 or 15 do
         local a = h + rad(turn) + (way < 0 and math.pi or 0)
         local sx, sz = sin(a), cos(a)
-        for d = 0, 45, 1.5 do
+        for n, one in ipairs(foot) do
+            local d = one[1]
             local px, pz = x + sx * d, z + sz * d
-            local bank = y - max(0, d - BED / 2 - free) / SIDE
-            local level = w:water(px, pz)
-            if level then
-                if bank > level - 2 then return true end
+            local wet = w:water(px, pz)
+            if wet then
+                if y - one[2] > wet - 2 then return true end
                 break
             end
-            if d > BED / 2 + free and w:height(px, pz) >= bank then break end
+            if n > level and w:height(px, pz) >= y - one[2] then break end
         end
     end
     return false
 end
 
 --- Makes every bridge over water of a line as long as it has to be, and one where a brook has none. Changes line.stretches.
-function W.Banks(w, line, settings)
+--- known: a table of the caller's, for when the same line is looked at again on the same land: what lies as high as the last time
+--- is not looked at twice.
+function W.Banks(w, line, settings, known)
     local set = {} for k, v in pairs(W.Rivers) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     local p, step = line.places, line.step
     local n = #p / 4 - 1
-    local kinds, parts = {}, wetParts(w, line)
+    known = known or {}
+    known.dry, known.parts = known.dry or {}, known.parts or wetParts(w, line)
+    local kinds, parts, dry = {}, {}, known.dry
+    for i, part in ipairs(known.parts) do parts[i] = part end
     for _, s in ipairs(line.stretches) do for k = floor(s.from / step + 0.5), min(n - 1, floor(s.to / step + 0.5) - 1) do kinds[k] = s end end
     -- a bank that would slide into water beside the line: a bridge there too
     local open = nil
     for k = 0, n do
-        if wetFoot(w, p, k, 0, 0) then
-            if open and k - open.to <= 6 then open.to = k else open = { from = k, to = k } parts[#parts + 1] = open end
+        local y = p[k * 4 + 2]
+        if dry[k] ~= y then
+            if wetFoot(w, p, k, 0, 0) then
+                if open and k - open.to <= 6 then open.to = k else open = { from = k, to = k } parts[#parts + 1] = open end
+            else dry[k] = y end
         end
     end
     if #parts == 0 then return 0 end

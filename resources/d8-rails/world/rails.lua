@@ -31,12 +31,12 @@ end
 
 -- a piece of a list of places (x, y, z, yaw, ...) as x, y, z, ...
 local function piece(p, step, from, to)
-    local t = {}
+    local t, q = {}, 0
     for i = max(0, floor(from / step + 0.5)), min(#p / 4 - 1, floor(to / step + 0.5)) do
-        local q = #t
         t[q + 1], t[q + 2], t[q + 3] = p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]
+        q = q + 3
     end
-    return #t >= 6 and t or nil
+    return q >= 6 and t or nil
 end
 
 -- the line without its bridges and tunnels, piece by piece: { { line, steep }, ... }
@@ -92,7 +92,8 @@ AddWorldStep('first', function(w)
     -- places where a road goes under the line
     local under, unders, earth = options('Underpasses'), 0, 0
     for _, line in ipairs(net.lines) do
-        local wet = W.Banks(w, line, rivers)
+        local known = {}
+        local wet = W.Banks(w, line, rivers, known)
         line.highways = {}
         line.bridged = {}       -- there the highway goes over the line, on a bridge of its own
         for _, meet in ipairs(W.Meets(line, drawn and drawn.highways or {}, 2)) do
@@ -103,7 +104,7 @@ AddWorldStep('first', function(w)
         table.sort(line.highways)
         local n, m = W.Raise(w, line, under)
         -- a raised line has wider banks
-        if n > 0 then wet = W.Banks(w, line, rivers) end
+        if n > 0 then wet = W.Banks(w, line, rivers, known) end
         W.Tidy(w, line)
         W.Ends(w, line)
         over = over + wet

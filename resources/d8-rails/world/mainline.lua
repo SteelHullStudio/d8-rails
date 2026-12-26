@@ -47,25 +47,25 @@ local ground = W.LineGround
 local function dist(ax, az, bx, bz) return sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) end
 
 -- the land in squares: heights, where it is wet, and its middle
--- curves: only what lies along these is looked at for shores
-function W.Survey(w, set, curves)
+-- drawn: a drawing says where the line goes, so only the shores are looked for
+function W.Survey(w, set, drawn)
     local cell, half = 64, w.size / 2
     local n = floor(w.size / cell)
     local land = { cell = cell, n = n, half = half, y = {}, wet = {}, shut = {}, out = {} }
     local island = w.toCoast and w:toCoast(0, 0) ~= nil
-    local sx, sz, count = 0, 0, 0
-    for j = 0, n - 1 do for i = 0, n - 1 do
+    local sx, sz, count, shut, shores = 0, 0, 0, 0, 0
+    for j = 0, drawn and -1 or n - 1 do for i = 0, n - 1 do
         local x, z, at = (i + 0.5) * cell - half, (j + 0.5) * cell - half, j * n + i
         -- a river is narrower than a square: it is looked for in nine places
         local wet = w:water(x, z) and 2 or 0
         for a = -21, 21, 21 do for b = -21, 21, 21 do if wet < 2 and w:water(x + a, z + b) then wet = wet + 1 end end end
         land.y[at], land.wet[at] = w:height(x, z), wet >= 2
-        if island and w:toCoast(x, z) < set.Coast then land.out[at] = true land.shut[#land.shut + 1] = { x, z } end
+        if island and w:toCoast(x, z) < set.Coast then land.out[at] = true shut = shut + 1 land.shut[shut] = { x, z } end
         if not land.wet[at] and not land.out[at] and max(abs(x), abs(z)) < half - set.Edge then sx, sz, count = sx + x, sz + z, count + 1 end
     end end
     land.shores = {}
     for _, p in ipairs(W.Shores(w, -half + 32, half - 32)) do
-        if max(abs(p[1]), abs(p[2])) < half - set.Edge and not (island and w:toCoast(p[1], p[2]) < set.Coast) then land.shores[#land.shores + 1] = p end
+        if max(abs(p[1]), abs(p[2])) < half - set.Edge and not (island and w:toCoast(p[1], p[2]) < set.Coast) then shores = shores + 1 land.shores[shores] = p end
     end
     land.x, land.z = count > 0 and sx / count or 0, count > 0 and sz / count or 0
     function land.at(x, z)

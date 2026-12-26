@@ -19,7 +19,7 @@ W.Underpasses = {
     Under = 34,                         -- where a road has a bridge of its own over the line: metres that stay free under it, for the slopes of its banks
 }
 
-local BED, SIDE = 6, 1.5
+local BED, SIDE, NONE = 6, 1.5, {}
 local function volume(h) h = abs(h) return h * (BED + SIDE * h) end
 
 -- the ground in the opening: its highest place, or nil where it is wet
@@ -28,10 +28,13 @@ local function under(w, p, i, step)
     local reach = floor(12 / step + 0.5)
     for k = i - reach, i + reach do
         local x, z, h = p[k * 4 + 1], p[k * 4 + 3], rad(p[k * 4 + 4])
+        local c, s = cos(h), sin(h)
         for side = -30, 30, 10 do
-            local px, pz = x + cos(h) * side, z - sin(h) * side
-            if w:water(px, pz) then return nil end
-            if abs(side) <= 10 then top = max(top, w:height(px, pz)) end
+            if w:water(x + c * side, z - s * side) then return nil end
+        end
+        for side = -10, 10, 10 do
+            local y = w:height(x + c * side, z - s * side)
+            if y > top then top = y end
         end
     end
     return top
@@ -48,8 +51,13 @@ function W.Raise(w, line, settings, over)
     if not (set.Enabled or over) or #line.places < 80 then return 0, 0 end
     local p, step = line.places, line.step
     local n, flat = #p / 4 - 1, set.Opening / 2
-    local ground, shut = {}, {}
-    for i = 0, n do ground[i] = w:height(p[i * 4 + 1], p[i * 4 + 3]) end
+    -- how high the rails lie, the ground under them, and the earth between the two
+    local rails, ground, earthwork, shut = {}, {}, {}, {}
+    for i = 0, n do
+        local q = i * 4
+        rails[i], ground[i] = p[q + 2], w:height(p[q + 1], p[q + 3])
+        earthwork[i] = volume(rails[i] - ground[i])
+    end
     for _, s in ipairs(line.stretches) do
         if s.kind == 'bridge' or s.kind == 'tunnel' then for i = max(0, floor(s.from / step) - 5), min(n, floor(s.to / step) + 6) do shut[i] = true end end
     end
@@ -57,42 +65,79 @@ function W.Raise(w, line, settings, over)
     local function clear(at) for i = max(0, floor((at - set.Free) / step)), min(n, floor((at + set.Free) / step)) do shut[i] = true end end
     for _, at in ipairs(not over and line.highways or {}) do clear(at) end
     for _, b in ipairs(not over and line.bridged or {}) do clear(b.at) end
+    -- the nearest place on either side that stays as it is: a bank ends before it
+    local before, after, near = {}, {}, 0
+    for k = 0, n do if shut[k] then near = k end before[k] = near end
+    near = n
+    for k = n, 0, -1 do if shut[k] then near = k end after[k] = near end
+
     -- What a place costs, and how much the line is lifted there: from the opening it goes down with one slope until it meets
-    -- the line that was there, and every change of slope is spread over Rounding metres.
+    -- the line that was there, and every change of slope is spread over Rounding metres. This runs for every 20 m of a line and
+    -- every slope: no functions are called in its loops, and its tables are used again (a long world has thousands of these).
     local round = max(1, floor(set.Rounding / 2 / step + 0.5))
-    local function try(i, need, g)
-        local peak, lift, a, b = need, nil, nil, nil
-        for _ = 1, 4 do
-            local more = {}
-            local function over(k) return peak - g * max(0, abs(k - i) * step - 10) - p[k * 4 + 2] end
-            if over(i) <= 0 then return nil end
-            a, b = i, i
-            while a > 0 and over(a) > 0 do more[a] = over(a) a = a - 1 end
-            while b < n and over(b) > 0 do more[b] = over(b) b = b + 1 end
+    local wide, steepest, highest = 2 * round + 1, set.Grade * step * 1.005, set.Rise * 1.7
+    local drops, more = {}, {}
+    -- how far a bank with its top at peak lies over the line: in more, from place a to place b (there it is on the line again), with
+    -- nothing for as far past both as the rounding looks. nil: it would reach a place that stays as it is
+    local function bank(i, peak, slope, low, high)
+        local drop = drops[slope]
+        if not drop then
+            drop = {} for d = 0, n do drop[d] = slope * max(0, d * step - 10) end
+            drops[slope] = drop
+        end
+        local a, b, d = i, i + 1, 0
+        while true do
+            if a <= low then return nil end
+            local up = peak - drop[d] - rails[a]
+            if not (up > 0) then break end
+            more[a] = up
+            a, d = a - 1, d + 1
+        end
+        if d == 0 then return nil end
+        d = 1
+        while true do
+            if b >= high then return nil end
+            local up = peak - drop[d] - rails[b]
+            if not (up > 0) then break end
+            more[b] = up
+            b, d = b + 1, d + 1
+        end
+        for k = a - 2 * round, a do more[k] = 0 end
+        for k = b, b + wide do more[k] = 0 end
+        return a, b
+    end
+    local function try(i, need, slope)
+        local peak, low, high = need, before[i] + round, after[i] - round
+        for again = 1, 4 do
+            local a, b = bank(i, peak, slope, low, high)
+            if not a then return nil end
             a, b = a - round, b + round
-            if a < 1 or b > n - 1 then return nil end
-            lift = {}
-            local sum = 0
-            for k = a - round, a + round do sum = sum + (more[k] or 0) end
-            for k = a, b do
-                lift[k] = sum / (2 * round + 1)
-                sum = sum + (more[k + round + 1] or 0) - (more[k - round] or 0)
+            -- is it high enough in the middle, now that the top is rounded? If not, the top goes up by what is missing
+            local sum, least = 0, min(a > i - 3 and rails[i - 3] or 1e9, b < i + 3 and rails[i + 3] or 1e9)
+            for k = a, min(b, i + 3) do
+                if k >= i - 3 then least = min(least, rails[k] + sum / wide) end
+                sum = sum + more[k + round + 1] - more[k - round]
             end
-            local least = 1e9
-            for k = i - 3, i + 3 do least = min(least, p[k * 4 + 2] + (lift[k] or 0)) end
-            if least >= need - 0.02 then break end
+            if least >= need - 0.02 or again == 4 then
+                local cost, last = 0, 0
+                sum = 0
+                for k = a, b do
+                    local was, lift = rails[k], sum / wide
+                    local y = was + lift
+                    local steep = y - rails[k - 1] - last
+                    if steep < 0 then steep = -steep end
+                    if steep > steepest and steep > abs(was - rails[k - 1]) + 1e-6 then return nil end
+                    local h = y - ground[k]
+                    if lift > 0.1 and h > highest and not over then return nil end
+                    if h < 0 then h = -h end
+                    cost = cost + (h * (BED + SIDE * h) - earthwork[k]) * step
+                    last = lift
+                    sum = sum + more[k + round + 1] - more[k - round]
+                end
+                return { i = i, a = a, b = b, cost = cost, peak = peak, slope = slope }
+            end
             peak = peak + need - least
         end
-        local cost = 0
-        for k = a, b do
-            if shut[k] then return nil end
-            local y, was = p[k * 4 + 2] + lift[k], p[k * 4 + 2]
-            local steep = abs(y - p[k * 4 - 2] - (lift[k - 1] or 0))
-            if steep > set.Grade * step * 1.005 and steep > abs(was - p[k * 4 - 2]) + 1e-6 then return nil end
-            if not over and lift[k] > 0.1 and y - ground[k] > set.Rise * 1.7 then return nil end
-            cost = cost + (volume(y - ground[k]) - volume(was - ground[k])) * step
-        end
-        return { i = i, a = a, b = b, cost = cost, lift = lift }
     end
     local list = {}
     local jump = max(1, floor(20 / step + 0.5))
@@ -101,12 +146,12 @@ function W.Raise(w, line, settings, over)
         if i > 3 and i < n - 3 then
             for _, g in ipairs(set.Slopes) do one = one or try(i, need, g) end
             -- high enough already: only the opening
-            if not one and p[i * 4 + 2] >= need - 0.02 and not shut[i] then one = { i = i, a = i, b = i, cost = 0, lift = { [i] = 0 } } end
+            if not one and p[i * 4 + 2] >= need - 0.02 and not shut[i] then one = { i = i, a = i, b = i, cost = 0 } end
         end
         if one then one.rise, one.opening = max(0, need - p[i * 4 + 2]), o.opening list[#list + 1] = one else o.failed = true end
     end
     for i = jump, over and 0 or n - jump, jump do
-        if not shut[i] then
+        if i > before[i] + round and i + 1 < after[i] - round then
             local top = under(w, p, i, step)
             local H = top and top + set.Rise - p[i * 4 + 2]
             if H and H > 0.5 then
@@ -132,7 +177,14 @@ function W.Raise(w, line, settings, over)
     local kinds, most, wet = {}, {}, {}
     for _, s in ipairs(line.stretches) do for k = floor(s.from / step + 0.5), floor(s.to / step + 0.5) - 1 do kinds[k], most[k], wet[k] = s.road and 'under' or s.kind, s.most, s.water end end
     for _, c in ipairs(chosen) do
-        for k = c.a, c.b do p[k * 4 + 2] = p[k * 4 + 2] + c.lift[k] end
+        if c.peak then
+            bank(c.i, c.peak, c.slope, -1, n + 1)
+            local sum = 0
+            for k = c.a, c.b do
+                p[k * 4 + 2] = p[k * 4 + 2] + sum / wide
+                sum = sum + more[k + round + 1] - more[k - round]
+            end
+        end
         for k = c.a, c.b do
             local over = p[k * 4 + 2] - ground[k]
             kinds[k], most[k] = over < -1 and 'cutting' or over > 1 and 'bank' or 'ground', abs(over)
@@ -158,29 +210,44 @@ end
 --- line of size numbers a point: 3 (x, y, z) or 2 (x, z).
 function W.Meets(line, roads, size)
     local out, p, cell, squares = {}, line.places, 64, {}
+    local x0, x1, z0, z1 = 1e9, -1e9, 1e9, -1e9
+    local at, list, count = nil, nil, 0
     for i = 1, #p - 7, 4 do
-        local k = floor(p[i] / cell) * 65536 + floor(p[i + 2] / cell)
-        squares[k] = squares[k] or {}
-        table.insert(squares[k], i)
+        local x, z = p[i], p[i + 2]
+        local k = floor(x / cell) * 65536 + floor(z / cell)
+        if k ~= at then
+            at, list = k, squares[k]
+            if list then count = #list else list, count = {}, 0 squares[k] = list end
+        end
+        count = count + 1
+        list[count] = i
+        if x < x0 then x0 = x end if x > x1 then x1 = x end
+        if z < z0 then z0 = z end if z > z1 then z1 = z end
     end
+    -- most of a long road is nowhere near this line: a piece that lies past one of its sides cannot meet it
+    local past = 16 + line.step
+    x0, x1, z0, z1 = x0 - past, x1 + past, z0 - past, z1 + past
     for _, road in ipairs(roads) do
-        local q, last = road.line, nil
+        local q = road.line
+        local ax, az, bx, bz = nil, nil, q[1], q[size]
         for j = 1, #q - 2 * size + 1, size do
-            local ax, az, bx, bz = q[j], q[j + size - 1], q[j + size], q[j + 2 * size - 1]
-            local dx, dz = bx - ax, bz - az
-            for cx = floor(min(ax, bx) / cell) - 1, floor(max(ax, bx) / cell) + 1 do for cz = floor(min(az, bz) / cell) - 1, floor(max(az, bz) / cell) + 1 do
-                for _, i in ipairs(squares[cx * 65536 + cz] or {}) do
-                    local ex, ez = p[i + 4] - p[i], p[i + 6] - p[i + 2]
-                    local d = dx * ez - dz * ex
-                    if abs(d) > 1e-6 then
-                        local t, s = ((p[i] - ax) * ez - (p[i + 2] - az) * ex) / d, ((p[i] - ax) * dz - (p[i + 2] - az) * dx) / d
-                        if t >= 0 and t < 1 and s >= 0 and s < 1 then
-                            out[#out + 1] = { at = ((i - 1) / 4 + s) * line.step, x = ax + dx * t, z = az + dz * t, y = size == 3 and q[j + 1] + (q[j + 4] - q[j + 1]) * t or nil,
-                                sin = min(1, abs(d) / sqrt((dx * dx + dz * dz) * (ex * ex + ez * ez))), road = road }
+            ax, az, bx, bz = bx, bz, q[j + size], q[j + 2 * size - 1]
+            if not (ax < x0 and bx < x0 or ax > x1 and bx > x1 or az < z0 and bz < z0 or az > z1 and bz > z1) then
+                local dx, dz = bx - ax, bz - az
+                for cx = floor(min(ax, bx) / cell) - 1, floor(max(ax, bx) / cell) + 1 do for cz = floor(min(az, bz) / cell) - 1, floor(max(az, bz) / cell) + 1 do
+                    for _, i in ipairs(squares[cx * 65536 + cz] or NONE) do
+                        local ex, ez = p[i + 4] - p[i], p[i + 6] - p[i + 2]
+                        local d = dx * ez - dz * ex
+                        if abs(d) > 1e-6 then
+                            local t, s = ((p[i] - ax) * ez - (p[i + 2] - az) * ex) / d, ((p[i] - ax) * dz - (p[i + 2] - az) * dx) / d
+                            if t >= 0 and t < 1 and s >= 0 and s < 1 then
+                                out[#out + 1] = { at = ((i - 1) / 4 + s) * line.step, x = ax + dx * t, z = az + dz * t, y = size == 3 and q[j + 1] + (q[j + 4] - q[j + 1]) * t or nil,
+                                    sin = min(1, abs(d) / sqrt((dx * dx + dz * dz) * (ex * ex + ez * ez))), road = road }
+                            end
                         end
                     end
-                end
-            end end
+                end end
+            end
         end
     end
     return out
@@ -292,12 +359,13 @@ function W.KeepRoads(w, line, from, to, width, every, settings)
     local p, step, n = line.places, line.step, #line.places / 4 - 1
     local wide = max(width, BED + 2 * SIDE * set.Rise + 4)
     local function keep(a, b, options, y)
-        local t = {}
+        local t, q = {}, 0
         for i = max(0, floor(max(a, from) / step + 0.5)), min(n, floor(min(b, to) / step + 0.5)) do
-            local q, x, z = #t, p[i * 4 + 1], p[i * 4 + 3]
+            local x, z = p[i * 4 + 1], p[i * 4 + 3]
             t[q + 1], t[q + 2], t[q + 3] = x, y and y(i, x, z) or p[i * 4 + 2], z
+            q = q + 3
         end
-        if #t >= 6 then options.line = t w:keep(options) end
+        if q >= 6 then options.line = t w:keep(options) end
     end
     local over = {}
     for _, at in ipairs(line.highways or {}) do over[#over + 1] = { at = at } end
