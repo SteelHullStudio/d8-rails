@@ -167,8 +167,8 @@ function RailsDamageTrain(trainId, amount, opts)
     return rec.health
 end
 
---- Repairs a car: amount of health, or nil for all of it. Its health after it, or nil and why not.
-function RailsRepairTrain(trainId, amount, index)
+--- Repairs a car: amount of health, or nil for all of it; by: the player who does it. Its health after it, or nil and why not.
+function RailsRepairTrain(trainId, amount, index, by)
     local car, i = pick(trainId, tonumber(index))
     if not car or not car.id then return nil, 'no such train' end
     if burning[car.id] then return nil, 'it is on fire' end
@@ -179,7 +179,7 @@ function RailsRepairTrain(trainId, amount, index)
     rec.health, rec.wreck, rec.deadAt = after < top and after or nil, nil, nil
     RailsMarkDirty('trains')
     again(trainId)
-    TriggerEvent('d8-rails:trainRepaired', trainId, i, after, top)
+    TriggerEvent('d8-rails:trainRepaired', trainId, i, after, top, by, after - before)
     return after
 end
 
@@ -506,7 +506,7 @@ local function repair(source, trainId, index)
         end)
     end
     local function finish(list, amount) return function()
-        local after, why = RailsRepairTrain(trainId, amount, index)
+        local after, why = RailsRepairTrain(trainId, amount, index, source)
         if not after then for _, l in ipairs(list) do GiveItem(source, l[1], l[2]) end end
         done(after, why)
     end end
@@ -569,4 +569,6 @@ exports('SetTrainHealth', function(trainId, health, car)
     return true
 end)
 exports('DamageTrain', function(trainId, amount, opts) return RailsDamageTrain(trainId, amount, opts) end)
-exports('RepairTrain', function(trainId, amount, car) return RailsRepairTrain(trainId, amount, car) end)
+exports('RepairTrain', function(trainId, amount, car, by) return RailsRepairTrain(trainId, amount, car, by) end)
+--- Do trains have health here (Config.Damage)?
+exports('IsTrainDamageOn', function() return on() end)

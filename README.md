@@ -369,8 +369,9 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `GetTrainHealth(trainId, car)` | Health and most health of a car; without `car` the first locomotive. |
 | `SetTrainHealth(trainId, health, car)` | Sets it; `0` destroys the car. `true`, or `false`. |
 | `SetTrainPlough(trainId, fitted, car)` | Puts a plough on a locomotive or takes it off, without the item. |
+| `IsTrainDamageOn()` | Whether trains have health here (`Damage.Enabled` and `Damage.ToTrain`). |
 | `GetLineObstacles()` | The places on the line of the world where something lies on purpose: `{ x, y, z, name }`. |
-| `DamageTrain(trainId, amount, { cause, by, car })` / `RepairTrain(trainId, amount, car)` | Hurts or repairs a car (without `amount`: makes it whole). The health after it, or `nil, reason`. |
+| `DamageTrain(trainId, amount, { cause, by, car })` / `RepairTrain(trainId, amount, car, source)` | Hurts or repairs a car (without `amount`: makes it whole). The health after it, or `nil, reason`. |
 | `GetTrainDriver(trainId)` | Returns the current driver's server `source` or `nil`. |
 | `GetCartStorage(trainId, carIndex)` / `SetCartStorage(trainId, carIndex, items)` | Reads or replaces a mine cart's stored item list and updates `SetTrainCargo`. |
 | `PlaceManagedTrack(prefab, pos, yaw, options)` / `RemoveManagedTrack(pieceId)` | Places or removes a persisted track piece (with optional ground check and snapping). When the same piece already lies there (or, with `attach`, is already joined to that end), returns that one: `pieceId, nil, true`. `options.persist = false` keeps the piece out of the save (track laid for a while, gone after a restart). |
@@ -412,7 +413,7 @@ Stations:
 - `d8-rails:driverEntered(source, trainId)`
 - `d8-rails:driverExited(source, trainId)`
 - `d8-rails:trainDamaged(trainId, car, amount, health, maxHealth, cause, driver)`: `cause` is `block`, `train`, `track`, `derailed`, `vehicle`, `zombie`, `animal`, `explosion` or what a script said
-- `d8-rails:trainDisabled(trainId, car)`: the engine gave out; `d8-rails:trainDestroyed(trainId, car, driver)`; `d8-rails:trainRepaired(trainId, car, health, maxHealth)`
+- `d8-rails:trainDisabled(trainId, car)`: the engine gave out; `d8-rails:trainDestroyed(trainId, car, driver)`; `d8-rails:trainRepaired(trainId, car, health, maxHealth, source, gained)`: `source` is the player who did it, if one did
 - `d8-rails:obstaclePlaced(pos, name)`: something was laid on the line on purpose (`World.Obstacles`)
 - `d8-rails:trainHitBlock(trainId, block, kmh, broken)`: `block` has `x`, `y`, `z` and `name`
 - `d8-rails:wreckRepaired(source, wreckId, trainId)`
