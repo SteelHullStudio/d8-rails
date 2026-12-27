@@ -45,8 +45,12 @@ Config = {
         -- Whether trains derail when taking curves faster than DerailAccel allows.
         Derail = true,
         -- Maximum lateral acceleration (m/s^2) before a train derails in a curve.
-        -- In the 6 m curves: 6 = 21 km/h, 14 = 33 km/h, 25 = 44 km/h (a train at its top speed of 40 stays on).
+        -- In the 6 m curves: 6 = 21 km/h, 14 = 33 km/h, 25 = 44 km/h. A curve of 20 m or wider holds a train at 80 km/h.
         DerailAccel = 25.0,
+        -- A train that goes this fast (km/h) leaves the rails, on a straight as well. Its engine never gets it there: MaxSpeedKmh
+        -- is what that can do. A slope does, when nobody brakes. 0: never, and then no train goes over MaxSpeedKmh.
+        -- (Day8Core 0.7.256 or newer; before that it works as 0.)
+        DerailKmh = 81,
         -- Maximum distance (metres) between couplers when coupling two trains.
         CoupleGap = 1.5,
         -- Rail cars that bump into each other at or below AutoCoupleKmh couple by themselves.
@@ -65,7 +69,7 @@ Config = {
     -- =========================================================================
     Locomotive = {
         -- Top speed of the diesel shunter in km/h.
-        MaxSpeedKmh = 40,
+        MaxSpeedKmh = 80,
         -- Vehicle mass (kg), tractive effort (N), engine power (W) and braking force (N).
         Mass = 32000,
         Traction = 90000,
@@ -96,7 +100,7 @@ Config = {
         -- Empty mass (kg), braking force (N) and top speed (km/h).
         Mass = 3000,
         Brake = 15000,
-        MaxSpeedKmh = 45,
+        MaxSpeedKmh = 80,
         -- Maximum number of distinct item stacks stored in one mine cart.
         MaxSlots = 16,
         -- Estimated weight (kg) added to SetTrainCargo per stored item unit.
@@ -107,18 +111,18 @@ Config = {
 
     -- Optional per-car tuning overrides for the additional locomotives and wagons.
     Locomotives = {
-        freightloco = { Mass = 52000, Traction = 165000, Power = 480000, Brake = 190000, MaxSpeedKmh = 58, MaxFuel = 1800, StartFuel = 450 },
-        railcar = { Mass = 8500, Traction = 38000, Power = 140000, Brake = 55000, MaxSpeedKmh = 65, MaxFuel = 500, StartFuel = 150 },
+        freightloco = { Mass = 52000, Traction = 165000, Power = 480000, Brake = 190000, MaxSpeedKmh = 80, MaxFuel = 1800, StartFuel = 450 },
+        railcar = { Mass = 8500, Traction = 38000, Power = 140000, Brake = 55000, MaxSpeedKmh = 80, MaxFuel = 500, StartFuel = 150 },
     },
 
     Wagons = {
-        flatbed = { Mass = 6500, Brake = 28000, MaxSpeedKmh = 65, MaxSlots = 36 },
-        boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 65, MaxSlots = 48 },
-        tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 65, MaxSlots = 32 },
-        passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 12 },
-        caboose = { Mass = 11800, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 28 },
-        gunwagon = { Mass = 12500, Brake = 44000, MaxSpeedKmh = 65, MaxSlots = 24 },
-        cannonwagon = { Mass = 14800, Brake = 48000, MaxSpeedKmh = 65, MaxSlots = 20 },
+        flatbed = { Mass = 6500, Brake = 28000, MaxSpeedKmh = 80, MaxSlots = 36 },
+        boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 80, MaxSlots = 48 },
+        tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 80, MaxSlots = 32 },
+        passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 80, MaxSlots = 12 },
+        caboose = { Mass = 11800, Brake = 42000, MaxSpeedKmh = 80, MaxSlots = 28 },
+        gunwagon = { Mass = 12500, Brake = 44000, MaxSpeedKmh = 80, MaxSlots = 24 },
+        cannonwagon = { Mass = 14800, Brake = 48000, MaxSpeedKmh = 80, MaxSlots = 20 },
         railcar = { MaxSlots = 12 },
     },
 

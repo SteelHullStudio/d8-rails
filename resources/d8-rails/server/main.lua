@@ -151,7 +151,7 @@ local function registerAllRailCars(pieces)
                 traction = meta.loco and (ov.Traction or meta.traction or 90000) or 0,
                 power = meta.loco and (ov.Power or meta.power or 250000) or 0,
                 brake = ov.Brake or meta.brake or (meta.loco and 120000 or 20000),
-                maxSpeedKmh = ov.MaxSpeedKmh or meta.maxSpeedKmh or 45,
+                maxSpeedKmh = ov.MaxSpeedKmh or meta.maxSpeedKmh or 80,
                 maxFuel = meta.loco and (ov.MaxFuel or meta.maxFuel or locoCfg.MaxFuel or 1000) or 0,
                 startFuel = meta.loco and (ov.StartFuel or meta.startFuel or locoCfg.StartFuel or 250) or 0,
                 loco = meta.loco == true,
@@ -170,6 +170,7 @@ local function applyPhysicsSettings()
     SetRailSettings({
         derail = ph.Derail ~= false,
         derailAccel = ph.DerailAccel or 25.0,
+        derailKmh = ph.Derail ~= false and (ph.DerailKmh or 81) or 0,
         coupleGap = ph.CoupleGap or 1.5,
         crashSpeedKmh = ph.CrashSpeedKmh or 10.8,
         rollingResistance = ph.RollingResistance or 0.002,

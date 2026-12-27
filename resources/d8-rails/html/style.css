@@ -547,3 +547,7 @@ html, body {
     border-color: #ffd147;
     box-shadow: 0 0 10px rgba(255, 209, 71, 0.8);
 }
+
+/* too fast: brake now */
+.badge.blink { animation: badge-blink 0.4s steps(2, jump-none) infinite; }
+@keyframes badge-blink { from { opacity: 1; } to { opacity: 0.35; } }

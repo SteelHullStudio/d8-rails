@@ -12,6 +12,7 @@
     const badgeCruise = document.getElementById('badge-cruise');
     const badgeLights = document.getElementById('badge-lights');
     const badgeDerail = document.getElementById('badge-derail');
+    const badgeFast = document.getElementById('badge-fast');
 
     const buildHud = document.getElementById('build-hud');
     const buildLabel = document.getElementById('build-label');
@@ -103,6 +104,7 @@
         badgeCruise.classList.toggle('ok', Boolean(data.cruiseKmh));
         badgeLights.classList.toggle('on', Boolean(data.lights));
         badgeDerail.classList.toggle('hidden', !data.derailed);
+        badgeFast.classList.toggle('hidden', !data.tooFast);
     }
 
     function renderBuild(visible, data) {

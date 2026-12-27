@@ -12,9 +12,9 @@ Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing bar
 
 | Type | Item | Length | Role & highlights |
 |---|---|---|---|
-| `shunter` | `d8railLocoShunter` | 8.2 m | Diesel Shunter Locomotive: 40 km/h, 1000-unit fuel tank, cab view (1st & 3rd person) |
-| `freightloco` | `d8railLocoFreight` | 9.2 m | Heavy Freight Locomotive: 58 km/h, high traction/power, front plow, 1800-unit tank, co-driver seat |
-| `railcar` | `d8railLocoDraisine` | 5.4 m | Armored Motor Railbus: 65 km/h, nimble scout/commuter car, driver + 3 passenger seats, 12-slot cargo crate |
+| `shunter` | `d8railLocoShunter` | 8.2 m | Diesel Shunter Locomotive: 80 km/h, 1000-unit fuel tank, cab view (1st & 3rd person) |
+| `freightloco` | `d8railLocoFreight` | 9.2 m | Heavy Freight Locomotive: 80 km/h, high traction/power, front plow, 1800-unit tank, co-driver seat |
+| `railcar` | `d8railLocoDraisine` | 5.4 m | Armored Motor Railbus: 80 km/h, nimble scout/commuter car, driver + 3 passenger seats, 12-slot cargo crate |
 | `minecart` | `d8railCartMine` | 3.56 m | Side-tipping Mine Cart: 16 storage slots |
 | `flatbed` | `d8railWagonFlat` | 7.2 m | Flatbed Cargo Wagon: heavy timber deck with stakes, 36 storage slots |
 | `boxcar` | `d8railWagonBox` | 8.2 m | Freight Boxcar: enclosed steel wagon with animated sliding doors, 48 storage slots |
@@ -51,6 +51,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `Electric`: barriers players place and switches work by themselves while they are connected to electricity, else by hand. Connected: a wired power block with power within `Reach` (`4`) metres, such as an electric wire relay or the Railway Switch Control Box. It works with the game's own power, Day8's grid and blocks of mods on either. With power a barrier follows the trains, a switch sets itself for a train that comes out of a branch, and both can be worked from the cab or a control box. Without it a barrier shut by hand stops trains, and the driver has to get out (`RemoteNeedsPower = false`: not).
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
+- `Physics.DerailKmh` (`81`): a train that goes this fast leaves the rails, on a straight as well. The engine stops pushing at `MaxSpeedKmh` (`80` for every train), so it only happens downhill when nobody brakes; the cab shows TOO FAST just before. Cruise control brakes in time. `0`: never, and no train goes over its top speed. Needs Day8Core 0.7.256; before that it works as `0`.
 
 - `Ownership` (`{ Drive = 'owner', PickUp = 'owner' }`): who may drive a player's locomotive and take up their locomotives and carts. See *Whose train is it*. `'everyone'` turns a check off.
 

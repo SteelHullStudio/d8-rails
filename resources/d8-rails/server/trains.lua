@@ -1310,7 +1310,7 @@ function RailsFuelBurn(kmh, throttle, cruise)
     end
     local normal = (cfg.MaxFuel or 1000) / (minutes * 60)
     local load = throttle
-    if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 40) * 0.95 then load = 0.6 end
+    if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 80) * 0.95 then load = 0.6 end
     if cruise > 0 then load = math.max(load, kmh < cruise - 2 and 0.8 or 0.6) end
     return normal * (0.1 + 0.9 * load / 0.6), normal
 end
