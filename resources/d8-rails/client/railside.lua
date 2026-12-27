@@ -1,7 +1,9 @@
 -- d8-rails: what stands along the railway of the world: arms, lamps, signs, fences. The world was made with a list of it
 -- (GetWorldFile), so nothing is sent for it. Only what is near the player exists in this game; each kind is one model that gets
--- simpler with the distance, all of them with one of two sheets, so they are drawn together however many there are. A few squares
--- of the map are looked at each frame, so walking or riding past costs the same everywhere.
+-- simpler with the distance, all of them with one of two sheets, so they are drawn together however many there are.
+-- What only stands there (nearly all of it) is given to the game once, as a list: the game shows what is near by itself and uses
+-- the same models again and again (PlaceProps). What lights up or moves, this script shows: it looks at a few squares of the map
+-- each frame. With a Day8Core that has no PlaceProps yet it does so for everything.
 
 local floor, max, min, sqrt, sin, cos, rad = math.floor, math.max, math.min, math.sqrt, math.sin, math.cos, math.rad
 local FILE, STATION, CELL, UP = 'data/d8rails_side.unity3d?', 'data/railside.glb?', 64, 84
@@ -19,6 +21,7 @@ local SOLID = { Fence = true, Cabinet = true, Arm = true, Buffer = true, Bench =
 local AT_STATION = { Portal = true, Wings = true, Lamp = true, Bench = true, Shelter = true, Clock = true, HandH = true, HandM = true }
 -- these have a broken twin; a sign never stands quite straight any more
 local BREAKS = { Mast = true, Post = true, Cross = true, Warn_1 = true, Warn_2 = true, Whistle = true, Fence = true, FenceWire = true, FenceOld = true, Pole = true, Wire = true }
+local LIVE = { Mast = true, Post = true, Arm = true, Signal = true, Lamp = true, HandH = true, HandM = true } -- they light up or move
 local TORN = {} -- an arm that was driven off is there in five lengths
 for long = 25, 80, 5 do TORN[long] = ('Arm_%02d_Broken'):format(long < 35 and 30 or long < 45 and 40 or long < 60 and 50 or long < 70 and 60 or 80) end
 local LEANS = { Cross = true, Warn_1 = true, Warn_2 = true, Whistle = true }
@@ -40,7 +43,57 @@ local function chance(x, z, salt)
     return v - floor(v)
 end
 
-local names = {}                      -- model -> { its address, its kind }: made once
+local names = {}                      -- model -> what there is to know about it: made once
+local rows = type(PlaceProps) == 'function' and {} or nil -- what waits to be given to the game
+local waiting, given = 0, 0           -- places in it; lists the game has got (it takes 64)
+local broken = 0                      -- Config.Railside.Broken
+local ready = false                   -- the world's own things are all there
+
+local function naming(model)
+    local kind = model:gsub('_Broken$', '')
+    if kind:match('^Arm_%d%d$') then kind = 'Arm' end
+    local name = { address = kind == 'Cabinet' and CABINET or (AT_STATION[kind] and STATION or FILE) .. model, solid = SOLID[kind] == true,
+        far = LARGE[model] or min(C('Far'), FAR[kind] or 120), large = LARGE[model] ~= nil, leans = LEANS[model] == true, script = not rows or LIVE[kind] == true }
+    names[model] = name
+    if BREAKS[model] then name.twin = naming(model .. '_Broken') end
+    return name
+end
+
+-- Gives to the game what waits: some hundreds of places at a time, so it is done with them in a part of a frame.
+local function give()
+    local list = rows
+    rows, waiting = {}, 0
+    for _, name in pairs(names) do name.straight, name.turned = nil, nil end
+    if list[1] then
+        given = given + 1
+        PlaceProps(list)
+    end
+end
+
+local function row(name, numbers)
+    local places = {}
+    rows[#rows + 1] = { model = name.address, numbers = numbers, away = max(10, min(1000, name.far)), collision = name.solid, places = places }
+    return places, 0
+end
+
+-- One more place in the row of its model: four numbers when it stands straight, else nine, with how it is turned (rx, ry, rz) and its size.
+local function stand(name, x, y, z, yaw, rx, ry, rz, scale)
+    if rx or scale then
+        local p, q = name.turned, name.turnedTo
+        if not p then p, q = row(name, 9) name.turned = p end
+        p[q + 1], p[q + 2], p[q + 3], p[q + 4], p[q + 5], p[q + 6] = x, y, z, rx or 0, ry or yaw, rz or 0
+        if type(scale) == 'table' then p[q + 7], p[q + 8], p[q + 9] = scale.x, scale.y, scale.z else p[q + 7], p[q + 8], p[q + 9] = scale or 1, 1, 1 end
+        name.turnedTo = q + 9
+    else
+        local p, q = name.straight, name.straightTo
+        if not p then p, q = row(name, 4) name.straight = p end
+        p[q + 1], p[q + 2], p[q + 3], p[q + 4] = x, y, z, yaw
+        name.straightTo = q + 4
+    end
+    waiting = waiting + 1
+    if waiting >= (given < 40 and 500 or 2000) then give() end
+end
+
 local function add(model, x, y, z, yaw, scale, pitch)
     if model == 'Relay' then
         -- two cabinets of the game side by side
@@ -48,20 +101,17 @@ local function add(model, x, y, z, yaw, scale, pitch)
         add('Cabinet', x - dx, y + UNDER * SIZE, z - dz, yaw, { x = SIZE, y = SIZE, z = SIZE })
         return add('Cabinet', x + dx, y + UNDER * SIZE, z + dz, yaw, { x = SIZE, y = SIZE, z = SIZE })
     end
-    local lean = nil
-    if LEANS[model] then lean = { x = (chance(x, z, 2) - 0.5) * 4, y = yaw + (chance(x, z, 3) - 0.5) * 8, z = (chance(x, z, 4) - 0.5) * 4 } end
-    if BREAKS[model] and chance(x, z, 1) < C('Broken') then model = model .. '_Broken' end
-    local name = names[model]
-    if not name then
-        local kind = model:gsub('_Broken$', '')
-        if kind:match('^Arm_%d%d$') then kind = 'Arm' end
-        name = { kind == 'Cabinet' and CABINET or (AT_STATION[kind] and STATION or FILE) .. model, kind }
-        names[model] = name
+    local name = names[model] or naming(model)
+    local rx, ry, rz = nil, nil, nil
+    if name.leans then rx, ry, rz = (chance(x, z, 2) - 0.5) * 4, yaw + (chance(x, z, 3) - 0.5) * 8, (chance(x, z, 4) - 0.5) * 4
+    elseif pitch then rx, ry, rz = 0, yaw, pitch end
+    if name.twin and chance(x, z, 1) < broken then name = name.twin end
+    if not name.script then
+        stand(name, x, y, z, yaw, rx, ry, rz, scale)
+        return nil
     end
-    local kind = name[2]
-    local t = { model = name[1], x = x, y = y, z = z, yaw = yaw, scale = scale, pitch = pitch, lean = lean, solid = SOLID[kind] == true, far = min(C('Far'), FAR[kind] or 120) }
-    if LARGE[model] then
-        t.far = LARGE[model]
+    local t = { model = name.address, x = x, y = y, z = z, yaw = yaw, scale = scale, turn = rx and { x = rx, y = ry, z = rz } or nil, solid = name.solid, far = name.far }
+    if name.large then
         large[#large + 1] = t
         return t
     end
@@ -73,12 +123,15 @@ local function add(model, x, y, z, yaw, scale, pitch)
 end
 
 --- More of it, from another script of d8-rails: a list of { model, x, y, z, yaw, scale, pitch }.
-function RailsideAdd(list) for _, t in ipairs(list) do add(t[1], t[2], t[3], t[4], t[5], t[6], t[7]) end end
+function RailsideAdd(list)
+    for _, t in ipairs(list) do add(t[1], t[2], t[3], t[4], t[5], t[6], t[7]) end
+    if rows and ready then give() end
+end
 
 local function down(mask, bit) return floor(mask / 2 ^ (bit - 1)) % 2 == 1 end
 
 local function show(t)
-    local turn = t.lean or t.pitch and { x = 0, y = t.yaw, z = t.pitch } or t.arm and { x = 0, y = t.yaw, z = down(t.arm.mask, t.bit) and 0 or UP } or t.yaw
+    local turn = t.turn or t.arm and { x = 0, y = t.yaw, z = down(t.arm.mask, t.bit) and 0 or UP } or t.yaw
     t.h = CreateObject(t.model, { x = t.x, y = t.y, z = t.z }, turn, { collision = t.solid, scale = type(t.scale) == 'table' and t.scale or t.scale and { x = t.scale, y = 1, z = 1 } or nil })
     count = count + 1
     shown[count] = t
@@ -179,6 +232,7 @@ local function platforms()
 end
 
 local function load()
+    broken = C('Broken')
     local ok, file = pcall(GetWorldFile, 'railcrossings')
     if ok and type(file) == 'table' and file.version == 1 then
         -- baulks over the rails, where the server lays planks of wood under them
@@ -193,12 +247,16 @@ local function load()
                 local x, z, long = a.x + sin(rad(a.yaw)) * BACK, a.z + cos(rad(a.yaw)) * BACK, floor(a.length * 10 + 0.5)
                 c.posts[#c.posts + 1] = add(a.post, a.mx or a.x, a.my or a.y, a.mz or a.z, a.yaw)
                 -- the door that hangs open is on the side of the arm, there is room for it
-                if chance(a.x, a.z, 5) < C('Broken') then add('Drive_Broken', x, a.y, z, a.arm) else add('Drive', x, a.y, z, a.yaw) end
-                local torn = long >= 25 and chance(a.x, a.z, 6) < C('Broken')
+                if chance(a.x, a.z, 5) < broken then add('Drive_Broken', x, a.y, z, a.arm) else add('Drive', x, a.y, z, a.yaw) end
+                local torn = long >= 25 and chance(a.x, a.z, 6) < broken
                 local arm = add(torn and TORN[floor(long / 5 + 0.5) * 5] or ('Arm_%02d'):format(long), x, a.y + AXLE, z, a.arm)
                 arm.arm, arm.bit, arm.shown = c, n, unlit
                 c.arms[n] = arm
             end
+        end
+        -- the arms are known now, whatever the server tells of them; the rest of a crossing comes one crossing a frame
+        for _, w in ipairs(file.crossings) do
+            Wait(0)
             RailsideAdd(w.things)
             if deck then RailsCrossingBaulks(w, function(n, x, y, z, yaw, pitch) add(n % 2 == 0 and 'Deck_B' or 'Deck_A', x, y + 0.2, z, yaw, nil, pitch) end) end
         end
@@ -209,13 +267,12 @@ local function load()
     local fit = (wide ~= 1 or high ~= 1) and { x = wide, y = high, z = 1 } or nil
     ok, file = pcall(GetWorldFile, 'railside')
     if ok and type(file) == 'table' and file.version == 1 then
-        -- forty at a time, over a few seconds: a world has thousands
+        -- twenty a frame, over a few seconds: a world has thousands
         local done = 0
         for kind, p in pairs(file.kinds) do
             local wide = STRETCHED[kind] and 6 or 4
             for i = 1, #p, wide do
-                local t = add(kind, p[i], p[i + 1], p[i + 2], p[i + 3], wide == 6 and p[i + 5] or LARGE[kind] and fit or nil)
-                if wide == 6 then t.pitch = p[i + 4] end
+                local t = add(kind, p[i], p[i + 1], p[i + 2], p[i + 3], wide == 6 and p[i + 5] or LARGE[kind] and fit or nil, wide == 6 and p[i + 4] or nil)
                 if kind == 'Signal' then
                     local s = file.signals[(i + 3) / 4]
                     t.guard, t.shown = s and s.guard or 0, signalLight
@@ -229,12 +286,14 @@ local function load()
                     t.hour = kind == 'HandH'
                 end
                 done = done + 1
-                if done % 40 == 0 then Wait(0) end
+                if done % 20 == 0 then Wait(0) end
             end
         end
         if next(signals) then TriggerServerEvent('d8-rails:signalsHello') end
         if lamps[1] or hands[1] then CreateThread(platforms) end
     end
+    if rows then give() end
+    ready = true
 end
 
 local function look()
