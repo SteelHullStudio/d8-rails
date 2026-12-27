@@ -12,7 +12,7 @@ W.LevelCrossings = {
     Enabled = true,
     Clear = 3.2,                        -- metres an arm, a post or a fence stays away from the middle of the track
     Level = 6, Ramp = 12,               -- metres of road on both sides level with the rails, and the metres it takes to get there
-    Steep = 0.1, Longest = 90,          -- a road of the generator gets a longer ramp where it would climb more than so much a metre, up to so many metres
+    Steep = 0.08, Longest = 60,         -- a road of the generator gets a longer ramp where it would climb more than so much a metre, up to so many metres
     Lift = 0.13,                        -- the ground of the road over the foot of the track (the rails are 0.2 high)
     Even = 0.05, Run = 110,             -- metres the rails may lie higher or lower at the edge of the road than at its middle, and the metres in which the line gets back to its own height. Even = false: it stays as it was
     ExitArms = 5.5,                     -- lanes together at least so wide get arms on both halves; 0: never, only in front of who comes
@@ -148,7 +148,13 @@ function W.LayCrossing(c, road, track, set, height)
     local flat, drawn = set.Level / max(0.2, across) + abs(k) * max(-left, right), road.stride > 2
     out.level, out.ramp = short(flat), set.Ramp
     local function own(go, s) local x, z, more, y = go(s) return drawn and y or ground(x, z), more, x, z end
-    local function high(r, e) return c.y + set.Lift + (r.far - c.y - set.Lift) * e * e * (3 - 2 * e) + r.lean * r.long * e * e * (e - 1) end
+    -- a ramp bends up or down over the first metres, goes on evenly, and bends into the way the road goes there (lean). m: metres along it
+    local function high(r, m)
+        local y, b, up = c.y + set.Lift, r.bend, r.up
+        if m <= b then return y + up * m * m / b / 2 end
+        local n = max(0, m - r.long + b)
+        return y + up * (m - b / 2) + (r.lean - up) * n * n / b / 2
+    end
     -- a drawn road is level here already: only its last bit up to the rails. One of the generator goes as it lies, over hill and dale
     local function ramp(go)
         local best = nil
@@ -156,10 +162,9 @@ function W.LayCrossing(c, road, track, set, height)
             local far, more, x, z = own(go, flat + long)
             if best and (more > 0.01 or road.room and not road.room(x, z)) then break end
             local on, over = own(go, flat + long + 4)
-            local r, steep = { long = long, far = far, lean = over > 0.01 and 0 or max(-0.3, min(0.3, (on - far) / 4)) }, 0
-            for i = 1, 12 do steep = max(steep, abs(high(r, i / 12) - high(r, (i - 1) / 12)) * 12 / long) end
-            r.steep = steep
-            if not best or steep < best.steep - 0.004 then best = r end
+            local lean, bend = over > 0.01 and 0 or max(-0.3, min(0.3, (on - far) / 4)), min(10, long * 0.4)
+            local up = (far - c.y - set.Lift - lean * bend / 2) / (long - bend)
+            if not best or abs(up) < best.steep - 0.004 then best = { long = long, lean = lean, bend = bend, up = up, steep = abs(up) } end
             if best.steep <= set.Steep then break end
         end
         return best
@@ -173,7 +178,7 @@ function W.LayCrossing(c, road, track, set, height)
             local x, z, more = go(s)
             if more > 0.01 then break end
             local q = #list
-            list[q + 1], list[q + 2], list[q + 3] = x, high(r, max(0, (s - flat) / r.long)), z
+            list[q + 1], list[q + 2], list[q + 3] = x, high(r, max(0, s - flat)), z
             if s <= flat + set.Ramp + 0.01 then near[way] = q + 3 end
         end
         profile[way] = list

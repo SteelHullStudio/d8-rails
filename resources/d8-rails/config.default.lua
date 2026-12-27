@@ -351,7 +351,7 @@ Config = {
             Enabled = true,
             Clear = 3.2,            -- metres that arms, posts and fences stay away from the middle of the track
             Level = 6, Ramp = 12,   -- metres of road level with the rails on both sides, and metres it takes to get there
-            Steep = 0.1, Longest = 90, -- a gravel road that would climb more than so much a metre gets a longer ramp, up to so many metres
+            Steep = 0.08, Longest = 60, -- a gravel road that would climb more than so much a metre gets a longer ramp, up to so many metres
             -- the line hardly climbs where a road crosses: Even metres at most from the middle of the road to its edge, and Run metres to
             -- get back to its own height before and behind it. Even = false: the line stays as it was planned
             Even = 0.05, Run = 110,
