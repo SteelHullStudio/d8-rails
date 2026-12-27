@@ -341,7 +341,9 @@ Config = {
         -- Over a highway the line always goes on a viaduct, or under it: Steep is how steep its ramps may get when nothing flatter fits.
         -- Where the foot of a bank would lie on a highway beside it there is a bridge instead when the rails are Low metres or more over the
         -- land; lower the bank gets steeper, at most Wall metres sideways for one metre up.
-        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900, Steep = 0.04, Low = 3, Wall = 0.15 },
+        -- Pillars: where a road has a bridge of its own over the line, the line moves aside until its middle is so many metres from the
+        -- middle of a pillar (false: it stays).
+        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900, Steep = 0.04, Low = 3, Wall = 0.15, Pillars = 3.4 },
         -- Something on the track on purpose, a car wreck or rubbish: 'none', 'few' (about every 3 km) or 'many' (every km, and
         -- some boulders). Never on a bridge, in a tunnel, near a station or a road. Or { Every = metres, AgainHours = 24,
         -- Blocks = { block names }, Hard = { block names that stop a train } }; AgainHours: when a cleared one may be back, 0: never.

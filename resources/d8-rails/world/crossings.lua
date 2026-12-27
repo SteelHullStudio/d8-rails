@@ -77,6 +77,64 @@ function W.Crossings(w, net, roads, level)
     end
 end
 
+-- the ground beside the line lies as much higher or lower from it as the line went down or up. was: the heights it had, by place
+local function follow(line, was, every)
+    local p, step, n = line.places, line.step, #line.places / 4 - 1
+    for _, side in ipairs(line.beside and { line.beside[-1], line.beside[1] } or {}) do
+        for i = 1, #side do local k = min(floor((i - 1) * every / step + 0.5), n) if was[k] then side[i] = side[i] - (p[k * 4 + 2] - was[k]) end end
+    end
+end
+
+--- Over a tunnel a road may have cut itself so deep into the land that no ground is left for a roof: the tunnel would be open there, a
+--- hole in the road. The line goes so much deeper under it, in an easy dip. Stations, switches, bridges, level crossings and the ends of
+--- the line stay as high as they are. wide, high: the tunnel; every: metres between two values of line.beside. Changes line.places;
+--- returns how many times, and the places where there is no room for it.
+function W.UnderRoads(w, line, wide, high, every)
+    -- metres of ground over the arch (as w:dig asks), how much steeper the line may get for it (at best, at most), and how deep a dip may be
+    local THICK, EASY, STEEP, DEEPEST = 3, 0.012, 0.025, 4
+    local p, step, n = line.places, line.step, #line.places / 4 - 1
+    local count, wrong, was, shut = 0, {}, {}, { { -1, 0 }, { n * step, n * step + 1 } }
+    for _, s in ipairs(line.stretches) do if s.kind == 'bridge' then shut[#shut + 1] = { s.from, s.to } end end
+    for _, s in ipairs(line.fixed or {}) do shut[#shut + 1] = { s.from, s.to } end
+    for _, c in ipairs(line.crossings) do if c.level then shut[#shut + 1] = { c.at - 25, c.at + 25 } end end
+    for _, c in ipairs(line.crossings) do
+        local tunnel = false
+        for _, s in ipairs(line.stretches) do if not c.level and s.kind == 'tunnel' and c.at > s.from and c.at < s.to then tunnel = true end end
+        if tunnel then
+            local half, lack = ((c.wide or c.width or 8) / 2 + 1.5) / math.sin(math.rad(max(20, min(90, c.angle or 90)))), 0
+            for k = max(0, floor((c.at - half) / step)), min(n, math.ceil((c.at + half) / step)) do
+                local x, z, a, top = p[k * 4 + 1], p[k * 4 + 3], math.rad(p[k * 4 + 4]), p[k * 4 + 2] + high + THICK
+                local dx, dz = math.cos(a) * (wide / 2 + 1), -math.sin(a) * (wide / 2 + 1)
+                lack = max(lack, top - w:height(x, z), top - 1 - w:height(x + dx, z + dz), top - 1 - w:height(x - dx, z - dz))
+            end
+            if lack > 0 then
+                lack = lack + 0.15
+                local from, to = c.at - half - step, c.at + half + step
+                -- the slope of a dip is nowhere more than 1.875 times its depth over its length, and it is round: a circle of 1500 m at least
+                local long, before, after = max(1.875 * lack / EASY, math.sqrt(5.7735 * lack * 1500)), 1e9, 1e9
+                for _, s in ipairs(shut) do
+                    if s[2] <= from then before = min(before, from - s[2]) elseif s[1] >= to then after = min(after, s[1] - to) else before = -1 end
+                end
+                before, after = min(long, before), min(long, after)
+                if lack > DEEPEST or min(before, after) < max(1.875 * lack / STEEP, long / 2) then
+                    wrong[#wrong + 1] = ('no roof on the tunnel under the road at %d, %d: %.1f m of ground too little'):format(c.x, c.z, lack)
+                else
+                    for k = max(0, math.ceil((from - before) / step)), min(n, floor((to + after) / step)) do
+                        local s = k * step
+                        local u = min(1, (s - from + before) / before, (to + after - s) / after)
+                        was[k] = was[k] or p[k * 4 + 2]
+                        p[k * 4 + 2] = p[k * 4 + 2] - lack * u * u * u * (u * (u * 6 - 15) + 10)
+                    end
+                    c.y, c.over = c.y - lack, c.over - lack
+                    count = count + 1
+                end
+            end
+        end
+    end
+    if count > 0 then follow(line, was, every) end
+    return count, wrong
+end
+
 --- A road lies level where it crosses the rails, so they may hardly climb there: on a slope they would sink into the asphalt at one edge
 --- of the road and lie bare at the other. The line goes nearly level over every level crossing and makes up for it before and behind
 --- it. Bridges, tunnels, switches and the ends of the line stay where they are. every: metres between two values of line.beside.
@@ -156,11 +214,6 @@ function W.EvenCrossings(line, settings, every)
             end
         end
     end end
-    -- the ground beside the line lies as much higher or lower from it
-    if count > 0 then
-        for _, side in ipairs(line.beside and { line.beside[-1], line.beside[1] } or {}) do
-            for i = 1, #side do local k = min(floor((i - 1) * every / step + 0.5), n) if was[k] then side[i] = side[i] - (y(k) - was[k]) end end
-        end
-    end
+    if count > 0 then follow(line, was, every) end
     return count
 end

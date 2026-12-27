@@ -281,12 +281,20 @@ AddWorldStep('ground', function(w)
     if not net then return end
     local set, fence = options('Ground'), options('Fences')
     local roads, towns = w:roads(), w:towns()
+    local aside, tight = W.PastPillars(net, W.Laid(w), options('Underpasses'))
+    for _, why in ipairs(tight) do print('railway: ' .. why) end
+    if aside > 0 then print(('railway: %d times a little aside, to keep away from the pillars of a road over the line'):format(aside)) end
     local viaducts, wrong, beside, steeper = W.OverHighways(w, net, options('Underpasses'), fence.Every)
     for _, why in ipairs(wrong) do print('railway: ' .. why) end
     if viaducts > 0 then print(('railway: %d times over or under a highway'):format(viaducts)) end
     if beside > 0 then print(('railway: %d m of viaduct beside a highway, where there is no room for a bank'):format(beside)) end
     if steeper > 0 then print(('railway: %d m beside a highway with steeper sides, where there is little room'):format(steeper)) end
     W.Crossings(w, net, roads, set.Level)
+    for _, line in ipairs(net.lines) do
+        local deeper, open = W.UnderRoads(w, line, set.TunnelWidth, set.TunnelHeight, fence.Every)
+        if deeper > 0 then print(('railway: %d times deeper, for a roof on the tunnel under a road'):format(deeper)) end
+        for _, why in ipairs(open) do print('railway: ' .. why) end
+    end
     for _, line in ipairs(net.lines) do W.EvenCrossings(line, options('LevelCrossings'), fence.Every) end
     for _, line in ipairs(net.lines) do W.Tidy(w, line, true) W.Ends(w, line) end
     ramps(w, roads, set)
