@@ -325,7 +325,9 @@ Config = {
         Lines = nil,
         -- Widths: metres the line may lie beside the drawing, the narrowest that can be ridden is taken, piece by piece.
         -- MaxBridge: the highest bridge. Reach: how far a station, or the end of another line, may lie from a line.
-        Drawing = { Widths = { 160, 320, 640 }, MaxBridge = 52, Reach = 700, SwitchRadius = 150, SwitchAngle = 6 },
+        -- Away: a drawn road comes no nearer than this to the straight of a station, the station moves along the line. Ramp: when the line can
+        -- not come over a drawn highway, it is planned once more with stations and switches so many metres from it. false: never.
+        Drawing = { Widths = { 160, 320, 640 }, MaxBridge = 52, Reach = 700, Away = 40, Ramp = 280, SwitchRadius = 150, SwitchAngle = 6 },
         -- The second track at a station, with a switch at both ends.
         Siding = { Enabled = true, Away = 5, Radius = 60 },
         -- Fences on both sides; Hole: the share that is gone in the wild, Town: so near to a town they are whole.
@@ -336,7 +338,10 @@ Config = {
         Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300, Clear = 8, Trees = 4, Surface = 'concrete', Floor = 'stone' },
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
-        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },
+        -- Over a highway the line always goes on a viaduct, or under it: Steep is how steep its ramps may get when nothing flatter fits.
+        -- Where the foot of a bank would lie on a highway beside it there is a bridge instead when the rails are Low metres or more over the
+        -- land; lower the bank gets steeper, at most Wall metres sideways for one metre up.
+        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900, Steep = 0.04, Low = 3, Wall = 0.15 },
         -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
         -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
         -- When they close is under Crossings. Enabled = false: a bare crossing.
@@ -344,6 +349,9 @@ Config = {
             Enabled = true,
             Clear = 3.2,            -- metres that arms, posts and fences stay away from the middle of the track
             Level = 6, Ramp = 12,   -- metres of road level with the rails on both sides, and metres it takes to get there
+            -- the line hardly climbs where a road crosses: Even metres at most from the middle of the road to its edge, and Run metres to
+            -- get back to its own height before and behind it. Even = false: the line stays as it was planned
+            Even = 0.05, Run = 110,
             ExitArms = 5.5,         -- lanes together at least so wide get arms on both halves (0: only in front of who comes)
             Slant = 35,             -- a road at a smaller angle than this gets signs only
             Signs = { 80, 160 },    -- metres before it where a warning sign stands

@@ -10,11 +10,15 @@ W.Underpasses = {
     Rise = 6.5,                         -- from the road to the rails: what drives there and the bridge itself fit in it
     Opening = 56,                       -- metres of bridge, with the slopes of the bank under both ends
     Grade = 0.03, Slopes = { 0.02, 0.025, 0.03 }, -- the steepest the line may get, and how it climbs: the first that fits
+    Steep = 0.04,                       -- as steep as it may get to come over a highway that is there already, when nothing flatter fits: better than a train across it
     Rounding = 100,                     -- metres in which a slope changes
     Earth = 60000,                      -- the most cubic metres one may take; dearer places get none
     Reach = 900,                        -- so near to one no road crosses on the level: it goes to the underpass
     Free = 500,                         -- none so near to where a drawn highway crosses: there is a viaduct or a bridge there already
     Beside = 17,                        -- metres of bridge past both edges of a highway
+    Scrap = 40,                         -- a piece of bank shorter than this between that bridge and another one is not made
+    Low = 3,                            -- where the foot of a bank would lie on a highway there is a bridge instead, when the rails are so high over the ground; lower the bank gets steeper
+    Wall = 0.15,                        -- the steepest that bank or a cutting beside a highway gets: metres sideways for one metre up or down
     Below = 7.5,                        -- a highway so far above the rails stays: the line goes through a tunnel under it
     Under = 34,                         -- where a road has a bridge of its own over the line: metres that stay free under it, for the slopes of its banks
 }
@@ -59,7 +63,8 @@ function W.Raise(w, line, settings, over)
         earthwork[i] = volume(rails[i] - ground[i])
     end
     for _, s in ipairs(line.stretches) do
-        if s.kind == 'bridge' or s.kind == 'tunnel' then for i = max(0, floor(s.from / step) - 5), min(n, floor(s.to / step) + 6) do shut[i] = true end end
+        -- where a road is already, a bridge near it hangs higher too
+        if s.kind == 'tunnel' or s.kind == 'bridge' and not over then for i = max(0, floor(s.from / step) - 5), min(n, floor(s.to / step) + 6) do shut[i] = true end end
     end
     for _, s in ipairs(line.fixed or {}) do for i = max(0, floor(s.from / step) - 2), min(n, floor(s.to / step) + 3) do shut[i] = true end end
     local function clear(at) for i = max(0, floor((at - set.Free) / step)), min(n, floor((at + set.Free) / step)) do shut[i] = true end end
@@ -106,7 +111,8 @@ function W.Raise(w, line, settings, over)
         for k = b, b + wide do more[k] = 0 end
         return a, b
     end
-    local function try(i, need, slope)
+    local function try(i, need, slope, most)
+        local steepest = most and most * step * 1.005 or steepest
         local peak, low, high = need, before[i] + round, after[i] - round
         for again = 1, 4 do
             local a, b = bank(i, peak, slope, low, high)
@@ -139,16 +145,30 @@ function W.Raise(w, line, settings, over)
             peak = peak + need - least
         end
     end
+    local function lift(c)
+        bank(c.i, c.peak, c.slope, -1, n + 1)
+        local sum = 0
+        for k = c.a, c.b do
+            p[k * 4 + 2] = p[k * 4 + 2] + sum / wide
+            sum = sum + more[k + round + 1] - more[k - round]
+        end
+    end
     local list = {}
     local jump = max(1, floor(20 / step + 0.5))
     for _, o in ipairs(over or {}) do
         local i, need, one = floor(o.at / step + 0.5), o.top + set.Rise, nil
         if i > 3 and i < n - 3 then
             for _, g in ipairs(set.Slopes) do one = one or try(i, need, g) end
+            for _, g in ipairs({ set.Grade, (set.Grade + set.Steep) / 2, set.Steep }) do one = one or try(i, need, g, set.Steep) end
             -- high enough already: only the opening
             if not one and p[i * 4 + 2] >= need - 0.02 and not shut[i] then one = { i = i, a = i, b = i, cost = 0 } end
         end
-        if one then one.rise, one.opening = max(0, need - p[i * 4 + 2]), o.opening list[#list + 1] = one else o.failed = true end
+        if one then
+            one.rise, one.opening = max(0, need - p[i * 4 + 2]), o.opening
+            list[#list + 1] = one
+            -- the next road may be so near that it needs less by now
+            if one.peak then lift(one) for k = one.a, one.b do rails[k] = p[k * 4 + 2] end end
+        else o.failed = true end
     end
     for i = jump, over and 0 or n - jump, jump do
         if i > before[i] + round and i + 1 < after[i] - round then
@@ -176,21 +196,23 @@ function W.Raise(w, line, settings, over)
     -- every step of the line has a kind; those on a bank get a new one
     local kinds, most, wet = {}, {}, {}
     for _, s in ipairs(line.stretches) do for k = floor(s.from / step + 0.5), floor(s.to / step + 0.5) - 1 do kinds[k], most[k], wet[k] = s.road and 'under' or s.kind, s.most, s.water end end
+    local function hangs(k) return kinds[k] == 'bridge' or kinds[k] == 'under' end
     for _, c in ipairs(chosen) do
-        if c.peak then
-            bank(c.i, c.peak, c.slope, -1, n + 1)
-            local sum = 0
-            for k = c.a, c.b do
-                p[k * 4 + 2] = p[k * 4 + 2] + sum / wide
-                sum = sum + more[k + round + 1] - more[k - round]
-            end
-        end
+        if c.peak and not over then lift(c) end
         for k = c.a, c.b do
-            local over = p[k * 4 + 2] - ground[k]
-            kinds[k], most[k] = over < -1 and 'cutting' or over > 1 and 'bank' or 'ground', abs(over)
+            local up = p[k * 4 + 2] - ground[k]
+            if not hangs(k) then kinds[k] = up < -1 and 'cutting' or up > 1 and 'bank' or 'ground' end
+            most[k] = abs(up)
         end
         local half = floor((c.opening and c.opening / 2 or flat) / step + 0.5)
-        for k = c.i - half, c.i + half - 1 do kinds[k] = 'under' end
+        for k = max(0, c.i - half), min(n, c.i + half) - 1 do kinds[k] = 'under' end
+        -- a scrap of bank between this opening and the next bridge becomes a part of the bridge
+        if over then for way = -1, 1, 2 do
+            local edge = way < 0 and c.i - half - 1 or c.i + half
+            local k, far = edge, edge + way * floor(set.Scrap / step + 0.5)
+            while k ~= far and k >= 0 and k < n and not hangs(k) do k = k + way end
+            if hangs(k) then for q = edge, k - way, way do kinds[q] = 'bridge' end end
+        end end
         line.unders[#line.unders + 1] = { at = c.i * step, from = (c.i - half) * step, to = (c.i + half) * step, rise = c.rise, place = c.i }
     end
     table.sort(line.unders, function(a, b) return a.at < b.at end)
@@ -198,7 +220,8 @@ function W.Raise(w, line, settings, over)
     for k = 0, n - 1 do
         local last, road, water = out[#out], kinds[k] == 'under' or nil, wet[k]
         local kind = road and 'bridge' or kinds[k] or 'ground'
-        if last and last.kind == kind and last.road == road then last.to, last.most, last.water = (k + 1) * step, max(last.most, most[k] or 0), last.water or water
+        if last and last.kind == kind and (last.road == road or over) then
+            last.to, last.most, last.water, last.road = (k + 1) * step, max(last.most, most[k] or 0), last.water or water, last.road or road
         else out[#out + 1] = { kind = kind, from = k * step, to = (k + 1) * step, most = most[k] or 0, road = road, water = water } end
     end
     out[#out].to = line.length
@@ -256,8 +279,8 @@ end
 --- The roads that were drawn for this world, as they lie there. An older Day8Core has none.
 function W.Laid(w) return w.laid and w:laid() or {} end
 
---- A piece of the line, from and to in metres, becomes of another kind.
-function W.Piece(line, from, to, kind, most)
+--- A piece of the line, from and to in metres, becomes of another kind. join: it is one with what is of that kind beside it.
+function W.Piece(line, from, to, kind, most, join)
     local out = {}
     for _, s in ipairs(line.stretches) do
         local function part(a, b) if b - a > 0.5 then local t = {} for k, v in pairs(s) do t[k] = v end t.from, t.to = a, b out[#out + 1] = t end end
@@ -268,13 +291,151 @@ function W.Piece(line, from, to, kind, most)
             part(to, s.to)
         end
     end
+    if join then
+        local one = {}
+        for _, s in ipairs(out) do
+            local last = one[#one]
+            if last and last.kind == kind and s.kind == kind then
+                last.to, last.most, last.road, last.water = s.to, max(last.most or 0, s.most or 0), last.road or s.road, last.water or s.water
+            else one[#one + 1] = s end
+        end
+        out = one
+    end
     line.stretches = out
 end
 
---- No train crosses a highway on the level: the line goes over it on a viaduct, or under it where the road lies high enough. Returns how many, and why one got neither.
+--- Which highways of the drawing the lines will not get over or under, as far as can be said before the roads are there: how many.
+function W.Stuck(w, net, drawn, settings)
+    local set, stuck = {}, 0
+    for k, v in pairs(W.Underpasses) do set[k] = v end
+    for k, v in pairs(settings or {}) do set[k] = v end
+    for _, line in ipairs(net.lines) do
+        local over = {}
+        for _, m in ipairs(W.Meets(line, drawn.highways, 2)) do
+            local top, own = w:height(m.x, m.z), false
+            for _, o in ipairs(drawn.over or {}) do if (o.x - m.x) ^ 2 + (o.z - m.z) ^ 2 < 150 ^ 2 then own = true end end      -- there the highway has a bridge
+            if not own and top - line.places[floor(m.at / line.step + 0.5) * 4 + 2] < set.Below then
+                over[#over + 1] = { at = m.at, top = top, opening = (m.road.width + 2 * set.Beside) / max(0.5, m.sin), x = m.x, z = m.z }
+            end
+        end
+        if #over > 0 then
+            local trial = { step = line.step, length = line.length, fixed = line.fixed, unders = {}, places = {}, stretches = {} }
+            for i, v in ipairs(line.places) do trial.places[i] = v end
+            for i, s in ipairs(line.stretches) do trial.stretches[i] = s end
+            W.Raise(w, trial, settings, over)
+            for _, o in ipairs(over) do if o.failed then stuck = stuck + 1 end end
+        end
+    end
+    return stuck
+end
+
+-- a piece of the line gets steep sides: metres sideways for one metre up or down
+local function steepen(line, from, to, side)
+    local out = {}
+    for _, s in ipairs(line.stretches) do
+        local function part(a, b, steep)
+            if b - a < 0.5 then return end
+            local t = {} for k, v in pairs(s) do t[k] = v end
+            t.from, t.to, t.steep = a, b, steep
+            out[#out + 1] = t
+        end
+        if s.to <= from or s.from >= to or s.kind == 'bridge' or s.kind == 'tunnel' then out[#out + 1] = s
+        else
+            part(s.from, from, s.steep)
+            part(max(s.from, from), min(s.to, to), side)
+            part(to, s.to, s.steep)
+        end
+    end
+    line.stretches = out
+end
+
+--- A highway may run so near to a line that the foot of its bank would lie on the road, or its cutting would take the ground from
+--- under it. High over the land the line goes on over a bridge there, elsewhere its bank or cutting gets as steep as it takes.
+--- roads: { { line = { x, y, z, ... }, width }, ... }. Changes line.stretches, returns how many metres became bridge and how many steep.
+function W.Narrow(w, line, roads, set)
+    local p, step, cell, squares = line.places, line.step, 64, nil
+    local n, hit, wall, long, steep = #p / 4 - 1, {}, {}, 0, 0
+    for _, s in ipairs(line.stretches) do if s.kind ~= 'bridge' and s.kind ~= 'tunnel' then
+        if not squares then
+            squares = {}
+            for _, road in ipairs(roads) do
+                local q, half = road.line, road.width / 2
+                for j = 1, #q - 5, 3 do
+                    local one, hangs = { q[j], q[j + 1], q[j + 2], q[j + 3] - q[j], q[j + 4] - q[j + 1], q[j + 5] - q[j + 2], half }, false
+                    -- where the road has a bridge of its own there is no ground of it
+                    for _, b in ipairs(road.bridges or {}) do
+                        if b.from and ((b.from.x + b.to.x) / 2 - one[1] - one[4] / 2) ^ 2 + ((b.from.z + b.to.z) / 2 - one[3] - one[6] / 2) ^ 2 < (b.length / 2 + 2) ^ 2 then hangs = true end
+                    end
+                    if not hangs then for cx = floor(min(q[j], q[j + 3]) / cell), floor(max(q[j], q[j + 3]) / cell) do for cz = floor(min(q[j + 2], q[j + 5]) / cell), floor(max(q[j + 2], q[j + 5]) / cell) do
+                        local at = cx * 65536 + cz
+                        local list = squares[at]
+                        if not list then list = {} squares[at] = list end
+                        list[#list + 1] = one
+                    end end end
+                end
+            end
+        end
+        for k = max(0, math.ceil(s.from / step)), min(n, floor(s.to / step)) do
+            local x, y, z, high = p[k * 4 + 1], p[k * 4 + 2], p[k * 4 + 3], nil
+            for cx = floor((x - 40) / cell), floor((x + 40) / cell) do for cz = floor((z - 40) / cell), floor((z + 40) / cell) do
+                for _, r in ipairs(squares[cx * 65536 + cz] or NONE) do
+                    local size = r[4] * r[4] + r[6] * r[6]
+                    local t = size > 0 and max(0, min(1, ((x - r[1]) * r[4] + (z - r[3]) * r[6]) / size)) or 0
+                    local dx, dz, up = r[1] + r[4] * t - x, r[3] + r[6] * t - z, y - r[2] - r[5] * t
+                    if up > 1 or up < -1 then
+                        -- metres from the bed to the edge of the road, and what the slope between them needs
+                        local room = sqrt(dx * dx + dz * dz) - r[7] - BED / 2
+                        if room < SIDE * abs(up) + 1 then
+                            high = high or y - w:height(x, z)
+                            if up > 2 and high >= set.Low then hit[k] = true
+                            else wall[k] = min(wall[k] or SIDE, max(set.Wall, (room - 1) / abs(up))) end
+                        end
+                    end
+                end
+            end end
+        end
+    end end
+    -- one bridge for places near each other, a little longer than the foot of the bank needs
+    local from, last = nil, nil
+    local function make()
+        -- at least so long that it stays: a shorter dry bridge becomes a bank again
+        local more = max(2, math.ceil((W.Bridges.Shortest + 4 - (last - from) * step) / 2 / step))
+        local a, b = max(0, from - more) * step, min(n, last + more) * step
+        for _, s in ipairs(line.stretches) do
+            if s.kind == 'bridge' then
+                if s.to <= a and a - s.to < set.Scrap then a = s.to end
+                if s.from >= b and s.from - b < set.Scrap then b = s.from end
+            end
+        end
+        long = long + b - a
+        W.Piece(line, a, b, 'bridge', nil, true)
+    end
+    for k = 0, n do if hit[k] then
+        if from and (k - last) * step > set.Scrap then make() from = nil end
+        from, last = from or k, k
+    end end
+    if from then make() end
+    -- the same for the steep pieces, each as steep as its narrowest place asks
+    from, last = nil, nil
+    local side = SIDE
+    local function sides()
+        local a, b = max(0, from - 2) * step, min(n, last + 2) * step
+        steep = steep + b - a
+        steepen(line, a, b, side)
+    end
+    for k = 0, n do if wall[k] then
+        if from and (k - last) * step > 16 then sides() from, side = nil, SIDE end
+        from, last, side = from or k, k, min(side, wall[k])
+    end end
+    if from then sides() end
+    return long, steep
+end
+
+--- No train crosses a highway on the level: the line goes over it on a viaduct, or under it where the road lies high enough. Returns how many, why one got neither,
+--- how many metres of viaduct there are because the foot of a bank would lie on one, and how many metres of bank and cutting are steeper for that.
 --- every: metres between two values of line.beside.
 function W.OverHighways(w, net, settings, every)
-    local set, count, wrong = {}, 0, {}
+    local set, count, wrong, long, steep = {}, 0, {}, 0, 0
     for k, v in pairs(W.Underpasses) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     local highways = {}
@@ -309,8 +470,12 @@ function W.OverHighways(w, net, settings, every)
             end
             for _, o in ipairs(over) do if o.failed then wrong[#wrong + 1] = ('no room for a viaduct over the highway at %d, %d'):format(o.x, o.z) end end
         end
+        if #highways > 0 then
+            local bridge, bank = W.Narrow(w, line, highways, set)
+            long, steep = long + bridge, steep + bank
+        end
     end
-    return count, wrong
+    return count, wrong, long, steep
 end
 
 --- Bridges that make no sense become a bank, so that the track lies on the ground there and the ground does not come up

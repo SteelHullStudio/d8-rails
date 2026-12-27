@@ -13,6 +13,7 @@ W.LevelCrossings = {
     Clear = 3.2,                        -- metres an arm, a post or a fence stays away from the middle of the track
     Level = 6, Ramp = 12,               -- metres of road on both sides level with the rails, and the metres it takes to get there
     Lift = 0.13,                        -- the ground of the road over the foot of the track (the rails are 0.2 high)
+    Even = 0.05, Run = 110,             -- metres the rails may lie higher or lower at the edge of the road than at its middle, and the metres in which the line gets back to its own height. Even = false: it stays as it was
     ExitArms = 5.5,                     -- lanes together at least so wide get arms on both halves; 0: never, only in front of who comes
     Slant = 35,                         -- a road that crosses at less than so many degrees gets signs, no arms
     Signs = { 80, 160 },                -- metres before the crossing where a warning sign stands

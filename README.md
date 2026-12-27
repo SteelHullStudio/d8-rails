@@ -150,6 +150,10 @@ Nothing grows on the bed of the rails, and trees, boulders and wrecks stay a few
 
 The ground under the track is grey, like the ballast on it, from near by and from so far away that only the ground is seen. `Surface = 'concrete'` is that grey; `'gravel'` is the sandy gravel of the game, `'asphalt'` is dark. `Floor = 'stone'` is the floor of a tunnel, `'gravel'` and `'asphalt'` are possible too. Both stand in `Config.World.Ground`, count when a world is made, and need Day8Core 0.7.254; an older one lays gravel.
 
+No train crosses a highway on the level. The line comes over it on a viaduct, or goes under it where the road lies high. Where a highway runs so close beside the line that the foot of its bank would lie on the road, the line goes on over a bridge, or the bank gets a steeper side. `Config.World.Underpasses` sets it: `Steep = 0.04` is how steep a ramp may get when nothing flatter fits. A place where nothing fits stands in the log while the world is made: `no room for a viaduct over the highway at x, z`.
+
+Where a smaller road crosses on the level the rails hardly climb, so the road goes over them without a hump. `Config.World.LevelCrossings.Even = 0.05` is how many metres they may rise or fall between the middle of the road and its edge, `Run = 110` how many metres before and behind it the line takes to be at its own height again. `Even = false` leaves the line as it was planned.
+
 Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.
 
 ### Along lines you draw
@@ -174,7 +178,7 @@ AddWorldStep('land', function(w)
 end)
 ```
 
-The line keeps its own bends, slopes, cuttings, tunnels and bridges (`Config.World.MainLine`). Where the drawing cannot be ridden it goes beside it, as little as possible: `Config.World.Drawing.Widths` says how far it may, and the log says how far it went and where. A station gives way to a switch, so it can stand some hundred metres further along. No towns are asked for at the stations you name: a drawing has its own. Without `stations` there is one about every `Drawing.Every` metres.
+The line keeps its own bends, slopes, cuttings, tunnels and bridges (`Config.World.MainLine`). Where the drawing cannot be ridden it goes beside it, as little as possible: `Config.World.Drawing.Widths` says how far it may, and the log says how far it went and where. A station gives way to a switch and to a drawn road, so it can stand some hundred metres further along: `Drawing.Away = 40` is how many metres such a road stays from its straight. When a switch or a station stands where the line has to climb over a drawn highway, the line is planned once more with both of them `Drawing.Ramp = 280` metres away from it (`false`: never). No towns are asked for at the stations you name: a drawing has its own. Without `stations` there is one about every `Drawing.Every` metres.
 
 On very large worlds the search stops after `MainLine.Work` places, with the best line so far.
 

@@ -91,17 +91,69 @@ local function ends(s, more) -- the straight of a station, more metres past both
     return { s.x - dx * more, s.y, s.z - dz * more, s.x + dx * (s.length + more), s.y, s.z + dz * (s.length + more) }
 end
 
+--- Behind a switch two tracks lie nearer to each other than their beds are wide. Where one of them climbs sooner its bed would lie on
+--- the rails of the other: there the ground between them is shared, each half at the height of its own track.
+--- lines: { { places, step, stretches }, ... }, spots: the switches { { x, z }, ... }. Returns how many pieces were made.
+function W.Apart(w, lines, spots, set)
+    local near, wide, made = 150, set.Bed, 0
+    for _, spot in ipairs(spots) do
+        -- the places round this switch that lie on the land
+        local list, count = {}, 0
+        for n, line in ipairs(lines) do
+            local p, step, s, stretch = line.places, line.step, 1, nil
+            for k = 0, #p / 4 - 1 do
+                local x, z = p[k * 4 + 1], p[k * 4 + 3]
+                if abs(x - spot.x) < near and abs(z - spot.z) < near then
+                    while line.stretches[s + 1] and line.stretches[s].to < k * step do s = s + 1 end
+                    stretch = line.stretches[s]
+                    if stretch and stretch.kind ~= 'bridge' and stretch.kind ~= 'tunnel' then
+                        count = count + 1
+                        list[count] = { x = x, y = p[k * 4 + 2], z = z, line = n, k = k }
+                    end
+                end
+            end
+        end
+        for i = 1, count do
+            local a = list[i]
+            local ax, az, least, up = a.x, a.z, wide * wide, 0
+            for j = 1, count - 1 do
+                local b = list[j]
+                local dx, dz = b.x - ax, b.z - az
+                if dx < 12 and dx > -12 and dz < 12 and dz > -12 and b.line ~= a.line then
+                    -- to the piece of that track, not to its places
+                    local c = list[j + 1]
+                    local ex, ez, t = c.x - b.x, c.z - b.z, 0
+                    if c.line == b.line and c.k == b.k + 1 then t = max(0, min(1, -(dx * ex + dz * ez) / (ex * ex + ez * ez))) else ex, ez = 0, 0 end
+                    local d = (dx + ex * t) ^ 2 + (dz + ez * t) ^ 2
+                    if d < least then least, up = d, b.y + (c.line == b.line and (c.y - b.y) * t or 0) - a.y end
+                end
+            end
+            if abs(up) > 0.04 then
+                local line = lines[a.line]
+                local p, last = line.places, #line.places / 4 - 1
+                local k = min(a.k, last - 1) * 4
+                -- half way to the other track, but never narrower than its own rails
+                w:shape({ line = { p[k + 1], p[k + 2], p[k + 3], p[k + 5], p[k + 6], p[k + 7] }, bed = max(1.2, min(wide, math.sqrt(least))), side = 0.3, blend = 0 })
+                made = made + 1
+            end
+        end
+    end
+    return made
+end
+
 local function shape(w, set)
     local cut, fill = 0, 0
     local function add(line, bed, steep)
-        local d = w:shape({ line = line, bed = bed, side = steep and set.Steep or set.Slope, blend = steep and 2 or set.Blend })
+        local d = w:shape({ line = line, bed = bed, side = steep == true and set.Steep or steep or set.Slope, blend = steep and 2 or set.Blend })
         cut, fill = cut + d.cut, fill + d.fill
     end
     for _, line in ipairs(net.lines) do
         local parts = onLand(line)
         for _, part in ipairs(parts) do if not part.steep then add(part.line, set.Bed) end end
-        for _, part in ipairs(parts) do if part.steep then add(part.line, set.Bed, true) end end
+        for _, part in ipairs(parts) do if part.steep then add(part.line, set.Bed, part.steep) end end
     end
+    local spots = {} for i, j in ipairs(net.junctions or {}) do spots[i] = j.sw end
+    W.Apart(w, net.lines, spots, set)
     for _, s in ipairs(net.stations) do add(ends(s, 0), set.StationBed) end
     return cut, fill
 end
@@ -114,7 +166,18 @@ AddWorldStep('first', function(w)
     main.OverWater, main.Beside, main.Band, main.Square, main.OverAgain = rivers.Price, rivers.Beside, rivers.Band, rivers.Square, rivers.Again
     local drawn = W.Drawn(w, settings)
     if drawn then
-        net = W.Follow(w, drawn, main, type(settings.Drawing) == 'table' and settings.Drawing or nil)
+        local own = type(settings.Drawing) == 'table' and settings.Drawing or {}
+        net = W.Follow(w, drawn, main, own)
+        -- a train never crosses a highway on the level: a station or a switch may stand in the way of the ramp
+        local left = own.Ramp ~= false and W.Stuck(w, net, drawn, options('Underpasses')) or 0
+        if left > 0 then
+            local function long(n) local sum = 0 for _, l in ipairs(n.lines) do sum = sum + l.length end return sum end
+            local other = W.Follow(w, drawn, main, own, true)
+            local now = W.Stuck(w, other, drawn, options('Underpasses'))
+            local better = now < left and #other.lines >= #net.lines and #other.stations >= #net.stations and long(other) < 1.1 * long(net)
+            print(('railway: %d highways could not be crossed; planned again: %d, %s'):format(left, now, better and 'taken' or 'not taken'))
+            if better then net = other end
+        end
     else
         net = W.Main(w, main)
     end
@@ -218,10 +281,13 @@ AddWorldStep('ground', function(w)
     if not net then return end
     local set, fence = options('Ground'), options('Fences')
     local roads, towns = w:roads(), w:towns()
-    local viaducts, wrong = W.OverHighways(w, net, options('Underpasses'), fence.Every)
+    local viaducts, wrong, beside, steeper = W.OverHighways(w, net, options('Underpasses'), fence.Every)
     for _, why in ipairs(wrong) do print('railway: ' .. why) end
     if viaducts > 0 then print(('railway: %d times over or under a highway'):format(viaducts)) end
+    if beside > 0 then print(('railway: %d m of viaduct beside a highway, where there is no room for a bank'):format(beside)) end
+    if steeper > 0 then print(('railway: %d m beside a highway with steeper sides, where there is little room'):format(steeper)) end
     W.Crossings(w, net, roads, set.Level)
+    for _, line in ipairs(net.lines) do W.EvenCrossings(line, options('LevelCrossings'), fence.Every) end
     for _, line in ipairs(net.lines) do W.Tidy(w, line, true) W.Ends(w, line) end
     ramps(w, roads, set)
     shape(w, set)

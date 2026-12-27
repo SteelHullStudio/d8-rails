@@ -76,3 +76,91 @@ function W.Crossings(w, net, roads, level)
         line.crossings = kept
     end
 end
+
+--- A road lies level where it crosses the rails, so they may hardly climb there: on a slope they would sink into the asphalt at one edge
+--- of the road and lie bare at the other. The line goes nearly level over every level crossing and makes up for it before and behind
+--- it. Bridges, tunnels, switches and the ends of the line stay where they are. every: metres between two values of line.beside.
+--- Changes line.places; returns how many crossings.
+function W.EvenCrossings(line, settings, every)
+    local set = W.LevelCrossings
+    local most, run = settings and settings.Even, settings and settings.Run
+    if most == nil then most = set.Even end
+    run = run or set.Run
+    if not most then return 0 end
+    local p, step, n, count = line.places, line.step, #line.places / 4 - 1, 0
+    local function y(i) return p[i * 4 + 2] end
+    -- metres of line that stay as they are, and the other crossings
+    local shut = { { -1, 0 }, { n * step, n * step + 1 } }
+    for _, s in ipairs(line.stretches) do if s.kind == 'bridge' or s.kind == 'tunnel' then shut[#shut + 1] = { s.from, s.to } end end
+    for _, s in ipairs(line.fixed or {}) do shut[#shut + 1] = { s.from, s.to } end
+    local half = {}
+    for i, c in ipairs(line.crossings) do
+        local a = math.rad(max(20, min(90, c.angle or 90)))
+        half[i] = ((c.wide or c.width or 8) / 2 + 1.5) / math.sin(a) + 0.8 * math.cos(a) / math.sin(a)
+    end
+    local was = {}
+    for i, c in ipairs(line.crossings) do if c.level then
+        local a, b = floor((c.at - half[i]) / step), math.ceil((c.at + half[i]) / step)
+        local low, high = c.at - half[i] - 2 * run, c.at + half[i] + 2 * run
+        for _, s in ipairs(shut) do
+            if s[2] <= c.at then low = max(low, s[2]) elseif s[1] >= c.at then high = min(high, s[1]) else a = -1 end
+        end
+        for j, o in ipairs(line.crossings) do if j ~= i and o.level then
+            if o.at < c.at then low = max(low, (o.at + half[j] + c.at - half[i]) / 2) else high = min(high, (o.at - half[j] + c.at + half[i]) / 2) end
+        end end
+        local from, to = math.ceil(low / step), floor(high / step)
+        if a - from >= 5 and to - b >= 5 then
+            local k = min(n - 1, floor(c.at / step))
+            local mid = y(k) + (y(k + 1) - y(k)) * (c.at / step - k)
+            local slope, even = (y(b) - y(a)) / ((b - a) * step), most / half[i]
+            if abs(slope) > even * 1.001 then
+                even = slope > 0 and even or -even
+                -- a little steeper before and behind it, but never much more than the line is there already, or than 3 %
+                local steepest = 0.03
+                for j = from, to - 1 do steepest = max(steepest, abs(y(j + 1) - y(j)) / step) end
+                steepest = steepest + 0.009
+                local new
+                -- the first that is not too steep: evened out in run metres, in more of them, and at last not quite level
+                for try = 0, 29 do
+                    local grade, good = slope + (even - slope) * (10 - floor(try / 3)) / 10, true
+                    new = {}
+                    for j = a, b do new[j] = mid + grade * (j * step - c.at) end
+                    for _, e in ipairs({ { a, from, -1 }, { b, to, 1 } }) do
+                        -- off: how far the line has to come back to where it was; turn: how much steeper it is there. It becomes the other way
+                        -- steeper over round metres, stays so, and is as it was again after length metres
+                        local at, last, way = e[1], e[2], e[3]
+                        local length = min(abs(last - at), floor(run * (1 + try % 3 / 2) / step)) * step
+                        local off, turn = new[at] - y(at), (grade - (y(at + way) - y(at)) / step * way) * way
+                        local round = min(30, length / 3)
+                        local back = -(off + turn * round / 2) / (length - round)
+                        for j = 1, length / step do
+                            local u, d = j * step, nil
+                            if u <= round then d = off + turn * u + (back - turn) * u * u / (2 * round)
+                            elseif u <= length - round then d = off + (turn + back) * round / 2 + back * (u - round)
+                            else d = -back * (length - u) ^ 2 / (2 * round) end
+                            new[at + j * way] = y(at + j * way) + d
+                        end
+                    end
+                    -- not too steep, and no kink in it: a slope changes over a circle of 600 m at least
+                    for j = from, to - 1 do
+                        local one, two, before = new[j], new[j + 1], new[j - 1]
+                        if one and two and (abs(two - one) / step > steepest or before and abs(two - 2 * one + before) / (step * step) > 1 / 600) then good = false break end
+                    end
+                    if good then break end
+                    new = nil
+                end
+                if new then
+                    for j, h in pairs(new) do was[j] = was[j] or y(j) p[j * 4 + 2] = h end
+                    count = count + 1
+                end
+            end
+        end
+    end end
+    -- the ground beside the line lies as much higher or lower from it
+    if count > 0 then
+        for _, side in ipairs(line.beside and { line.beside[-1], line.beside[1] } or {}) do
+            for i = 1, #side do local k = min(floor((i - 1) * every / step + 0.5), n) if was[k] then side[i] = side[i] - (y(k) - was[k]) end end
+        end
+    end
+    return count
+end

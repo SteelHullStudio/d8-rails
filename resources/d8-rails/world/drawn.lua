@@ -20,6 +20,8 @@ W.Drawing = {
     Reach = 700,                        -- a station belongs to a line at most so far from it (m)
     Limit = 120000,                     -- the most places one search looks at
     Every = 1900,                       -- metres between stations when the drawing names none
+    Away = 40,                          -- no road of the drawing crosses so close to the straight of a station (m): the station moves along the line
+    Ramp = 280,                         -- metres of line it takes to come over a highway: when the line can not, it is planned once more with stations and switches so far from it; false: never
     JoinRadius = 150, JoinStraight = 60, -- where a line joins another: the bend, and the straight, level track for a switch
     SwitchRadius = 150, SwitchAngle = 6, -- the switch itself: the bend, and the degrees at which its branch leaves
 }
@@ -153,6 +155,45 @@ end
 -- Straight, level places of L metres near metre s of the drawing, the best first. spread: metres along it and beside it, degrees.
 local function places(w, g, c, s, L, spread, set, town, lift)
     local list, count = {}, 0
+    -- the drawn roads near by, in pieces { x, z, x, z, half its width }: none may come across the straight, or close to its ends
+    local roads, more = {}, L >= set.StationLength and set.Away or 10
+    local here, far = c.at(s), spread[1] + spread[2] + L + more + 40
+    for _, road in ipairs(set.Roads or {}) do
+        local q = road.line
+        for i = 1, #q - 3, 2 do
+            if abs(q[i] - here.x) < far and abs(q[i + 1] - here.z) < far then roads[#roads + 1] = { q[i], q[i + 1], q[i + 2], q[i + 3], road.width / 2 } end
+        end
+    end
+    local function crossed(x, z, fx, fz)            -- from the middle of the straight, the way it goes
+        for _, r in ipairs(roads) do
+            local e = L / 2 + more + r[5]
+            local a1, b1 = (r[1] - x) * fx + (r[2] - z) * fz, (r[1] - x) * fz - (r[2] - z) * fx   -- along and beside the straight
+            local a2, b2 = (r[3] - x) * fx + (r[4] - z) * fz, (r[3] - x) * fz - (r[4] - z) * fx
+            if b1 * b2 <= 0 and b1 ~= b2 then local a = a1 + (a2 - a1) * b1 / (b1 - b2) if abs(a) < e then return true end
+            elseif min(abs(b1), abs(b2)) < r[5] + 12 and (abs(a1) < L / 2 or abs(a2) < L / 2) then return true end      -- beside it, on the platform
+        end
+        return false
+    end
+    -- the highways that cross the drawing near by, in metres along it and how high the ground is there
+    local gates, reach = {}, spread[1] + L / 2 + (set.Ramp or 0)
+    for _, road in ipairs(set.Ramp and set.Roads or {}) do if road.highway then
+        local q, a = road.line, c.at(s - reach)
+        for at = -reach + 16, reach + 15, 16 do
+            local b = c.at(s + at)
+            local ex, ez = b.x - a.x, b.z - a.z
+            for i = 1, #q - 3, 2 do
+                if abs(q[i] - a.x) < 80 and abs(q[i + 1] - a.z) < 80 then
+                    local dx, dz = q[i + 2] - q[i], q[i + 3] - q[i + 1]
+                    local d = dx * ez - dz * ex
+                    if abs(d) > 1e-6 then
+                        local t, u = ((a.x - q[i]) * ez - (a.z - q[i + 1]) * ex) / d, ((a.x - q[i]) * dz - (a.z - q[i + 1]) * dx) / d
+                        if t >= 0 and t < 1 and u >= 0 and u < 1 then gates[#gates + 1] = { at = at - 16 + 16 * u, y = w:height(a.x + ex * u, a.z + ez * u) } end
+                    end
+                end
+            end
+            a = b
+        end
+    end end
     for _, most in ipairs({ 7, 14 }) do
         for i = -4, 4 do
             local q = c.at(s + i / 4 * spread[1])
@@ -162,7 +203,7 @@ local function places(w, g, c, s, L, spread, set, town, lift)
                 local x, z = q.x + fz * off, q.z - fx * off
                 local bx, bz = x - fx * L / 2, z - fz * L / 2
                 local cost, y, low, high = g:straight(bx, bz, yaw, L)
-                if cost and high - low < most then
+                if cost and high - low < most and not crossed(x, z, fx, fz) then
                     local dry = true
                     for e = -L / 2, L / 2, 20 do
                         local ex, ez = x + fx * e, z + fz * e
@@ -172,6 +213,11 @@ local function places(w, g, c, s, L, spread, set, town, lift)
                         local side, at = 1, town or { x = x, z = z }
                         if town and (town.x - x) * fz - (town.z - z) * fx < 0 then side = -1 end
                         cost = 20 * (high - low) + abs(i / 4 * spread[1]) * 0.4 + abs(off) + abs(k / 2 * spread[3]) * 3
+                        -- too near to climb over it; where the highway lies on a hill the line goes under it
+                        for _, gate in ipairs(gates) do
+                            local gap = abs(gate.at - i / 4 * spread[1]) - L / 2
+                            if gap < set.Ramp and gate.y - y < 7 then cost = cost + (set.Ramp - gap) end
+                        end
                         -- up on a bank or down in a cutting as well, where that is asked for
                         for up = -(lift or 0), lift or 0, lift and lift / 2 or 1 do
                             count = count + 1
@@ -350,24 +396,29 @@ function W.Drawn(w, settings)
         if fine then good[#good + 1] = { points = points, closed = l.closed == true, joins = l.joins == true or #good > 0 }
         else print(('railway: drawn line %d is left out: it needs points { x, z }, two or more, three for a closed one'):format(i)) end
     end
-    -- the highways of the same drawing: the line goes over them
-    local highways = {}
+    -- the roads of the same drawing: the line goes over its highways, and no station stands where one crosses
+    local highways, roads = {}, {}
     for _, r in ipairs(type(own.roads) == 'table' and own.roads or {}) do
-        if type(r) == 'table' and r.kind == 'highway' and type(r.points) == 'table' and #r.points >= 2 then
+        if type(r) == 'table' and type(r.points) == 'table' and #r.points >= 2 then
             local line = {}
             for i, q in ipairs(curve(r.points, r.closed)) do line[i * 2 - 1], line[i * 2] = q.x, q.z end
-            highways[#highways + 1] = { line = line }
+            local road = { line = line, highway = r.kind == 'highway', width = tonumber(r.width) or r.kind == 'highway' and 26 or r.kind == 'provincial' and 17 or 12 }
+            roads[#roads + 1] = road
+            if r.kind == 'highway' then highways[#highways + 1] = road end
         end
     end
-    return good[1] and { lines = good, highways = highways, over = type(own.over) == 'table' and own.over or {}, stations = type(own.stations) == 'table' and own.stations or {} } or nil
+    return good[1] and { lines = good, highways = highways, roads = roads, over = type(own.over) == 'table' and own.over or {}, stations = type(own.stations) == 'table' and own.stations or {} } or nil
 end
 
 --- The railway along the drawing, in the same form as W.Main: { stations, lines, towns, closed, junctions, note }.
-function W.Follow(w, drawn, settings, own)
+--- apart: stations and switches stay Ramp metres from a highway that crosses the line, where they can.
+function W.Follow(w, drawn, settings, own, apart)
     local set = {} for k, v in pairs(W.MainLine) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     for k, v in pairs(W.Drawing) do set[k] = v end
     for k, v in pairs(own or {}) do set[k] = v end
+    set.Roads = drawn.roads
+    if not apart then set.Ramp = nil end
     local note = { searched = 0, looked = 0, faults = {}, left = {} }
     local function say(...) note.left[#note.left + 1] = string.format(...) end
     local curves = {}
