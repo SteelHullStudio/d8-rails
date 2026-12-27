@@ -62,6 +62,7 @@ world_scripts {
     'world/sidings.lua',
     'world/rivers.lua',
     'world/underpasses.lua',
+    'world/pillars.lua',
     'world/fences.lua',
     'world/crossings.lua',
     'world/rails.lua',

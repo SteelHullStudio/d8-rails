@@ -152,6 +152,8 @@ The ground under the track is grey, like the ballast on it, from near by and fro
 
 No train crosses a highway on the level. The line comes over it on a viaduct, or goes under it where the road lies high. Where a highway runs so close beside the line that the foot of its bank would lie on the road, the line goes on over a bridge, or the bank gets a steeper side. `Config.World.Underpasses` sets it: `Steep = 0.04` is how steep a ramp may get when nothing flatter fits. A place where nothing fits stands in the log while the world is made: `no room for a viaduct over the highway at x, z`.
 
+Where a road goes over the line on a bridge of its own, the line keeps away from the pillars: `Pillars = 3.4` in the same setting is how many metres lie at least between the middle of the track and the middle of a pillar. The line moves aside for it in an easy bend, a few metres at most; `false` leaves it where it is. Day8Core says where the pillars stand from version 0.7.254 on.
+
 Where a smaller road crosses on the level the rails hardly climb, so the road goes over them without a hump. `Config.World.LevelCrossings.Even = 0.05` is how many metres they may rise or fall between the middle of the road and its edge, `Run = 110` how many metres before and behind it the line takes to be at its own height again. `Even = false` leaves the line as it was planned.
 
 Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.

@@ -341,7 +341,9 @@ Config = {
         -- Over a highway the line always goes on a viaduct, or under it: Steep is how steep its ramps may get when nothing flatter fits.
         -- Where the foot of a bank would lie on a highway beside it there is a bridge instead when the rails are Low metres or more over the
         -- land; lower the bank gets steeper, at most Wall metres sideways for one metre up.
-        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900, Steep = 0.04, Low = 3, Wall = 0.15 },
+        -- Pillars: where a road has a bridge of its own over the line, the line moves aside until its middle is so many metres from the
+        -- middle of a pillar (false: it stays).
+        Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900, Steep = 0.04, Low = 3, Wall = 0.15, Pillars = 3.4 },
         -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
         -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
         -- When they close is under Crossings. Enabled = false: a bare crossing.
