@@ -52,6 +52,7 @@ local function newer(w, name, options, key, value)
     end
     return w[name](w, options)
 end
+W.Newer = newer
 
 -- the ground under a track looks like its ballast, from near by and from so far that only the ground is seen
 local function bed(w, set, line) newer(w, 'paint', { line = line, width = set.Gravel }, 'surface', set.Surface) end
@@ -249,10 +250,11 @@ AddWorldStep('first', function(w)
     for _, why in ipairs(net.note.left) do print('railway: ' .. why) end
 end)
 
--- a road goes up or down to the rails, over Ramp metres on both sides
+-- a road goes up or down to the rails, over Ramp metres on both sides: one that roadcross.lua does not lay out
 local function ramps(w, roads, set)
+    local all, laid = options('LevelCrossings').Enabled ~= false, w.laid and #w:laid() or 0
     for _, line in ipairs(net.lines) do for _, c in ipairs(line.crossings) do
-        if c.level and c.road and abs(c.over) > 0.2 then    -- a drawn road has its own piece: roadcross.lua
+        if c.level and c.road and abs(c.over) > 0.2 and not (all and (laid == 0 or roads[c.road].kind == 'gravel')) then
             local q = roads[c.road].points
             for _, way in ipairs({ -1, 1 }) do
                 local part, gone, x, z = { c.x, c.y, c.z }, 0, c.x, c.z
@@ -267,7 +269,7 @@ local function ramps(w, roads, set)
                 if #part >= 6 then
                     local far = w:height(x, z)
                     for i = 5, #part, 3 do part[i] = c.y + (far - c.y) * min(1, part[i] / gone) end
-                    w:shape({ line = part, bed = c.width, side = 2, blend = set.Blend })
+                    newer(w, 'shape', { line = part, bed = c.width, side = 2, blend = set.Blend }, 'ends', 'flat')
                 end
             end
         end

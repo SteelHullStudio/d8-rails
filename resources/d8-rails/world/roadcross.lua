@@ -12,6 +12,7 @@ W.LevelCrossings = {
     Enabled = true,
     Clear = 3.2,                        -- metres an arm, a post or a fence stays away from the middle of the track
     Level = 6, Ramp = 12,               -- metres of road on both sides level with the rails, and the metres it takes to get there
+    Steep = 0.1, Longest = 90,          -- a road of the generator gets a longer ramp where it would climb more than so much a metre, up to so many metres
     Lift = 0.13,                        -- the ground of the road over the foot of the track (the rails are 0.2 high)
     Even = 0.05, Run = 110,             -- metres the rails may lie higher or lower at the edge of the road than at its middle, and the metres in which the line gets back to its own height. Even = false: it stays as it was
     ExitArms = 5.5,                     -- lanes together at least so wide get arms on both halves; 0: never, only in front of who comes
@@ -79,24 +80,27 @@ local function nearest(q, stride, x, z)
     return at, part, sqrt(best)
 end
 
--- Along a road from a place on it: way 1 or -1. Gives a function of metres: x, z, and how much further the road does not go.
+-- Along a road from a place on it: way 1 or -1. Gives a function of metres: x, z, how much further the road does not go, and the
+-- height of a road that has one of its own.
 local function walker(q, stride, at, part, way)
     local px, pz = q[at] + (q[at + stride] - q[at]) * part, q[at + stride - 1] + (q[at + stride * 2 - 1] - q[at + stride - 1]) * part
+    local py = stride > 2 and q[at + 1] + (q[at + stride + 1] - q[at + 1]) * part or 0
     local function go(metres)
-        local x, z, i = px, pz, way > 0 and at + stride or at
+        local x, y, z, i = px, py, pz, way > 0 and at + stride or at
         while metres > 1e-9 and q[i] do
-            local dx, dz = q[i] - x, q[i + stride - 1] - z
+            local dx, dz, high = q[i] - x, q[i + stride - 1] - z, stride > 2 and q[i + 1] or 0
             local d = sqrt(dx * dx + dz * dz)
-            if d >= metres then return x + dx / d * metres, z + dz / d * metres, 0 end
-            metres, x, z, i = metres - d, q[i], q[i + stride - 1], i + way * stride
+            if d >= metres then return x + dx / d * metres, z + dz / d * metres, 0, y + (high - y) * metres / d end
+            metres, x, y, z, i = metres - d, q[i], high, q[i + stride - 1], i + way * stride
         end
-        return x, z, metres
+        return x, z, metres, y
     end
     return go
 end
 
 --- Lays out one crossing. c: an entry of line.crossings; road: { line = numbers, stride, bands, dirt }; track: { x, z, x, z, ... } of
---- all rails near it; height(x, z): the ground. Gives what is saved, without heights where height is nil.
+--- all rails near it; height(x, z): the ground. Gives what is saved, without heights where height is nil, and the line the ground
+--- under the road gets. road.room(x, z): may the ground of the road be changed there? Without it: everywhere.
 function W.LayCrossing(c, road, track, set, height)
     local at, part = nearest(road.line, road.stride, c.x, c.z)
     local on, back = walker(road.line, road.stride, at, part, 1), walker(road.line, road.stride, at, part, -1)
@@ -140,29 +144,50 @@ function W.LayCrossing(c, road, track, set, height)
     for _, g in ipairs(groups) do if g.kind == 'lanes' then lanes = lanes or g if g.to - g.from > lanes.to - lanes.from then lanes = g end end end
     local out = { x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), heading = short(yaw), angle = short(slant), kind = road.kind, dirt = road.dirt or nil, k = short(k), across = short(across), back = back_ or nil, left = short(left), right = short(right), arms = arms, things = things, stops = stops }
 
-    -- the road in the length: level beside the rails, then down or up to where it was
-    local flat = set.Level / max(0.2, across) + abs(k) * max(-left, right)
+    -- the road in the length: level beside the rails, then down or up to where it was, and it goes on there the way it went
+    local flat, drawn = set.Level / max(0.2, across) + abs(k) * max(-left, right), road.stride > 2
     out.level, out.ramp = short(flat), set.Ramp
-    local profile = {}
+    local function own(go, s) local x, z, more, y = go(s) return drawn and y or ground(x, z), more, x, z end
+    local function high(r, e) return c.y + set.Lift + (r.far - c.y - set.Lift) * e * e * (3 - 2 * e) + r.lean * r.long * e * e * (e - 1) end
+    -- a drawn road is level here already: only its last bit up to the rails. One of the generator goes as it lies, over hill and dale
+    local function ramp(go)
+        local best = nil
+        for long = set.Ramp, drawn and set.Ramp or max(set.Ramp, set.Longest), 4 do
+            local far, more, x, z = own(go, flat + long)
+            if best and (more > 0.01 or road.room and not road.room(x, z)) then break end
+            local on, over = own(go, flat + long + 4)
+            local r, steep = { long = long, far = far, lean = over > 0.01 and 0 or max(-0.3, min(0.3, (on - far) / 4)) }, 0
+            for i = 1, 12 do steep = max(steep, abs(high(r, i / 12) - high(r, (i - 1) / 12)) * 12 / long) end
+            r.steep = steep
+            if not best or steep < best.steep - 0.004 then best = r end
+            if best.steep <= set.Steep then break end
+        end
+        return best
+    end
+    local profile, near = {}, {}
     for _, way in ipairs({ -1, 1 }) do
         local go, list = way < 0 and back or on, {}
-        local fx, fz = go(flat + set.Ramp)
-        local far = ground(fx, fz)
-        for i = 0, ceil((flat + set.Ramp) / 2 - 0.2) do
-            local s = min(i * 2, flat + set.Ramp)
+        local r = ramp(go)
+        for i = 0, ceil((flat + r.long) / 2 - 0.2) do
+            local s = min(i * 2, flat + r.long)
             local x, z, more = go(s)
             if more > 0.01 then break end
-            local e = max(0, (s - flat) / set.Ramp)
             local q = #list
-            list[q + 1], list[q + 2], list[q + 3] = x, c.y + set.Lift + (far - c.y - set.Lift) * e * e * (3 - 2 * e), z
+            list[q + 1], list[q + 2], list[q + 3] = x, high(r, max(0, (s - flat) / r.long)), z
+            if s <= flat + set.Ramp + 0.01 then near[way] = q + 3 end
         end
         profile[way] = list
     end
-    local whole = {}
-    for i = #profile[-1] - 2, 4, -3 do local q = #whole whole[q + 1], whole[q + 2], whole[q + 3] = profile[-1][i], profile[-1][i + 1], profile[-1][i + 2] end
-    out.middle = #whole / 3                                             -- so many points before the middle
-    for i = 1, #profile[1] do whole[#whole + 1] = profile[1][i] end
-    out.road = whole
+    -- the piece that is laid, and all of the ground under it
+    local function joined(back_, on_)
+        local t = {}
+        for i = back_ - 2, 4, -3 do local q = #t t[q + 1], t[q + 2], t[q + 3] = profile[-1][i], profile[-1][i + 1], profile[-1][i + 2] end
+        local middle = #t / 3                                           -- so many points before the middle
+        for i = 1, on_ do t[#t + 1] = profile[1][i] end
+        return t, middle
+    end
+    out.road, out.middle = joined(near[-1], near[1])
+    local base = joined(#profile[-1], #profile[1])
 
     local function thing(model, s, t, turn, scale) local x, z = P(s, t) things[#things + 1] = { model, x, z, (yaw + (turn or 0)) % 360, scale } end
     -- from one place to another, but not into a mast or a drive of that side of the crossing
@@ -311,7 +336,7 @@ function W.LayCrossing(c, road, track, set, height)
             end
         end
     end
-    return out
+    return out, base
 end
 
 --- Every drawn road and gravel road, cut into short pieces with the box around each: looking through all of them takes long.
@@ -413,11 +438,21 @@ AddWorldStep('ground', function(w)
                     for _, p in ipairs(around(x, z, 20, ways)) do if p.road ~= road.own then local _, _, d = nearest(p.line, p.stride, x, z) if d < p.half + 0.8 then return false end end end
                     return w:water(x, z) == nil or w:water(x, z) < w:height(x, z)
                 end
-                local one = W.LayCrossing(c, road, track, set, function(x, z) return w:height(x, z) end)
+                -- a longer ramp stops before a town, another road, water and the bank of a line
+                local half = (road.bands[#road.bands][3] - road.bands[1][2]) / 2
+                road.room = function(x, z)
+                    if inTown(x, z, half + 6) or w:water(x, z) and w:water(x, z) > w:height(x, z) - 0.3 then return false end
+                    local lines = trackNear(x, z)
+                    for i = 1, #lines, 2 do if (lines[i] - x) ^ 2 + (lines[i + 1] - z) ^ 2 < (half + 10) ^ 2 then return false end end
+                    for _, p in ipairs(around(x, z, half + 24, ways)) do if p.road ~= road.own then local _, _, d = nearest(p.line, p.stride, x, z) if d < p.half + half + 3 then return false end end end
+                    return true
+                end
+                local one, base = W.LayCrossing(c, road, track, set, function(x, z) return w:height(x, z) end)
                 if one and #one.road >= 6 then
                     local wide = one.right - one.left
-                    w:shape({ line = one.road, bed = wide + 3, side = 2, blend = 2 }) -- the masts beside it stand level with it
-                    W.KeepClear(w, one.road, wide + 4, 3)
+                    -- the masts beside it stand level with it. Square ends: a round one would level the road behind it as well, half its width far
+                    W.Newer(w, 'shape', { line = base, bed = wide + 3, side = 2, blend = 2 }, 'ends', 'flat')
+                    W.KeepClear(w, base, wide + 4, 3)
                     for _, a in ipairs(one.arms) do
                         a.y, a.my, a.aside = short(w:height(a.x, a.z)), short(w:height(a.mx, a.mz)), nil
                         for _, k in ipairs({ 'x', 'z', 'mx', 'mz', 'yaw', 'arm', 's', 't' }) do a[k] = short(a[k]) end
