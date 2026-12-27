@@ -36,8 +36,9 @@ local function seatOptions(builtIn, carType)
     local c = not builtIn and type(Config.CabView) == 'table' and Config.CabView or {}
     local useOverride = (carType == nil or carType == 'shunter')
     local eye = (useOverride and c.Eye ~= nil) and c.Eye or (cv and cv.eye) or { x = 0.24, y = 0.05, z = 0.26, pitch = 2 }
-    local camera = (useOverride and c.Camera ~= nil) and c.Camera or (cv and cv.camera) or { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' }
-    return { thirdPerson = thirdPerson, eye = eye or nil, camera = camera or nil, hands = c.Hands == true }
+    -- Camera = false: the game's own third person, in every car
+    local camera = c.Camera ~= false and (useOverride and c.Camera or cv and cv.camera or { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' }) or nil
+    return { thirdPerson = thirdPerson, eye = eye or nil, camera = camera, hands = c.Hands == true }
 end
 
 -- Seats the player on the named seat child of a car. Returns true, or false and why.
