@@ -290,6 +290,11 @@ AddWorldStep('ground', function(w)
     if beside > 0 then print(('railway: %d m of viaduct beside a highway, where there is no room for a bank'):format(beside)) end
     if steeper > 0 then print(('railway: %d m beside a highway with steeper sides, where there is little room'):format(steeper)) end
     W.Crossings(w, net, roads, set.Level)
+    for _, line in ipairs(net.lines) do
+        local deeper, open = W.UnderRoads(w, line, set.TunnelWidth, set.TunnelHeight, fence.Every)
+        if deeper > 0 then print(('railway: %d times deeper, for a roof on the tunnel under a road'):format(deeper)) end
+        for _, why in ipairs(open) do print('railway: ' .. why) end
+    end
     for _, line in ipairs(net.lines) do W.EvenCrossings(line, options('LevelCrossings'), fence.Every) end
     for _, line in ipairs(net.lines) do W.Tidy(w, line, true) W.Ends(w, line) end
     ramps(w, roads, set)

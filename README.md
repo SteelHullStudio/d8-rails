@@ -154,6 +154,8 @@ No train crosses a highway on the level. The line comes over it on a viaduct, or
 
 Where a road goes over the line on a bridge of its own, the line keeps away from the pillars: `Pillars = 3.4` in the same setting is how many metres lie at least between the middle of the track and the middle of a pillar. The line moves aside for it in an easy bend, a few metres at most; `false` leaves it where it is. Day8Core says where the pillars stand from version 0.7.254 on.
 
+Where a road has cut itself into the land over a tunnel, the tunnel goes so much deeper under it that it keeps its roof, else there would be a hole in the road. Where there is no room for that, the log says so: `no roof on the tunnel under the road at x, z`.
+
 Where a smaller road crosses on the level the rails hardly climb, so the road goes over them without a hump. `Config.World.LevelCrossings.Even = 0.05` is how many metres they may rise or fall between the middle of the road and its edge, `Run = 110` how many metres before and behind it the line takes to be at its own height again. `Even = false` leaves the line as it was planned.
 
 Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.
