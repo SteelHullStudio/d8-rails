@@ -144,7 +144,15 @@ On a server that makes its own world, d8-rails can lay a railway into it. It is 
 Config.World.Enabled = true
 ```
 
-One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes ten to twenty-five seconds of the time a world needs, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many roads go under the line instead of over it, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
+One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes ten seconds to a minute of the time a world needs, a drawn line the least, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many roads go under the line instead of over it, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
+
+Nothing grows on the bed of the rails, and trees, boulders and wrecks stay a few metres away from it, from the platforms and from the level crossings. No tree comes up through a bridge either. `Config.World.Ground` sets it: `Clear = 8` is how wide the bare strip is, `Trees = 4` how many metres beside it are without trees. This needs Day8Core 0.7.254; on an older one only the strip itself is without trees and wrecks.
+
+The ground under the track is grey, like the ballast on it, from near by and from so far away that only the ground is seen. `Surface = 'concrete'` is that grey; `'gravel'` is the sandy gravel of the game, `'asphalt'` is dark. `Floor = 'stone'` is the floor of a tunnel, `'gravel'` and `'asphalt'` are possible too. Both stand in `Config.World.Ground`, count when a world is made, and need Day8Core 0.7.254; an older one lays gravel.
+
+No train crosses a highway on the level. The line comes over it on a viaduct, or goes under it where the road lies high. Where a highway runs so close beside the line that the foot of its bank would lie on the road, the line goes on over a bridge, or the bank gets a steeper side. `Config.World.Underpasses` sets it: `Steep = 0.04` is how steep a ramp may get when nothing flatter fits. A place where nothing fits stands in the log while the world is made: `no room for a viaduct over the highway at x, z`.
+
+Where a smaller road crosses on the level the rails hardly climb, so the road goes over them without a hump. `Config.World.LevelCrossings.Even = 0.05` is how many metres they may rise or fall between the middle of the road and its edge, `Run = 110` how many metres before and behind it the line takes to be at its own height again. `Even = false` leaves the line as it was planned.
 
 Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.
 
@@ -170,7 +178,7 @@ AddWorldStep('land', function(w)
 end)
 ```
 
-The line keeps its own bends, slopes, cuttings, tunnels and bridges (`Config.World.MainLine`). Where the drawing cannot be ridden it goes beside it, as little as possible: `Config.World.Drawing.Widths` says how far it may, and the log says how far it went and where. A station gives way to a switch, so it can stand some hundred metres further along. No towns are asked for at the stations you name: a drawing has its own. Without `stations` there is one about every `Drawing.Every` metres.
+The line keeps its own bends, slopes, cuttings, tunnels and bridges (`Config.World.MainLine`). Where the drawing cannot be ridden it goes beside it, as little as possible: `Config.World.Drawing.Widths` says how far it may, and the log says how far it went and where. A station gives way to a switch and to a drawn road, so it can stand some hundred metres further along: `Drawing.Away = 40` is how many metres such a road stays from its straight. When a switch or a station stands where the line has to climb over a drawn highway, the line is planned once more with both of them `Drawing.Ramp = 280` metres away from it (`false`: never). No towns are asked for at the stations you name: a drawing has its own. Without `stations` there is one about every `Drawing.Every` metres.
 
 On very large worlds the search stops after `MainLine.Work` places, with the best line so far.
 
@@ -183,7 +191,7 @@ for _, s in ipairs(rails and rails.stations or {}) do print(s.id, s.x, s.y, s.z,
 
 - `stations`: `{ id, x, y, z, yaw, length, side, town, siding }`. `side` is where the platform goes, 1 right or -1 left of the track; `siding` is the passing loop with its two `switches`. A station that was drawn has its `name`; one on a line that joins the main line has `link = true`.
 - `lines`: `{ from, to, length, step, places, stretches, crossings, fences }`. A line that joins the main line has `link = true` instead of the two stations, with the switches it runs between: `begin` and `finish` = `{ junction, connector }`. `places` is `x, y, z, yaw, ...`, one every `step` metres. `stretches` says where it is `ground`, `cutting`, `bank`, `bridge` or `tunnel`. A `bridge` with `water = true` goes over a river or a lake, one with `road = true` is an opening in a low bank, made for a road to go under the line: near one, roads do not cross on the level (`Config.World.Underpasses`). `crossings` are the roads it meets, `fences` the pieces of fence on both sides.
-- A stretch of kind `tunnel` has `roofs`: where the ground closes over the line, `{ from, to, first = { x, y, z, yaw }, last = { x, y, z, yaw } }` in metres along the line, for a portal or a lining. The tunnels are dug by Day8Core 0.7.250 and later (`w:dig`), which also keeps trees and wrecks off the rails.
+- A stretch of kind `tunnel` has `roofs`: where the ground closes over the line, `{ from, to, first = { x, y, z, yaw }, last = { x, y, z, yaw } }` in metres along the line, for a portal or a lining. The tunnels are dug by Day8Core 0.7.250 and later (`w:dig`).
 - `junctions`, with drawn lines: the switches where one line joins another, `{ x, y, z, yaw, hand, radius, angle, line, at }`; `line` and `at` say on which line of the main line and how many metres along it.
 
 At every start the line is laid from that plan as real track: trains ride it, `FindTrack` finds it, and at a station with a passing loop there is a switch at both ends (`E` beside it, the lever block and `/railswitch` throw it; how it lies is kept over a restart). Nobody can take the track up. A player's game only gets the part around them and draws it with less detail further away. This needs a Day8Core with `PlaceTrackLine`; on an older one the line stays bare ground and the log says so. `Config.World.Track` sets it:
@@ -191,23 +199,25 @@ At every start the line is laid from that plan as real track: trains ride it, `F
 ```lua
 Config.World.Track.Sidings = false                        -- one track everywhere, no switches
 Config.World.Track.Throw = false                          -- only scripts and staff throw its switches
-Config.World.Track.Detail = { Near = 12, Middle = 40, Solid = 24, Budget = 0.3 } -- for slower computers
+Config.World.Track.Detail = { Near = 12, Middle = 40, Far = 160, Solid = 24, Budget = 0.3 } -- for slower computers
 Config.World.Track.Bridges.Span = 32                      -- fewer pillars; 0: none
+Config.World.Track.Bridges.Clear = 3                      -- metres between a pillar and the edge of a road
 Config.World.Track.Bridges = false                        -- nothing under the line where it hangs in the air
 ```
 
 Where the line hangs over a road, a valley or water stands a bridge: a deck with girders, railings and pillars, which keep clear of the road underneath. Players can walk on it. `Config.World.Track.Bridges` has every size and what it is made of; this needs a Day8Core whose `PlaceTrackLine` takes `build`, on an older one the bridges are not there.
 
-Where a road crosses the line on the level there is a whole crossing: the road comes up to the rails, planks lie between them, and there are stop lines, posts with a cross and two red lamps, arms, a short fence on both sides and warning signs at 80 and 160 metres. The lanes, a cycle path and a pavement each have an arm of their own length. It fits a road at any angle: every arm stands square to its road and `Clear` metres from the track. On a road of two lanes the arm in front of you comes down first; the one behind the rails, where you drive off, comes down last and never while a car is still between them. A dirt track gets a cross and one sign. `Config.World.LevelCrossings` has the sizes, `Config.Crossings` the seconds:
+Where a road crosses the line on the level there is a whole crossing: the road comes up to the rails, baulks lie between them, and there are stop lines, masts with a cross, two red lamps and a bell, arms with their drive and counterweight, a short fence on both sides and warning signs at 80 and 160 metres. All of it has stood outside for years: rust, chipped paint, dirt, and here and there an arm that is torn off, a mast that was run into, a sign with holes. Which ones is up to the place where they stand, so every player sees the same. The lanes, a cycle path and a pavement each have an arm of their own length. It fits a road at any angle: every arm stands square to its road and `Clear` metres from the track. On a road of two lanes the arm in front of you comes down first; the one behind the rails, where you drive off, comes down last and never while a car is still between them. A dirt track gets a cross and one sign. `Config.World.LevelCrossings` has the sizes, `Config.Crossings` the seconds:
 
 ```lua
 Config.World.LevelCrossings.Signs = { 100 }               -- one sign, at 100 m
 Config.World.LevelCrossings.Look.Planks = 'concrete'
 Config.World.LevelCrossings.ExitArms = 0                  -- arms only in front of who comes
 Config.Railside.Far = 160                                 -- for slower computers: things beside the track are gone sooner
+Config.Railside.Broken = 0                                -- everything whole; 0.15: about one in seven is broken
 ```
 
-The layout is saved with the world as `railcrossings`, for other resources: `GetWorldFile('railcrossings').crossings` has for each `{ x, y, z, yaw, heading, angle, kind, arms, things, stops, road }`. `yaw` is the direction of the track, `heading` that of the road, `road` its middle line up to the rails (`x, y, z, ...`), `arms` the place and length of every arm, `stops` the stop lines in metres along and beside the road. The kinds of `w:road` that are known are `provincial`, `village` and `highway`; add your own in `W.LevelCrossings.Profiles` at the top of `world/roadcross.lua`.
+The layout is saved with the world as `railcrossings`, for other resources: `GetWorldFile('railcrossings').crossings` has for each `{ x, y, z, yaw, heading, angle, kind, arms, things, stops, road }`. `yaw` is the direction of the track, `heading` that of the road, `road` its middle line up to the rails (`x, y, z, ...`), `arms` the place and length of every arm (`mx, my, mz` is where its mast stands), `stops` the stop lines in metres along and beside the road. The kinds of `w:road` that are known are `provincial`, `village` and `highway`; add your own in `W.LevelCrossings.Profiles` at the top of `world/roadcross.lua`.
 
 Along the line stand signals, posts with the distance, boards before level crossings, telegraph poles with wires, relay cabinets, buffer stops and the fences. Every station has a platform with lamps, benches, a shelter and a clock that shows the time of the world. `Config.World.Dressing` sets each of them and is read when the world is made; `Config.Railside` says how much a game shows. A signal is red while a train is in the station or on the switches behind it; it tells, it does not stop a train. Your own script hears of it:
 
@@ -342,7 +352,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 - **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railstation undo|remove|name <text>|list`, `/rerail`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
-- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
+- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
 ## Crafting & Locomotive Wrecks
 
@@ -385,6 +395,7 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | `SpawnManagedBarrier(pos, yaw, options)` / `RemoveManagedBarrier(barrierId)` / `ToggleBarrier(barrierId, closed)` | Manages crossing barriers and their track markers. A barrier already on that side of the crossing is returned instead: `barrierId, nil, true`. `options.persist = false` keeps it out of the save. |
 | `GetCrossings()` | The level crossings: `{ { id, name, position, state, seconds, power, barriers } }`. `state` is `open`, `warning`, `closing` or `closed`; `seconds` is how long until the next train, `nil` when none comes. A crossing of the world itself has an `id` below 0, no `barriers`, and `arms` and `down`: how many it has and how many are down. |
 | `SetCrossingPower(id, on)` | Says whether a crossing has power; `nil` looks at the network again. Kept until the resource restarts. |
+| `CloseCrossing(id, seconds)` | Closes a level crossing without a train: lamps and bell, then the arms, never on somebody who is under one. `0` opens it again. `false` when there is no such crossing. |
 | `SetSwitchPower(pieceId, on)` / `IsSwitchPowered(pieceId)` | The same for a switch. For electricity Day8 cannot see: `true` or `false` says so, `nil` looks at the network again. |
 | `SpawnWreck(wreckDef)` / `RemoveWreck(wreckId)` | Spawns or removes a repairable locomotive wreck. |
 | `SaveAll()` | Immediately flushes all dirty KVP persistence buckets. |

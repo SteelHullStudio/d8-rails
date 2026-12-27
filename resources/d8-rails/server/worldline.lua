@@ -89,7 +89,8 @@ end
 
 -- The part of a planned line between two distances, with its bridges.
 local function stretch(l, from, to)
-    local list, part = {}, { places = {}, step = l.step, length = to - from, stretches = list }
+    local list, roads = {}, {}
+    local part = { places = {}, step = l.step, length = to - from, stretches = list, crossings = roads }
     local p, q = l.places, 0
     for n = math.ceil(from / l.step - 1e-6), math.min(math.floor(to / l.step + 1e-6), #p / 4 - 1) do
         for k = 1, 4 do q = q + 1 part.places[q] = p[n * 4 + k] end
@@ -101,6 +102,17 @@ local function stretch(l, from, to)
             one.from, one.to = math.max(0, s.from - first), math.min(to, s.to) - first
             list[#list + 1] = one
         end
+    end
+    for _, c in ipairs(l.crossings or {}) do
+        if c.at > first and c.at < to then
+            local one = {} for k, v in pairs(c) do one[k] = v end
+            one.at = c.at - first
+            roads[#roads + 1] = one
+        end
+    end
+    if l.kept then
+        part.kept = {}
+        for i, k in ipairs(l.kept) do part.kept[i] = { k[1] - first, k[2] - first } end
     end
     return part
 end
@@ -120,6 +132,13 @@ local function layWorld(pause)
     local options = { model = model(set), tolerance = set.Tolerance or 0.02, piece = set.Piece or 64, top = D8Rails.RailTop }
     local bridges, boxes, count = RailsBridgeSettings and RailsBridgeSettings(set.Bridges), {}, 0
     local function ground(x, z) return tonumber((GetTerrainHeight(x, z))) end
+    -- the roads that a script drew for this world and keeps in it (slip roads, cycle paths): no pillar on those either
+    if bridges then
+        local fine, drawn = pcall(GetWorldFile, 'roads')
+        if fine and type(drawn) == 'table' and type(drawn.roads) == 'table' then
+            for _, l in ipairs(plan.lines) do l.kept = RailsRoadsUnder(l, drawn.roads, bridges) pause() end
+        end
+    end
     local failed = {}
     local function lay(line, closed)
         if #line < 8 then return end

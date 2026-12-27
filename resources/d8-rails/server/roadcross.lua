@@ -12,35 +12,25 @@ local PLANKS = 1.35     -- metres from the middle of the track to where the road
 local function look()
     local own = type(Config.World) == 'table' and type(Config.World.LevelCrossings) == 'table' and Config.World.LevelCrossings or {}
     local set = type(own.Look) == 'table' and own.Look or {}
-    return { Enabled = own.Look ~= false, Planks = set.Planks or 'wood', Edge = set.Edge or 'concrete', Road = set.Road ~= false }
+    local planks = set.Planks or 'wood'
+    return { Enabled = own.Look ~= false, Planks = planks, Edge = set.Edge or 'concrete', Road = set.Road ~= false, Deck = planks == 'wood' and set.Deck ~= false }
 end
 
---- The surfaces that lie together, as { from, to } metres beside the middle of the road.
-local function together(bands)
-    local out = {}
-    for _, b in ipairs(bands) do
-        if SURFACE[b[1]] then
-            local last = out[#out]
-            if last and b[2] - last[2] < 0.6 then last[2] = b[3] else out[#out + 1] = { b[2], b[3] } end
-        end
-    end
-    return out
-end
-
---- The planks of a crossing: places along the track and what is laid on them.
+--- The planks of a crossing: places along the track and what is laid on them. With set.Deck they lie just under the baulks that
+--- every player's game puts there (client/railside.lua) and carry who goes over them.
 function RailsCrossingPlanks(c, set)
-    local boxes, slope, way = {}, abs(c.k), c.back and -1 or 1
+    local boxes, slope, way, top = {}, abs(c.k), c.back and -1 or 1, set.Deck and 0.175 or 0.19
     local total = (#c.track / 4 - 1) * sqrt((c.track[5] - c.track[1]) ^ 2 + (c.track[6] - c.track[2]) ^ 2 + (c.track[7] - c.track[3]) ^ 2)
     local function box(material, x, width, top, from, to) boxes[#boxes + 1] = { material = material, x = x, width = width, top = top, height = top, from = max(0, from), to = min(total, to) } end
-    for _, g in ipairs(together(c.bands)) do
+    for _, g in ipairs(RailsCrossingBands(c.bands)) do
         local a, b = g[1] / c.across * way, g[2] / c.across * way
         if a > b then a, b = b, a end
         a, b = c.begin + a, c.begin + b
-        box(set.Planks, 0, 0.84, 0.19, a - slope * 0.5 - 0.1, b + slope * 0.5 + 0.1)
+        box(set.Planks, 0, 0.84, top, a - slope * 0.5 - 0.1, b + slope * 0.5 + 0.1)
         for side = -1, 1, 2 do
             -- a road that goes slantwise reaches the planks on the left and on the right of the rails at another place
             local shift = -side * c.k * 0.93
-            box(set.Planks, side * 0.93, 0.6, 0.19, a + shift - slope * 0.35 - 0.1, b + shift + slope * 0.35 + 0.1)
+            box(set.Planks, side * 0.93, 0.6, top, a + shift - slope * 0.35 - 0.1, b + shift + slope * 0.35 + 0.1)
             shift = -side * c.k * 1.33
             box(set.Edge, side * 1.33, 0.2, 0.188, a + shift - slope * 0.15 - 0.1, b + shift + slope * 0.15 + 0.1)
         end

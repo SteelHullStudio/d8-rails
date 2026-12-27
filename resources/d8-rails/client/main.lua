@@ -17,7 +17,7 @@ do
     local world = type(Config.World) == 'table' and Config.World or {}
     local detail = type(world.Track) == 'table' and world.Track.Detail or nil
     if type(detail) == 'table' and type(SetTrackDetail) == 'function' then
-        local ok, why = pcall(SetTrackDetail, { near = detail.Near, middle = detail.Middle, solid = detail.Solid, budget = detail.Budget })
+        local ok, why = pcall(SetTrackDetail, { near = detail.Near, middle = detail.Middle, far = detail.Far, solid = detail.Solid, budget = detail.Budget })
         if not ok then print('[d8-rails] Config.World.Track.Detail is not used: ' .. tostring(why)) end
     end
 end

@@ -4,7 +4,8 @@ local W = D8World
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 
 --- For every line of the net: { { at, x, y, z, yaw, angle, width, kind, over = rails above the road, level, road, place }, ... }.
---- place is where on the road it is: after point place (1, 2, ...) of road number road.
+--- place is where on the road it is: after point place (1, 2, ...) of road number road. A drawn road (w:road) has neither, but drawn = true:
+--- it is painted in strips, its lanes and its cycle path, and still meets the line once, where its own middle does; wide is its whole width.
 function W.Crossings(w, net, roads, level)
     local cell, squares = 32, {}
     for l, line in ipairs(net.lines) do
@@ -16,10 +17,11 @@ function W.Crossings(w, net, roads, level)
             table.insert(squares[k], { l, i })
         end
     end
-    for number, road in ipairs(roads) do
-        local q = road.points
-        for j = 1, #q - 3, 2 do
-            local ax, az, dx, dz = q[j], q[j + 1], q[j + 2] - q[j], q[j + 3] - q[j + 1]
+    -- every place where a line of points (x first, z last of every stride numbers) meets the rails
+    local function meets(q, stride, found)
+        for j = 1, #q - stride * 2 + 1, stride do
+            local ax, az = q[j], q[j + stride - 1]
+            local dx, dz = q[j + stride] - ax, q[j + stride * 2 - 1] - az
             for cx = floor(min(ax, ax + dx) / cell) - 1, floor(max(ax, ax + dx) / cell) + 1 do
                 for cz = floor(min(az, az + dz) / cell) - 1, floor(max(az, az + dz) / cell) + 1 do
                     for _, one in ipairs(squares[cx * 65536 + cz] or {}) do
@@ -33,9 +35,9 @@ function W.Crossings(w, net, roads, level)
                                 local x, z = ax + dx * t, az + dz * t
                                 local y = p[i + 1] + (p[i + 5] - p[i + 1]) * s
                                 local over = y - w:height(x, z)
-                                table.insert(line.crossings, { at = ((i - 1) / 4 + s) * line.step, x = x, y = y, z = z, yaw = p[i + 3],
+                                found(line, { at = ((i - 1) / 4 + s) * line.step, x = x, y = y, z = z, yaw = p[i + 3],
                                     angle = math.deg(math.asin(min(1, abs(d) / sqrt((dx * dx + dz * dz) * (ex * ex + ez * ez))))),
-                                    width = min(road.width, 20), kind = road.kind, over = over, level = abs(over) <= level, road = number, place = (j + 1) / 2 })
+                                    over = over, level = abs(over) <= level }, (j - 1) / stride + 1)
                             end
                         end
                     end
@@ -43,14 +45,122 @@ function W.Crossings(w, net, roads, level)
             end
         end
     end
+    for number, road in ipairs(roads) do
+        meets(road.points, 2, function(line, c, place)
+            c.width, c.kind, c.road, c.place = min(road.width, 20), road.kind, number, place
+            line.crossings[#line.crossings + 1] = c
+        end)
+    end
+    for _, r in ipairs(w.laid and w:laid() or {}) do
+        meets(r.line, 3, function(line, c)
+            for _, b in ipairs(r.bridges or {}) do -- on a bridge of its own it does not come down to the rails
+                local dx, dz = b.to.x - b.from.x, b.to.z - b.from.z
+                local t = ((c.x - b.from.x) * dx + (c.z - b.from.z) * dz) / max(1, dx * dx + dz * dz)
+                if t > -0.02 and t < 1.02 and (b.from.x + dx * t - c.x) ^ 2 + (b.from.z + dz * t - c.z) ^ 2 < 25 then return end
+            end
+            local reach, kept = r.width / 2 / max(0.3, math.sin(math.rad(c.angle))) + 6, {}
+            for _, o in ipairs(line.crossings) do if abs(o.at - c.at) > reach or o.drawn then kept[#kept + 1] = o end end
+            c.width, c.wide, c.kind, c.drawn = min(r.width, 20), r.width, r.kind == 'gravel' and 'gravel' or 'highway', true
+            kept[#kept + 1] = c
+            line.crossings = kept
+        end)
+    end
     -- one road that wobbles over the line, or two that share their last metres, is one crossing
     for _, line in ipairs(net.lines) do
         table.sort(line.crossings, function(a, b) return a.at < b.at end)
         local kept = {}
         for _, c in ipairs(line.crossings) do
             local last = kept[#kept]
-            if last and c.at - last.at < 12 then last.width = max(last.width, c.width) last.angle = min(last.angle, c.angle) else kept[#kept + 1] = c end
+            if last and c.at - last.at < 12 then last.width, last.angle, last.wide = max(last.width, c.width), min(last.angle, c.angle), (last.wide or c.wide) and max(last.wide or 0, c.wide or 0) else kept[#kept + 1] = c end
         end
         line.crossings = kept
     end
+end
+
+--- A road lies level where it crosses the rails, so they may hardly climb there: on a slope they would sink into the asphalt at one edge
+--- of the road and lie bare at the other. The line goes nearly level over every level crossing and makes up for it before and behind
+--- it. Bridges, tunnels, switches and the ends of the line stay where they are. every: metres between two values of line.beside.
+--- Changes line.places; returns how many crossings.
+function W.EvenCrossings(line, settings, every)
+    local set = W.LevelCrossings
+    local most, run = settings and settings.Even, settings and settings.Run
+    if most == nil then most = set.Even end
+    run = run or set.Run
+    if not most then return 0 end
+    local p, step, n, count = line.places, line.step, #line.places / 4 - 1, 0
+    local function y(i) return p[i * 4 + 2] end
+    -- metres of line that stay as they are, and the other crossings
+    local shut = { { -1, 0 }, { n * step, n * step + 1 } }
+    for _, s in ipairs(line.stretches) do if s.kind == 'bridge' or s.kind == 'tunnel' then shut[#shut + 1] = { s.from, s.to } end end
+    for _, s in ipairs(line.fixed or {}) do shut[#shut + 1] = { s.from, s.to } end
+    local half = {}
+    for i, c in ipairs(line.crossings) do
+        local a = math.rad(max(20, min(90, c.angle or 90)))
+        half[i] = ((c.wide or c.width or 8) / 2 + 1.5) / math.sin(a) + 0.8 * math.cos(a) / math.sin(a)
+    end
+    local was = {}
+    for i, c in ipairs(line.crossings) do if c.level then
+        local a, b = floor((c.at - half[i]) / step), math.ceil((c.at + half[i]) / step)
+        local low, high = c.at - half[i] - 2 * run, c.at + half[i] + 2 * run
+        for _, s in ipairs(shut) do
+            if s[2] <= c.at then low = max(low, s[2]) elseif s[1] >= c.at then high = min(high, s[1]) else a = -1 end
+        end
+        for j, o in ipairs(line.crossings) do if j ~= i and o.level then
+            if o.at < c.at then low = max(low, (o.at + half[j] + c.at - half[i]) / 2) else high = min(high, (o.at - half[j] + c.at + half[i]) / 2) end
+        end end
+        local from, to = math.ceil(low / step), floor(high / step)
+        if a - from >= 5 and to - b >= 5 then
+            local k = min(n - 1, floor(c.at / step))
+            local mid = y(k) + (y(k + 1) - y(k)) * (c.at / step - k)
+            local slope, even = (y(b) - y(a)) / ((b - a) * step), most / half[i]
+            if abs(slope) > even * 1.001 then
+                even = slope > 0 and even or -even
+                -- a little steeper before and behind it, but never much more than the line is there already, or than 3 %
+                local steepest = 0.03
+                for j = from, to - 1 do steepest = max(steepest, abs(y(j + 1) - y(j)) / step) end
+                steepest = steepest + 0.009
+                local new
+                -- the first that is not too steep: evened out in run metres, in more of them, and at last not quite level
+                for try = 0, 29 do
+                    local grade, good = slope + (even - slope) * (10 - floor(try / 3)) / 10, true
+                    new = {}
+                    for j = a, b do new[j] = mid + grade * (j * step - c.at) end
+                    for _, e in ipairs({ { a, from, -1 }, { b, to, 1 } }) do
+                        -- off: how far the line has to come back to where it was; turn: how much steeper it is there. It becomes the other way
+                        -- steeper over round metres, stays so, and is as it was again after length metres
+                        local at, last, way = e[1], e[2], e[3]
+                        local length = min(abs(last - at), floor(run * (1 + try % 3 / 2) / step)) * step
+                        local off, turn = new[at] - y(at), (grade - (y(at + way) - y(at)) / step * way) * way
+                        local round = min(30, length / 3)
+                        local back = -(off + turn * round / 2) / (length - round)
+                        for j = 1, length / step do
+                            local u, d = j * step, nil
+                            if u <= round then d = off + turn * u + (back - turn) * u * u / (2 * round)
+                            elseif u <= length - round then d = off + (turn + back) * round / 2 + back * (u - round)
+                            else d = -back * (length - u) ^ 2 / (2 * round) end
+                            new[at + j * way] = y(at + j * way) + d
+                        end
+                    end
+                    -- not too steep, and no kink in it: a slope changes over a circle of 600 m at least
+                    for j = from, to - 1 do
+                        local one, two, before = new[j], new[j + 1], new[j - 1]
+                        if one and two and (abs(two - one) / step > steepest or before and abs(two - 2 * one + before) / (step * step) > 1 / 600) then good = false break end
+                    end
+                    if good then break end
+                    new = nil
+                end
+                if new then
+                    for j, h in pairs(new) do was[j] = was[j] or y(j) p[j * 4 + 2] = h end
+                    count = count + 1
+                end
+            end
+        end
+    end end
+    -- the ground beside the line lies as much higher or lower from it
+    if count > 0 then
+        for _, side in ipairs(line.beside and { line.beside[-1], line.beside[1] } or {}) do
+            for i = 1, #side do local k = min(floor((i - 1) * every / step + 0.5), n) if was[k] then side[i] = side[i] - (y(k) - was[k]) end end
+        end
+    end
+    return count
 end

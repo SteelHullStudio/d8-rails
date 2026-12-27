@@ -7,14 +7,16 @@ local sin, cos, rad, floor, max, min, abs = math.sin, math.cos, math.rad, math.f
 
 W.Ground = {
     Bed = 6, Slope = 1.5, Blend = 6,    -- the level strip under the track, and metres sideways for one metre up or down
+    Steep = 0.6,                        -- the same where a bridge begins in a slope
     Strip = 14,                         -- metres kept free of buildings and streets along the line
     StationStrip = 44, StationBed = 22, -- the same at a station, with room for a platform, a passing loop and a hopper
     Quiet = 40,                         -- no road crosses so close to a station, a bridge or a tunnel
     RoadsEvery = 300,                   -- on the level roads cross about every so many metres at most
     Deep = 20,                          -- a tunnel deeper than this keeps nothing free above it
-    Gravel = 5,                         -- width of the gravel on the map
+    Gravel = 5, Surface = 'concrete',   -- how wide the ground under the track is painted, and with what: 'concrete' is grey like the ballast, the game's 'gravel' is sandy
     TunnelWidth = 6, TunnelHeight = 6,  -- the arch of a tunnel in metres; a train needs 4 by 5.5
-    Clear = 8,                          -- no trees or wrecks on a strip so wide along the rails
+    Floor = 'stone',                    -- the floor of a tunnel: 'stone', 'asphalt' or 'gravel'
+    Clear = 8, Trees = 4,               -- nothing grows or lies on a strip so wide along the rails, and so many metres beside it are without trees
     Level = 4,                          -- a road at most so far above or below the rails is crossed on the level
     Ramp = 30,                          -- metres of road on both sides that climb or fall to a level crossing
 }
@@ -30,23 +32,57 @@ end
 
 -- a piece of a list of places (x, y, z, yaw, ...) as x, y, z, ...
 local function piece(p, step, from, to)
-    local t = {}
+    local t, q = {}, 0
     for i = max(0, floor(from / step + 0.5)), min(#p / 4 - 1, floor(to / step + 0.5)) do
-        local q = #t
         t[q + 1], t[q + 2], t[q + 3] = p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]
+        q = q + 3
     end
-    return #t >= 6 and t or nil
+    return q >= 6 and t or nil
 end
 
--- the line without its bridges and tunnels, piece by piece
+-- calls w:<name> with one option that an older Day8Core does not know: that one refuses it and then goes without
+local told = {}
+local function newer(w, name, options, key, value)
+    if value ~= nil then
+        local more = { [key] = value }      -- a copy: a key that was once in a table is still seen there when it is nil again
+        for k, v in pairs(options) do more[k] = v end
+        local ok, got = pcall(w[name], w, more)
+        if ok then return got end
+        if not told[key] then told[key] = true print('railway: without ' .. key .. ' = ' .. tostring(value) .. ': ' .. tostring(got)) end
+    end
+    return w[name](w, options)
+end
+
+-- the ground under a track looks like its ballast, from near by and from so far that only the ground is seen
+local function bed(w, set, line) newer(w, 'paint', { line = line, width = set.Gravel }, 'surface', set.Surface) end
+
+--- Nothing of the wild grows on width metres along a line, and no trees, boulders and wrecks stand within beside metres of that
+--- strip. An older Day8Core has no w:clear: there only trees and wrecks stay off, and only off the strip itself.
+function W.KeepClear(w, line, width, beside)
+    if w.clear then
+        local t, q, n = {}, 0, #line    -- every second place is enough, and the last one
+        for i = 1, n, 6 do t[q + 1], t[q + 2], t[q + 3] = line[i], line[i + 1], line[i + 2] q = q + 3 end
+        if n % 6 == 0 then t[q + 1], t[q + 2], t[q + 3] = line[n - 2], line[n - 1], line[n] end
+        w:clear({ line = t, width = width, beside = beside })
+    elseif w.dig and width > 0 then
+        w:dig({ line = line, width = min(16, width), bare = true })
+    end
+end
+
+-- the line without its bridges and tunnels, piece by piece: { { line, steep }, ... }
 local function onLand(line)
-    local list, from = {}, nil
+    local list, from, steep = {}, nil, nil
+    local function close(at)
+        local part = from and piece(line.places, line.step, from, at)
+        if part then list[#list + 1] = { line = part, steep = steep } end
+        from = nil
+    end
     for _, s in ipairs(line.stretches) do
         local land = s.kind ~= 'bridge' and s.kind ~= 'tunnel'
-        if land and not from then from = s.from end
-        if not land and from then list[#list + 1] = piece(line.places, line.step, from, s.from) from = nil end
+        if from and (not land or steep ~= s.steep) then close(s.from) end
+        if land and not from then from, steep = s.from, s.steep end
     end
-    if from then list[#list + 1] = piece(line.places, line.step, from, line.length) end
+    close(line.length)
     return list
 end
 
@@ -55,10 +91,69 @@ local function ends(s, more) -- the straight of a station, more metres past both
     return { s.x - dx * more, s.y, s.z - dz * more, s.x + dx * (s.length + more), s.y, s.z + dz * (s.length + more) }
 end
 
+--- Behind a switch two tracks lie nearer to each other than their beds are wide. Where one of them climbs sooner its bed would lie on
+--- the rails of the other: there the ground between them is shared, each half at the height of its own track.
+--- lines: { { places, step, stretches }, ... }, spots: the switches { { x, z }, ... }. Returns how many pieces were made.
+function W.Apart(w, lines, spots, set)
+    local near, wide, made = 150, set.Bed, 0
+    for _, spot in ipairs(spots) do
+        -- the places round this switch that lie on the land
+        local list, count = {}, 0
+        for n, line in ipairs(lines) do
+            local p, step, s, stretch = line.places, line.step, 1, nil
+            for k = 0, #p / 4 - 1 do
+                local x, z = p[k * 4 + 1], p[k * 4 + 3]
+                if abs(x - spot.x) < near and abs(z - spot.z) < near then
+                    while line.stretches[s + 1] and line.stretches[s].to < k * step do s = s + 1 end
+                    stretch = line.stretches[s]
+                    if stretch and stretch.kind ~= 'bridge' and stretch.kind ~= 'tunnel' then
+                        count = count + 1
+                        list[count] = { x = x, y = p[k * 4 + 2], z = z, line = n, k = k }
+                    end
+                end
+            end
+        end
+        for i = 1, count do
+            local a = list[i]
+            local ax, az, least, up = a.x, a.z, wide * wide, 0
+            for j = 1, count - 1 do
+                local b = list[j]
+                local dx, dz = b.x - ax, b.z - az
+                if dx < 12 and dx > -12 and dz < 12 and dz > -12 and b.line ~= a.line then
+                    -- to the piece of that track, not to its places
+                    local c = list[j + 1]
+                    local ex, ez, t = c.x - b.x, c.z - b.z, 0
+                    if c.line == b.line and c.k == b.k + 1 then t = max(0, min(1, -(dx * ex + dz * ez) / (ex * ex + ez * ez))) else ex, ez = 0, 0 end
+                    local d = (dx + ex * t) ^ 2 + (dz + ez * t) ^ 2
+                    if d < least then least, up = d, b.y + (c.line == b.line and (c.y - b.y) * t or 0) - a.y end
+                end
+            end
+            if abs(up) > 0.04 then
+                local line = lines[a.line]
+                local p, last = line.places, #line.places / 4 - 1
+                local k = min(a.k, last - 1) * 4
+                -- half way to the other track, but never narrower than its own rails
+                w:shape({ line = { p[k + 1], p[k + 2], p[k + 3], p[k + 5], p[k + 6], p[k + 7] }, bed = max(1.2, min(wide, math.sqrt(least))), side = 0.3, blend = 0 })
+                made = made + 1
+            end
+        end
+    end
+    return made
+end
+
 local function shape(w, set)
     local cut, fill = 0, 0
-    local function add(line, bed) local d = w:shape({ line = line, bed = bed, side = set.Slope, blend = set.Blend }) cut, fill = cut + d.cut, fill + d.fill end
-    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do add(part, set.Bed) end end
+    local function add(line, bed, steep)
+        local d = w:shape({ line = line, bed = bed, side = steep == true and set.Steep or steep or set.Slope, blend = steep and 2 or set.Blend })
+        cut, fill = cut + d.cut, fill + d.fill
+    end
+    for _, line in ipairs(net.lines) do
+        local parts = onLand(line)
+        for _, part in ipairs(parts) do if not part.steep then add(part.line, set.Bed) end end
+        for _, part in ipairs(parts) do if part.steep then add(part.line, set.Bed, part.steep) end end
+    end
+    local spots = {} for i, j in ipairs(net.junctions or {}) do spots[i] = j.sw end
+    W.Apart(w, net.lines, spots, set)
     for _, s in ipairs(net.stations) do add(ends(s, 0), set.StationBed) end
     return cut, fill
 end
@@ -71,7 +166,18 @@ AddWorldStep('first', function(w)
     main.OverWater, main.Beside, main.Band, main.Square, main.OverAgain = rivers.Price, rivers.Beside, rivers.Band, rivers.Square, rivers.Again
     local drawn = W.Drawn(w, settings)
     if drawn then
-        net = W.Follow(w, drawn, main, type(settings.Drawing) == 'table' and settings.Drawing or nil)
+        local own = type(settings.Drawing) == 'table' and settings.Drawing or {}
+        net = W.Follow(w, drawn, main, own)
+        -- a train never crosses a highway on the level: a station or a switch may stand in the way of the ramp
+        local left = own.Ramp ~= false and W.Stuck(w, net, drawn, options('Underpasses')) or 0
+        if left > 0 then
+            local function long(n) local sum = 0 for _, l in ipairs(n.lines) do sum = sum + l.length end return sum end
+            local other = W.Follow(w, drawn, main, own, true)
+            local now = W.Stuck(w, other, drawn, options('Underpasses'))
+            local better = now < left and #other.lines >= #net.lines and #other.stations >= #net.stations and long(other) < 1.1 * long(net)
+            print(('railway: %d highways could not be crossed; planned again: %d, %s'):format(left, now, better and 'taken' or 'not taken'))
+            if better then net = other end
+        end
     else
         net = W.Main(w, main)
     end
@@ -79,13 +185,21 @@ AddWorldStep('first', function(w)
     -- places where a road goes under the line
     local under, unders, earth = options('Underpasses'), 0, 0
     for _, line in ipairs(net.lines) do
-        local wet = W.Banks(w, line, rivers)
+        local known = {}
+        local wet = W.Banks(w, line, rivers, known)
         line.highways = {}
-        for _, meet in ipairs(W.Meets(line, drawn and drawn.highways or {}, 2)) do table.insert(line.highways, meet.at) end
+        line.bridged = {}       -- there the highway goes over the line, on a bridge of its own
+        for _, meet in ipairs(W.Meets(line, drawn and drawn.highways or {}, 2)) do
+            local kind
+            for _, o in ipairs(drawn.over) do if (o.x - meet.x) ^ 2 + (o.z - meet.z) ^ 2 < 150 ^ 2 then kind = o.kind end end
+            if kind then table.insert(line.bridged, { at = meet.at, kind = kind }) else table.insert(line.highways, meet.at) end
+        end
+        table.sort(line.highways)
         local n, m = W.Raise(w, line, under)
         -- a raised line has wider banks
-        if n > 0 then wet = W.Banks(w, line, rivers) end
+        if n > 0 then wet = W.Banks(w, line, rivers, known) end
         W.Tidy(w, line)
+        W.Ends(w, line)
         over = over + wet
         unders, earth = unders + n, earth + m
     end
@@ -138,7 +252,7 @@ end)
 -- a road goes up or down to the rails, over Ramp metres on both sides
 local function ramps(w, roads, set)
     for _, line in ipairs(net.lines) do for _, c in ipairs(line.crossings) do
-        if c.level and abs(c.over) > 0.2 then
+        if c.level and c.road and abs(c.over) > 0.2 then    -- a drawn road has its own piece: roadcross.lua
             local q = roads[c.road].points
             for _, way in ipairs({ -1, 1 }) do
                 local part, gone, x, z = { c.x, c.y, c.z }, 0, c.x, c.z
@@ -167,34 +281,37 @@ AddWorldStep('ground', function(w)
     if not net then return end
     local set, fence = options('Ground'), options('Fences')
     local roads, towns = w:roads(), w:towns()
-    local viaducts, wrong = W.OverHighways(w, net, options('Underpasses'), fence.Every)
+    local viaducts, wrong, beside, steeper = W.OverHighways(w, net, options('Underpasses'), fence.Every)
     for _, why in ipairs(wrong) do print('railway: ' .. why) end
     if viaducts > 0 then print(('railway: %d times over or under a highway'):format(viaducts)) end
+    if beside > 0 then print(('railway: %d m of viaduct beside a highway, where there is no room for a bank'):format(beside)) end
+    if steeper > 0 then print(('railway: %d m beside a highway with steeper sides, where there is little room'):format(steeper)) end
     W.Crossings(w, net, roads, set.Level)
-    for _, line in ipairs(net.lines) do W.Tidy(w, line, true) end
+    for _, line in ipairs(net.lines) do W.EvenCrossings(line, options('LevelCrossings'), fence.Every) end
+    for _, line in ipairs(net.lines) do W.Tidy(w, line, true) W.Ends(w, line) end
     ramps(w, roads, set)
     shape(w, set)
-    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do w:paint({ line = part, width = set.Gravel }) end end
-    -- the tunnels are dug, and nothing the game scatters about (trees, wrecked cars) stands on the rails. An older Day8Core has no w:dig
+    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do bed(w, set, part.line) end end
+    -- the tunnels are dug, and nothing the game scatters about (grass, trees, wrecked cars) is on the rails. An older Day8Core has no w:dig
     local dug = 0
-    if w.dig then
-        for _, line in ipairs(net.lines) do
-            for _, part in ipairs(onLand(line)) do w:dig({ line = part, width = set.Clear, bare = true }) end
-            for _, s in ipairs(line.stretches) do
-                local part = s.kind == 'tunnel' and piece(line.places, line.step, s.from, s.to)
-                if part then
-                    s.roofs = w:dig({ line = part, width = set.TunnelWidth, height = set.TunnelHeight })
-                    for _, roof in ipairs(s.roofs) do -- from metres along the tunnel to metres along the line
-                        dug = dug + roof.to - roof.from
-                        roof.from, roof.to = s.from + roof.from, s.from + roof.to
-                    end
+    for _, line in ipairs(net.lines) do
+        for _, part in ipairs(onLand(line)) do W.KeepClear(w, part.line, set.Clear, set.Trees) end
+        for _, s in ipairs(line.stretches) do
+            local part = (s.kind == 'tunnel' or s.kind == 'bridge') and piece(line.places, line.step, s.from, s.to)
+            if part and s.kind == 'bridge' then W.KeepClear(w, part, 0, set.Clear / 2) end -- no tree comes up through a bridge
+            if part and s.kind == 'tunnel' and w.dig then
+                s.roofs = newer(w, 'dig', { line = part, width = set.TunnelWidth, height = set.TunnelHeight }, 'floor', set.Floor)
+                for _, roof in ipairs(s.roofs) do -- from metres along the tunnel to metres along the line
+                    dug = dug + roof.to - roof.from
+                    roof.from, roof.to = s.from + roof.from, s.from + roof.to
                 end
             end
         end
     end
     for _, s in ipairs(net.stations) do
-        w:paint({ line = ends(s, 0), width = set.Gravel })
-        if s.siding then w:paint({ line = piece(s.siding.places, s.siding.step, 0, s.siding.to), width = set.Gravel }) end
+        bed(w, set, ends(s, 0))
+        local second = s.siding and piece(s.siding.places, s.siding.step, 0, s.siding.to)
+        if second then bed(w, set, second) W.KeepClear(w, second, set.Clear, set.Trees) end
     end
     local function near(x, z)
         for _, t in ipairs(towns) do for i = 1, #t.tiles, 2 do
@@ -208,7 +325,7 @@ AddWorldStep('ground', function(w)
     for i, line in ipairs(net.lines) do
         local crossings, fences, stretches = {}, W.FenceLine(line, near, fence, set.Bed, set.Slope), {}
         for j, c in ipairs(line.crossings) do
-            crossings[j] = { at = short(c.at), x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), angle = short(c.angle), width = c.width, kind = c.kind, over = short(c.over), level = c.level }
+            crossings[j] = { at = short(c.at), x = short(c.x), y = short(c.y), z = short(c.z), yaw = short(c.yaw), angle = short(c.angle), width = c.width, wide = c.wide, drawn = c.drawn, kind = c.kind, over = short(c.over), level = c.level }
             if c.level then level = level + 1 else bridged = bridged + 1 end
         end
         for j, s in ipairs(line.stretches) do stretches[j] = { kind = s.kind, from = short(s.from), to = short(s.to), most = short(s.most), road = s.road, water = s.water, roofs = s.roofs and #s.roofs > 0 and s.roofs or nil } end

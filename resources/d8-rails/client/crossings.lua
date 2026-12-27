@@ -34,6 +34,15 @@ local function glow(c, step)
             SetObjectEmission(t.h, 'LampB', step == 1 and on or 0)
         end
     end
+    -- those on its arms burn as long as it warns
+    for _, t in ipairs(c.arms or {}) do
+        if t.h and t.lit ~= (step ~= nil) and DoesObjectExist(t.h) then
+            t.lit = step ~= nil
+            local on = t.lit and C('Glow') * 2.5 or 0
+            SetObjectEmission(t.h, 'LampA', on)
+            SetObjectEmission(t.h, 'LampB', on)
+        end
+    end
     for i, h in ipairs(c.handles) do
         -- the lamps of one post are one material, so the posts of a crossing take turns
         if DoesObjectExist(h) then SetObjectEmission(h, 'Lamp', step and ((i + step) % 2 == 0 and C('Glow') or 0) or 0) end
@@ -68,21 +77,21 @@ local function run()
     end)
 end
 
-local function news(id, on, handles, pos, posts)
+local function news(id, on, handles, pos, posts, arms)
     local c = active[id]
     if c then silence(id, c) glow(c, nil) active[id] = nil end
-    if on then active[id] = { handles = handles or {}, pos = pos, posts = posts } run() end
+    if on then active[id] = { handles = handles or {}, pos = pos, posts = posts, arms = arms } run() end
 end
 
 RegisterNetEvent('d8-rails:crossing', news)
 
 -- One of the world: its lamps go on or off, and mask says which of its arms are down (1, 2, 4, ...).
 local function worldNews(id, on, mask)
-    local pos, posts = nil, nil
-    if RailsideCrossing then pos, posts = RailsideCrossing(id) end
+    local pos, posts, arms = nil, nil, nil
+    if RailsideCrossing then pos, posts, arms = RailsideCrossing(id) end
     if not pos then return end
     RailsideArms(id, mask)
-    if on ~= (active[id] ~= nil) then news(id, on, nil, pos, posts) end
+    if on ~= (active[id] ~= nil) then news(id, on, nil, pos, posts, arms) end
 end
 RegisterNetEvent('d8-rails:worldCrossing', worldNews)
 

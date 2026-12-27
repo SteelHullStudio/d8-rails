@@ -20,6 +20,8 @@ W.Drawing = {
     Reach = 700,                        -- a station belongs to a line at most so far from it (m)
     Limit = 120000,                     -- the most places one search looks at
     Every = 1900,                       -- metres between stations when the drawing names none
+    Away = 40,                          -- no road of the drawing crosses so close to the straight of a station (m): the station moves along the line
+    Ramp = 280,                         -- metres of line it takes to come over a highway: when the line can not, it is planned once more with stations and switches so far from it; false: never
     JoinRadius = 150, JoinStraight = 60, -- where a line joins another: the bend, and the straight, level track for a switch
     SwitchRadius = 150, SwitchAngle = 6, -- the switch itself: the bend, and the degrees at which its branch leaves
 }
@@ -29,9 +31,28 @@ local function turn(a, b) return (b - a + 540) % 360 - 180 end -- from one headi
 
 -- A flowing curve through the points: { x, z, yaw } every step metres, with at(s) for any metre of it.
 local function curve(points, closed)
-    local p, n, list = {}, #points, {}
+    local p, n = {}, #points
     for i, q in ipairs(points) do p[i] = { x = q.x or q[1], z = q.z or q[2] } end
     local function get(i) if closed then return p[(i - 1) % n + 1] end if i < 1 then return { x = 2 * p[1].x - p[2].x, z = 2 * p[1].z - p[2].z } end if i > n then return { x = 2 * p[n].x - p[n - 1].x, z = 2 * p[n].z - p[n - 1].z } end return p[i] end
+    -- The curve is gone along while it is made, a few metres at a time. A drawing has tens of thousands of such pieces: none is kept.
+    local out, count, step = { closed = closed, step = 16 }, 0, 16
+    local ax, az, firstX, firstZ, gone, want = nil, nil, nil, nil, 0, 0
+    local function on(x, z)
+        if ax then
+            local d = dist(ax, az, x, z)
+            if d > 0 then
+                local to = gone + d
+                while want <= to do
+                    local f = (want - gone) / d
+                    count = count + 1
+                    out[count] = { x = ax + (x - ax) * f, z = az + (z - az) * f }
+                    want = want + step
+                end
+                gone = to
+            end
+        else firstX, firstZ = x, z end
+        ax, az = x, z
+    end
     for i = 1, closed and n or n - 1 do
         local a, b, c, d = get(i - 1), get(i), get(i + 1), get(i + 2)
         -- the turn at a point lies between its neighbours; its strength goes by the root of the distance, so nothing loops
@@ -43,54 +64,80 @@ local function curve(points, closed)
         end
         local mx, nx = m('x') local mz, nz = m('z')
         local parts = max(2, floor(t2 * t2 / 4))
+        local bx, bz, cx, cz = b.x, b.z, c.x, c.z
         for j = 0, parts - 1 do
             local t = j / parts local tt, ttt = t * t, t * t * t
             local h1, h2, h3, h4 = 2 * ttt - 3 * tt + 1, ttt - 2 * tt + t, 3 * tt - 2 * ttt, ttt - tt
-            list[#list + 1] = { x = h1 * b.x + h2 * mx + h3 * c.x + h4 * nx, z = h1 * b.z + h2 * mz + h3 * c.z + h4 * nz }
+            on(h1 * bx + h2 * mx + h3 * cx + h4 * nx, h1 * bz + h2 * mz + h3 * cz + h4 * nz)
         end
     end
-    list[#list + 1] = closed and { x = list[1].x, z = list[1].z } or p[n]
-    local out, gone, step = { closed = closed, step = 16 }, 0, 16
-    local want = 0
-    for i = 2, #list do
-        local a, b = list[i - 1], list[i]
-        local d = dist(a.x, a.z, b.x, b.z)
-        while want <= gone + d and d > 0 do
-            local f = (want - gone) / d
-            out[#out + 1] = { x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f }
-            want = want + step
-        end
-        gone = gone + d
-    end
+    if closed then on(firstX, firstZ) else on(p[n].x, p[n].z) end
     out.length = gone
     for i, q in ipairs(out) do
-        local a, b = out[i - 1] or closed and out[#out - 1] or q, out[i + 1] or closed and out[2] or q
+        local a, b = out[i - 1] or closed and out[count - 1] or q, out[i + 1] or closed and out[2] or q
         q.yaw = deg(atan2(b.x - a.x, b.z - a.z)) % 360
     end
     function out.at(s)
         if closed then s = s % gone else s = max(0, min(gone, s)) end
-        return out[max(1, min(#out, floor(s / step + 0.5) + 1))]
+        return out[max(1, min(count, floor(s / step + 0.5) + 1))]
     end
+    -- the metre nearest to a place, and how far it is from there. The curve lies in squares, and those are looked at from the place outwards
+    local squares, cell = nil, 256
     function out.near(x, z)
-        local best, at = 1e18, 0
-        for i, q in ipairs(out) do local d = (q.x - x) ^ 2 + (q.z - z) ^ 2 if d < best then best, at = d, (i - 1) * step end end
-        return at, sqrt(best)
+        if not squares then
+            squares = {}
+            for i, q in ipairs(out) do
+                local k = floor(q.x / cell) * 65536 + floor(q.z / cell)
+                local s = squares[k]
+                if not s then s = {} squares[k] = s end
+                s[#s + 1] = i
+            end
+        end
+        local best, at, seen, r, cx, cz = 1e18, 1, 0, 0, floor(x / cell), floor(z / cell)
+        repeat
+            for i = cx - r, cx + r do for j = cz - r, cz + r, (i == cx - r or i == cx + r) and 1 or 2 * r do
+                local s = squares[i * 65536 + j]
+                if s then
+                    for _, k in ipairs(s) do
+                        local q = out[k]
+                        local d = (q.x - x) ^ 2 + (q.z - z) ^ 2
+                        if d < best or d == best and k < at then best, at = d, k end
+                    end
+                    seen = seen + #s
+                end
+            end end
+            r = r + 1
+            -- what has not been looked at yet lies at least r - 1 squares away
+        until best < ((r - 1) * cell) ^ 2 or seen >= count or r > 200
+        return (at - 1) * step, sqrt(best)
     end
     return out
 end
 
 -- Both sides of the drawing are shut, width metres away, and get dearer halfway there.
 local function strip(g, curves, width)
-    local squares, cell = {}, 200
-    for _, c in ipairs(curves) do for _, q in ipairs(c) do
-        local k = floor(q.x / cell) .. ':' .. floor(q.z / cell)
-        squares[k] = squares[k] or {} squares[k][#squares[k] + 1] = q
+    -- the places of the curves three by three, in squares: most of those near by are passed over with one look at the middle one
+    local squares, near = {}, curves[1].step + 0.1
+    local cell = width + 30 + near
+    for _, c in ipairs(curves) do for i = 2, #c + 1, 3 do
+        local one, q, two = c[i - 1], c[i] or c[i - 1], c[i + 1] or c[i] or c[i - 1]
+        local k = floor(q.x / cell) * 65536 + floor(q.z / cell)
+        local s = squares[k]
+        if not s then s = {} squares[k] = s end
+        s[#s + 1] = { x = q.x, z = q.z, ax = one.x, az = one.z, bx = two.x, bz = two.z }
     end end
+    -- is no curve closer than least? That is at most width + 30
     local function free(x, z, least)
-        local r = math.ceil(least / cell)
+        local close, maybe = least * least, (least + near) ^ 2
         local cx, cz = floor(x / cell), floor(z / cell)
-        for i = cx - r, cx + r do for j = cz - r, cz + r do
-            for _, q in ipairs(squares[i .. ':' .. j] or {}) do if (q.x - x) ^ 2 + (q.z - z) ^ 2 < least * least then return false end end
+        for i = cx - 1, cx + 1 do for j = cz - 1, cz + 1 do
+            local s = squares[i * 65536 + j]
+            if s then
+                for _, q in ipairs(s) do
+                    local d = (q.x - x) ^ 2 + (q.z - z) ^ 2
+                    if d < maybe and (d < close or (q.ax - x) ^ 2 + (q.az - z) ^ 2 < close or (q.bx - x) ^ 2 + (q.bz - z) ^ 2 < close) then return false end
+                end
+            end
         end end
         return true
     end
@@ -107,29 +154,80 @@ end
 
 -- Straight, level places of L metres near metre s of the drawing, the best first. spread: metres along it and beside it, degrees.
 local function places(w, g, c, s, L, spread, set, town, lift)
-    local list = {}
-    for _, most in ipairs({ 7, 14 }) do
-        for i = -4, 4 do for j = -2, 2 do for k = -2, 2 do
-            local at = s + i / 4 * spread[1]
-            local q = c.at(at)
-            local yaw = (q.yaw + k / 2 * spread[3]) % 360
-            local fx, fz, off = sin(rad(yaw)), cos(rad(yaw)), j / 2 * spread[2]
-            local x, z = q.x + fz * off, q.z - fx * off
-            local bx, bz = x - fx * L / 2, z - fz * L / 2
-            local cost, y, low, high = g:straight(bx, bz, yaw, L)
-            if cost and high - low < most then
-                local dry = true
-                for e = -L / 2, L / 2, 20 do for _, d in ipairs({ -12, 12 }) do if dry and w:water(x + fx * e + fz * d, z + fz * e - fx * d) then dry = false end end end
-                if dry then
-                    local side = 1
-                    if town and (town.x - x) * fz - (town.z - z) * fx < 0 then side = -1 end
-                    -- up on a bank or down in a cutting as well, where that is asked for
-                    for up = -(lift or 0), lift or 0, lift and lift / 2 or 1 do list[#list + 1] = { x = bx, z = bz, y = y + up, yaw = yaw, ox = bx + fx * L, oz = bz + fz * L, side = side, length = L, town = town or { x = x, z = z },
-                        cost = 20 * (high - low) + abs(i / 4 * spread[1]) * 0.4 + abs(off) + abs(k / 2 * spread[3]) * 3 + abs(up) * 12 } end
+    local list, count = {}, 0
+    -- the drawn roads near by, in pieces { x, z, x, z, half its width }: none may come across the straight, or close to its ends
+    local roads, more = {}, L >= set.StationLength and set.Away or 10
+    local here, far = c.at(s), spread[1] + spread[2] + L + more + 40
+    for _, road in ipairs(set.Roads or {}) do
+        local q = road.line
+        for i = 1, #q - 3, 2 do
+            if abs(q[i] - here.x) < far and abs(q[i + 1] - here.z) < far then roads[#roads + 1] = { q[i], q[i + 1], q[i + 2], q[i + 3], road.width / 2 } end
+        end
+    end
+    local function crossed(x, z, fx, fz)            -- from the middle of the straight, the way it goes
+        for _, r in ipairs(roads) do
+            local e = L / 2 + more + r[5]
+            local a1, b1 = (r[1] - x) * fx + (r[2] - z) * fz, (r[1] - x) * fz - (r[2] - z) * fx   -- along and beside the straight
+            local a2, b2 = (r[3] - x) * fx + (r[4] - z) * fz, (r[3] - x) * fz - (r[4] - z) * fx
+            if b1 * b2 <= 0 and b1 ~= b2 then local a = a1 + (a2 - a1) * b1 / (b1 - b2) if abs(a) < e then return true end
+            elseif min(abs(b1), abs(b2)) < r[5] + 12 and (abs(a1) < L / 2 or abs(a2) < L / 2) then return true end      -- beside it, on the platform
+        end
+        return false
+    end
+    -- the highways that cross the drawing near by, in metres along it and how high the ground is there
+    local gates, reach = {}, spread[1] + L / 2 + (set.Ramp or 0)
+    for _, road in ipairs(set.Ramp and set.Roads or {}) do if road.highway then
+        local q, a = road.line, c.at(s - reach)
+        for at = -reach + 16, reach + 15, 16 do
+            local b = c.at(s + at)
+            local ex, ez = b.x - a.x, b.z - a.z
+            for i = 1, #q - 3, 2 do
+                if abs(q[i] - a.x) < 80 and abs(q[i + 1] - a.z) < 80 then
+                    local dx, dz = q[i + 2] - q[i], q[i + 3] - q[i + 1]
+                    local d = dx * ez - dz * ex
+                    if abs(d) > 1e-6 then
+                        local t, u = ((a.x - q[i]) * ez - (a.z - q[i + 1]) * ex) / d, ((a.x - q[i]) * dz - (a.z - q[i + 1]) * dx) / d
+                        if t >= 0 and t < 1 and u >= 0 and u < 1 then gates[#gates + 1] = { at = at - 16 + 16 * u, y = w:height(a.x + ex * u, a.z + ez * u) } end
+                    end
                 end
             end
-        end end end
-        if #list > 0 then break end
+            a = b
+        end
+    end end
+    for _, most in ipairs({ 7, 14 }) do
+        for i = -4, 4 do
+            local q = c.at(s + i / 4 * spread[1])
+            for j = -2, 2 do for k = -2, 2 do
+                local yaw = (q.yaw + k / 2 * spread[3]) % 360
+                local fx, fz, off = sin(rad(yaw)), cos(rad(yaw)), j / 2 * spread[2]
+                local x, z = q.x + fz * off, q.z - fx * off
+                local bx, bz = x - fx * L / 2, z - fz * L / 2
+                local cost, y, low, high = g:straight(bx, bz, yaw, L)
+                if cost and high - low < most and not crossed(x, z, fx, fz) then
+                    local dry = true
+                    for e = -L / 2, L / 2, 20 do
+                        local ex, ez = x + fx * e, z + fz * e
+                        if w:water(ex - fz * 12, ez + fx * 12) or w:water(ex + fz * 12, ez - fx * 12) then dry = false break end
+                    end
+                    if dry then
+                        local side, at = 1, town or { x = x, z = z }
+                        if town and (town.x - x) * fz - (town.z - z) * fx < 0 then side = -1 end
+                        cost = 20 * (high - low) + abs(i / 4 * spread[1]) * 0.4 + abs(off) + abs(k / 2 * spread[3]) * 3
+                        -- too near to climb over it; where the highway lies on a hill the line goes under it
+                        for _, gate in ipairs(gates) do
+                            local gap = abs(gate.at - i / 4 * spread[1]) - L / 2
+                            if gap < set.Ramp and gate.y - y < 7 then cost = cost + (set.Ramp - gap) end
+                        end
+                        -- up on a bank or down in a cutting as well, where that is asked for
+                        for up = -(lift or 0), lift or 0, lift and lift / 2 or 1 do
+                            count = count + 1
+                            list[count] = { x = bx, z = bz, y = y + up, yaw = yaw, ox = bx + fx * L, oz = bz + fz * L, side = side, length = L, town = at, cost = cost + abs(up) * 12 }
+                        end
+                    end
+                end
+            end end
+        end
+        if count > 0 then break end
     end
     table.sort(list, function(p, q) if p.cost ~= q.cost then return p.cost < q.cost end if p.x ~= q.x then return p.x < q.x end if p.z ~= q.z then return p.z < q.z end if p.yaw ~= q.yaw then return p.yaw < q.yaw end return p.y < q.y end)
     local good, bend = {}, set.Bends[#set.Bends]
@@ -143,12 +241,14 @@ end
 
 -- Lines and straights one after the other as one line with one step. Places between two others lie on the bend between them.
 local function together(list)
-    local p, at, stretches, crossed = {}, 0, {}, {}
+    local p, many, at, stretches = {}, 0, 0, {}
     for _, l in ipairs(list) do
-        local n = #l.places / 4
-        for i = (#p > 0 and 1 or 0), n - 1 do
+        local was = l.places
+        local n = #was / 4
+        for i = many > 0 and 1 or 0, n - 1 do
             local q = i * 4
-            p[#p + 1] = { s = at + i * l.step, x = l.places[q + 1], y = l.places[q + 2], z = l.places[q + 3], yaw = l.places[q + 4] }
+            many = many + 1
+            p[many] = { s = at + i * l.step, x = was[q + 1], y = was[q + 2], z = was[q + 3], yaw = was[q + 4] }
         end
         for _, s in ipairs(l.stretches or {}) do
             local last = stretches[#stretches]
@@ -158,7 +258,8 @@ local function together(list)
         at = at + (n - 1) * l.step
     end
     local n = max(1, floor(at / list[1].step + 0.5))
-    local out = { places = {}, step = at / n, length = at, stretches = stretches, crossings = {}, cost = 0, faults = {} }
+    local now = {}
+    local out = { places = now, step = at / n, length = at, stretches = stretches, crossings = {}, cost = 0, faults = {} }
     local k = 1
     for i = 0, n do
         local s = min(at, i * out.step)
@@ -167,11 +268,11 @@ local function together(list)
         local d = b.s - a.s local t = d > 0 and max(0, min(1, (s - a.s) / d)) or 0
         local tt, ttt, ya, yb = t * t, t * t * t, rad(a.yaw), rad(b.yaw)
         local h1, h2, h3, h4 = 2 * ttt - 3 * tt + 1, ttt - 2 * tt + t, 3 * tt - 2 * ttt, ttt - tt
-        local q = #out.places
-        out.places[q + 1] = h1 * a.x + h2 * d * sin(ya) + h3 * b.x + h4 * d * sin(yb)
-        out.places[q + 2] = a.y + (b.y - a.y) * t
-        out.places[q + 3] = h1 * a.z + h2 * d * cos(ya) + h3 * b.z + h4 * d * cos(yb)
-        out.places[q + 4] = (a.yaw + turn(a.yaw, b.yaw) * t) % 360
+        local q = i * 4
+        now[q + 1] = h1 * a.x + h2 * d * sin(ya) + h3 * b.x + h4 * d * sin(yb)
+        now[q + 2] = a.y + (b.y - a.y) * t
+        now[q + 3] = h1 * a.z + h2 * d * cos(ya) + h3 * b.z + h4 * d * cos(yb)
+        now[q + 4] = (a.yaw + turn(a.yaw, b.yaw) * t) % 360
     end
     for _, l in ipairs(list) do out.cost = out.cost + (l.cost or 0) out.radius = l.radius and min(out.radius or 1e9, l.radius) or out.radius end
     return out
@@ -295,24 +396,29 @@ function W.Drawn(w, settings)
         if fine then good[#good + 1] = { points = points, closed = l.closed == true, joins = l.joins == true or #good > 0 }
         else print(('railway: drawn line %d is left out: it needs points { x, z }, two or more, three for a closed one'):format(i)) end
     end
-    -- the highways of the same drawing: the line goes over them
-    local highways = {}
+    -- the roads of the same drawing: the line goes over its highways, and no station stands where one crosses
+    local highways, roads = {}, {}
     for _, r in ipairs(type(own.roads) == 'table' and own.roads or {}) do
-        if type(r) == 'table' and r.kind == 'highway' and type(r.points) == 'table' and #r.points >= 2 then
+        if type(r) == 'table' and type(r.points) == 'table' and #r.points >= 2 then
             local line = {}
-            for _, q in ipairs(curve(r.points, r.closed)) do line[#line + 1] = q.x line[#line + 1] = q.z end
-            highways[#highways + 1] = { line = line }
+            for i, q in ipairs(curve(r.points, r.closed)) do line[i * 2 - 1], line[i * 2] = q.x, q.z end
+            local road = { line = line, highway = r.kind == 'highway', width = tonumber(r.width) or r.kind == 'highway' and 26 or r.kind == 'provincial' and 17 or 12 }
+            roads[#roads + 1] = road
+            if r.kind == 'highway' then highways[#highways + 1] = road end
         end
     end
-    return good[1] and { lines = good, highways = highways, stations = type(own.stations) == 'table' and own.stations or {} } or nil
+    return good[1] and { lines = good, highways = highways, roads = roads, over = type(own.over) == 'table' and own.over or {}, stations = type(own.stations) == 'table' and own.stations or {} } or nil
 end
 
 --- The railway along the drawing, in the same form as W.Main: { stations, lines, towns, closed, junctions, note }.
-function W.Follow(w, drawn, settings, own)
+--- apart: stations and switches stay Ramp metres from a highway that crosses the line, where they can.
+function W.Follow(w, drawn, settings, own, apart)
     local set = {} for k, v in pairs(W.MainLine) do set[k] = v end
     for k, v in pairs(settings or {}) do set[k] = v end
     for k, v in pairs(W.Drawing) do set[k] = v end
     for k, v in pairs(own or {}) do set[k] = v end
+    set.Roads = drawn.roads
+    if not apart then set.Ramp = nil end
     local note = { searched = 0, looked = 0, faults = {}, left = {} }
     local function say(...) note.left[#note.left + 1] = string.format(...) end
     local curves = {}
