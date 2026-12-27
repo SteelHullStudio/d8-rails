@@ -13,8 +13,9 @@ W.Ground = {
     Quiet = 40,                         -- no road crosses so close to a station, a bridge or a tunnel
     RoadsEvery = 300,                   -- on the level roads cross about every so many metres at most
     Deep = 20,                          -- a tunnel deeper than this keeps nothing free above it
-    Gravel = 5,                         -- width of the gravel on the map
+    Gravel = 5, Surface = 'concrete',   -- how wide the ground under the track is painted, and with what: 'concrete' is grey like the ballast, the game's 'gravel' is sandy
     TunnelWidth = 6, TunnelHeight = 6,  -- the arch of a tunnel in metres; a train needs 4 by 5.5
+    Floor = 'stone',                    -- the floor of a tunnel: 'stone', 'asphalt' or 'gravel'
     Clear = 8, Trees = 4,               -- nothing grows or lies on a strip so wide along the rails, and so many metres beside it are without trees
     Level = 4,                          -- a road at most so far above or below the rails is crossed on the level
     Ramp = 30,                          -- metres of road on both sides that climb or fall to a level crossing
@@ -38,6 +39,22 @@ local function piece(p, step, from, to)
     end
     return q >= 6 and t or nil
 end
+
+-- calls w:<name> with one option that an older Day8Core does not know: that one refuses it and then goes without
+local told = {}
+local function newer(w, name, options, key, value)
+    if value ~= nil then
+        local more = { [key] = value }      -- a copy: a key that was once in a table is still seen there when it is nil again
+        for k, v in pairs(options) do more[k] = v end
+        local ok, got = pcall(w[name], w, more)
+        if ok then return got end
+        if not told[key] then told[key] = true print('railway: without ' .. key .. ' = ' .. tostring(value) .. ': ' .. tostring(got)) end
+    end
+    return w[name](w, options)
+end
+
+-- the ground under a track looks like its ballast, from near by and from so far that only the ground is seen
+local function bed(w, set, line) newer(w, 'paint', { line = line, width = set.Gravel }, 'surface', set.Surface) end
 
 --- Nothing of the wild grows on width metres along a line, and no trees, boulders and wrecks stand within beside metres of that
 --- strip. An older Day8Core has no w:clear: there only trees and wrecks stay off, and only off the strip itself.
@@ -208,7 +225,7 @@ AddWorldStep('ground', function(w)
     for _, line in ipairs(net.lines) do W.Tidy(w, line, true) W.Ends(w, line) end
     ramps(w, roads, set)
     shape(w, set)
-    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do w:paint({ line = part.line, width = set.Gravel }) end end
+    for _, line in ipairs(net.lines) do for _, part in ipairs(onLand(line)) do bed(w, set, part.line) end end
     -- the tunnels are dug, and nothing the game scatters about (grass, trees, wrecked cars) is on the rails. An older Day8Core has no w:dig
     local dug = 0
     for _, line in ipairs(net.lines) do
@@ -217,7 +234,7 @@ AddWorldStep('ground', function(w)
             local part = (s.kind == 'tunnel' or s.kind == 'bridge') and piece(line.places, line.step, s.from, s.to)
             if part and s.kind == 'bridge' then W.KeepClear(w, part, 0, set.Clear / 2) end -- no tree comes up through a bridge
             if part and s.kind == 'tunnel' and w.dig then
-                s.roofs = w:dig({ line = part, width = set.TunnelWidth, height = set.TunnelHeight })
+                s.roofs = newer(w, 'dig', { line = part, width = set.TunnelWidth, height = set.TunnelHeight }, 'floor', set.Floor)
                 for _, roof in ipairs(s.roofs) do -- from metres along the tunnel to metres along the line
                     dug = dug + roof.to - roof.from
                     roof.from, roof.to = s.from + roof.from, s.from + roof.to
@@ -226,9 +243,9 @@ AddWorldStep('ground', function(w)
         end
     end
     for _, s in ipairs(net.stations) do
-        w:paint({ line = ends(s, 0), width = set.Gravel })
+        bed(w, set, ends(s, 0))
         local second = s.siding and piece(s.siding.places, s.siding.step, 0, s.siding.to)
-        if second then w:paint({ line = second, width = set.Gravel }) W.KeepClear(w, second, set.Clear, set.Trees) end
+        if second then bed(w, set, second) W.KeepClear(w, second, set.Clear, set.Trees) end
     end
     local function near(x, z)
         for _, t in ipairs(towns) do for i = 1, #t.tiles, 2 do

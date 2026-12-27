@@ -332,7 +332,8 @@ Config = {
         Fences = { Enabled = true, Away = 4, Hole = 0.35, Town = 420 },
         -- Metres kept free of buildings along the line and at a station, and between two roads that cross it on the level.
         -- Clear: nothing grows on so wide a strip along the rails, and Trees metres beside it are without trees and wrecks.
-        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300, Clear = 8, Trees = 4 },
+        -- Surface: the ground under the track, 'concrete' (grey like the ballast), 'gravel' (sandy) or 'asphalt'. Floor: of a tunnel, 'stone', 'gravel' or 'asphalt'.
+        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300, Clear = 8, Trees = 4, Surface = 'concrete', Floor = 'stone' },
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
         Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900 },

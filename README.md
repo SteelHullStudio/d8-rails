@@ -148,6 +148,8 @@ One long loop is planned over the bare land: gentle slopes, wide bends, bridges 
 
 Nothing grows on the bed of the rails, and trees, boulders and wrecks stay a few metres away from it, from the platforms and from the level crossings. No tree comes up through a bridge either. `Config.World.Ground` sets it: `Clear = 8` is how wide the bare strip is, `Trees = 4` how many metres beside it are without trees. This needs Day8Core 0.7.254; on an older one only the strip itself is without trees and wrecks.
 
+The ground under the track is grey, like the ballast on it, from near by and from so far away that only the ground is seen. `Surface = 'concrete'` is that grey; `'gravel'` is the sandy gravel of the game, `'asphalt'` is dark. `Floor = 'stone'` is the floor of a tunnel, `'gravel'` and `'asphalt'` are possible too. Both stand in `Config.World.Ground`, count when a world is made, and need Day8Core 0.7.254; an older one lays gravel.
+
 Rivers are crossed at a narrow place and as square as it goes, on a bridge from bank to bank, so the slopes under its ends stay out of the water. `Config.World.Rivers` sets how much the line cares: `Price = 40` finds narrower places and goes further round for them.
 
 ### Along lines you draw
