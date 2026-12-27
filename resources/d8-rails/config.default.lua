@@ -428,7 +428,8 @@ Config = {
 
     -- What stands along the railway of a world (arms, lamps, signs, fences) exists in a player's game only near that
     -- player. Far: metres, at most; small things are gone sooner. PerFrame: new things a frame, Squares: pieces of the
-    -- map looked at a frame; lower is lighter and slower to appear. Enabled = false: nothing of it (arms and lamps too).
+    -- map looked at a frame; lower is lighter and slower to appear. From Day8Core 0.7.255 the game itself shows what only
+    -- stands there, and these two are for what lights up or moves. Enabled = false: nothing of it (arms and lamps too).
     -- Lamps: how many lamps on platforms may burn at once near a player, Night: from which hour to which.
     -- Broken: which part of the posts, arms, signs, fences and poles stands there broken, 0 to 1.
     Railside = { Enabled = true, Far = 300, PerFrame = 3, Squares = 6, Lamps = 12, Night = { 19, 6 }, Broken = 0.15 },
