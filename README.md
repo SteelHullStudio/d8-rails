@@ -199,7 +199,7 @@ At every start the line is laid from that plan as real track: trains ride it, `F
 ```lua
 Config.World.Track.Sidings = false                        -- one track everywhere, no switches
 Config.World.Track.Throw = false                          -- only scripts and staff throw its switches
-Config.World.Track.Detail = { Near = 12, Middle = 40, Solid = 24, Budget = 0.3 } -- for slower computers
+Config.World.Track.Detail = { Near = 12, Middle = 40, Far = 160, Solid = 24, Budget = 0.3 } -- for slower computers
 Config.World.Track.Bridges.Span = 32                      -- fewer pillars; 0: none
 Config.World.Track.Bridges.Clear = 3                      -- metres between a pillar and the edge of a road
 Config.World.Track.Bridges = false                        -- nothing under the line where it hangs in the air

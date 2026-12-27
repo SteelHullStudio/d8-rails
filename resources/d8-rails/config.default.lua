@@ -381,11 +381,12 @@ Config = {
         -- the stations. Throw = false: players cannot throw its switches on foot (scripts and /railswitch still can).
         -- Tolerance: metres the track may pass from the plan. Model: one straight of track that is bent along the line
         -- (nil: the track of d8-rails). Nobody can take this track up.
-        -- Detail is for the players' games: metres up to where the finest and the middle shape show, metres around the
+        -- Detail is for the players' games: metres up to where the finest and the middle shape show, metres from
+        -- where a bridge is shown without its railings and the track in its lightest shape, metres around the
         -- player where the track can be stood on, and the milliseconds a frame may take at most to bring new track on.
         Track = {
             Enabled = true, Sidings = true, Throw = true, Tolerance = 0.02, Model = nil,
-            Detail = { Near = 18, Middle = 60, Solid = 24, Budget = 0.5 },
+            Detail = { Near = 18, Middle = 60, Far = 240, Solid = 24, Budget = 0.5 },
             -- What stands where the line hangs over a road, a valley or water; metres. Bridges = false: nothing.
             -- Girders, Railing, Span = 0: none. Span: at most so far between two pillars. Clear: so far a pillar stays from the
             -- edge of a road (over a wide road the span is longer). Roads: how wide roads are that a script drew, by their kind.
