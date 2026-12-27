@@ -412,7 +412,7 @@ Config = {
         -- many degrees down they look at the start. These look out over the engine, past the window frame.
         Eye = { x = 0.24, y = 0.05, z = 0.26, pitch = 2 },
         -- From outside: a camera that turns around the locomotive. distance and height (above the middle) in metres,
-        -- pitch in degrees down, child = the point of the model it turns around. false: the game's own third person.
+        -- pitch in degrees down, child = the point of the model it turns around. false: the game's own third person, in every car.
         Camera = { distance = 10, height = 1.6, pitch = 16, child = 'Cam_3P' },
         -- false: the driver's hands are on the controls, so nothing in hand, no crosshair and no attacks. true: they
         -- keep what they hold.
