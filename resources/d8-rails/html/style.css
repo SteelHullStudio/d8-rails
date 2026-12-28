@@ -132,7 +132,9 @@ html, body {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
-    max-width: 170px;
+    /* how whole it is and TOO FAST: 40 beside each other, so the bar keeps its height */
+    max-width: 196px;
+    flex-shrink: 0;
 }
 
 .badge {
