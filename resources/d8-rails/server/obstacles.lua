@@ -150,7 +150,8 @@ function RailsObstacleTick()
             if not at or not now or now.name ~= g.name or RailsDist3(at, g.at) > 60 or kmh and seen[trainId] and kmh ~= 0 and (kmh < 0 and -1 or 1) ~= seen[trainId].way then open(trainId) end
         end
     end
-    for trainId in pairs(seen) do if not RailsState.trains[trainId] then seen[trainId], bang[trainId] = nil, nil open(trainId) end end
+    -- (a train of another resource counts as well: it is gone when the core does not know it any more)
+    for trainId in pairs(seen) do if not GetTrainMotion(trainId) then seen[trainId], bang[trainId] = nil, nil open(trainId) end end
     return soon and 50 or LOOK
 end
 
