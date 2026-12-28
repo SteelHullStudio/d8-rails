@@ -100,5 +100,6 @@ client_scripts {
     'client/damage.lua',
     'client/stations.lua',
     'client/turrets.lua',
+    'client/back.lua',
     'client/main.lua',
 }

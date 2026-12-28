@@ -1,53 +1,180 @@
 -- d8-rails: trains nobody comes back for. Staff take one off the track with /railtow: its owner gets every car and all
 -- the cargo back, at once or when they next join; a burnt-out locomotive is put beside the track, or with /railtow away
--- its owner gets the scrap of it. A plough goes back to who put it on, whoever takes its locomotive away.
+-- its owner gets the scrap of it. A plough goes back to who put it on, whoever takes its locomotive away. All of that goes
+-- into their bag (client/back.lua); what does not fit is kept for them, and /railback asks for it again.
 -- Config.Ownership.AwayDays gives the trains of owners who stay away to everybody.
 
-local OWED = 'd8rails:owed:' -- .. steam id -> { { name, count, quality, durability, maxDurability }, ... }
+-- What is somebody's and not in their bag yet: { { name, count, quality, durability, maxDurability }, ... } under their
+-- steam id, and in ':2', ':3' ... when it is long: Day8Core keeps at most 64 KB under one name.
+local OWED = 'd8rails:owed:'
+local ROWS = 200             -- so many under one name, and so many to a player's game at once
 local MOST = 10000           -- GiveItem gives at most this many at once
 local SCRAP = { resourceScrapIron = 500, resourceMechanicalParts = 10 } -- Config.Damage.Scrap
 
-local function deliver(owner)
+local here, dead = {}, {}    -- source -> true: their game can put it in the bag; they are dead, until they are back
+local told = {}              -- source -> how many things they know to be kept for them
+local ways = {}              -- steam id -> what is on its way to their bag: { src, number, rows, from, full, cars, laid, ... }
+local number = math.floor(os.time()) -- of the last one that went: each has its own, also after a restart (os.time has a fraction here)
+local closing = false        -- this resource stops: now nothing goes that has to be answered
+
+local function partOf(owner, n) return OWED .. owner .. (n > 1 and ':' .. n or '') end
+
+local function waiting(owner)
+    local list, n, part = {}, 1, GetResourceKvp(partOf(owner, 1))
+    while type(part) == 'table' do
+        for _, it in ipairs(part) do list[#list + 1] = it end
+        n = n + 1
+        part = GetResourceKvp(partOf(owner, n))
+    end
+    return list
+end
+
+local function keep(owner, list)
+    local n = 1
+    for from = 1, #list, ROWS do
+        local part = {}
+        for i = from, math.min(from + ROWS - 1, #list) do part[#part + 1] = list[i] end
+        SetResourceKvp(partOf(owner, n), part)
+        n = n + 1
+    end
+    while GetResourceKvp(partOf(owner, n)) ~= nil do
+        DeleteResourceKvp(partOf(owner, n))
+        n = n + 1
+    end
+end
+
+local function onFoot(src)
+    return not (GetPlayerVehicle(src) or RailsState.driverToTrain[src] or RailsState.passengers[src] or RailsState.gunners[src])
+end
+
+-- A game puts new things in its bag, but cannot say how worn one is: those lie at the feet of who they are for.
+local function isWorn(it) return (tonumber(it.durability) or 1) < 1 or (tonumber(it.maxDurability) or 1) < 1 end
+
+-- Lays so many of something at somebody's feet. How many lie there.
+local function lay(src, it, count)
+    local wear = (it.durability or it.maxDurability) and { durability = it.durability, maxDurability = it.maxDurability } or nil
+    local done = 0
+    while done < count do
+        local n = isWorn(it) and 1 or math.min(count - done, MOST)
+        if not GiveItem(src, it.name, n, (it.quality or 0) > 0 and it.quality or nil, wear) then break end
+        done = done + n
+    end
+    return done
+end
+
+-- The next part of the list, to who it is for.
+local function send(src, owner, way, list)
+    number = number + 1
+    way.number, way.rows = number, {}
+    for i = way.from, math.min(way.from + ROWS - 1, #list) do
+        local it = list[i]
+        way.rows[#way.rows + 1] = { name = it.name, count = it.count, quality = it.quality or 0, worn = isWorn(it) or nil }
+    end
+    ways[owner] = way
+    TriggerClientEvent('d8-rails:back', src, way.number, way.rows)
+end
+
+-- What waits for this player goes to their game, which puts in the bag what fits and answers how much that was
+-- (d8-rails:gotBack). Only then it is off the list, so a full bag, a car they drive or a crash costs them nothing. asked:
+-- they want to hear of it, also when nothing changed.
+local function deliver(owner, asked)
     local src = RailsOnline(owner)
-    local list = src and GetResourceKvp(OWED .. owner)
-    if type(list) ~= 'table' then return false end
-    DeleteResourceKvp(OWED .. owner)
+    if not src or not here[src] or dead[src] or closing then return false end
+    local way = ways[owner]
+    if way then
+        way.asked = way.asked or asked
+        TriggerClientEvent('d8-rails:back', src, way.number, way.rows) -- not answered yet: the same one again
+        return true
+    end
+    local list = waiting(owner)
+    if #list > 0 then send(src, owner, { src = src, from = 1, full = 0, asked = asked }, list) end
+    return #list > 0
+end
+
+-- All of it went by: what they hear.
+local function tell(src, way)
+    if not way.went and (way.full == 0 or way.full == told[src] and not way.asked) then return end
+    told[src] = way.full
+    local text = way.cars and 'Your train was towed off the track' or 'A locomotive with your plough on it was taken away'
+    if way.full == 0 then
+        text = text .. (way.cars and ': you have its cars and cargo back.' or ': you have the plough back.')
+    else
+        text = ('%s. %s kept for you: %s and type /railback.'):format(text, way.full == 1 and '1 thing is' or way.full .. ' things are', way.rides and 'get out, make room in your bag' or 'make room in your bag')
+    end
+    if way.laid then text = text .. ' What is worn lies at your feet.' end
+    Notify(src, text, { type = way.full == 0 and 'info' or 'warning', seconds = way.full == 0 and 8 or 12 })
+end
+
+RegisterNetEvent('d8-rails:gotBack', { rate = 10, burst = 40, maxBytes = 4096, args = { 'integer', { type = 'table', max = ROWS } } }, function(which, got)
+    local src = source
+    local owner = GetPlayerSteamId(src)
+    local way = owner and ways[owner]
+    if not way or way.number ~= which then return end
+    ways[owner] = nil
+    local list, left, after, foot = waiting(owner), {}, 1, onFoot(src)
+    for i, it in ipairs(list) do
+        local row = way.rows[i - way.from + 1]
+        if row then
+            local said = tonumber(got[i - way.from + 1]) or 0
+            local n = said >= 1 and math.floor(math.min(said, row.count)) or 0
+            if row.worn and n > 0 then
+                n, way.rides = foot and lay(src, it, n) or 0, way.rides or not foot
+                way.laid = way.laid or n > 0
+            end
+            it.count = it.count - n
+            way.went = way.went or n > 0
+            way.cars = way.cars or it.name ~= D8Rails.Items.Plough
+            if said >= 0 then way.full = way.full + it.count end -- less than 0: their game does not know it (any more)
+        end
+        if it.count > 0 then left[#left + 1] = it end
+        if i == way.from + #way.rows - 1 then after = #left + 1 end
+    end
+    keep(owner, left)
+    way.from = after -- what is before it has been tried
+    if way.from <= #left and not closing then send(src, owner, way, left) else tell(src, way) end
+end)
+
+RegisterNetEvent('d8-rails:backHello', { rate = 1, burst = 3, maxBytes = 64 }, function()
+    here[source] = true
+    local owner = GetPlayerSteamId(source)
+    if owner then deliver(owner) end
+end)
+
+-- /railback: what is kept for you.
+RegisterCommand('railback', function(source)
+    local owner = source > 0 and GetPlayerSteamId(source)
+    if not owner then return end
+    local list = waiting(owner)
+    if #list == 0 then Notify(source, 'Nothing is kept for you.', { type = 'info' }) return end
+    if here[source] then deliver(owner, true) return end
+    -- a game without Day8 has nothing that puts it in the bag
+    if not onFoot(source) then Notify(source, 'Get out first.', { type = 'error' }) return end
     local left = {}
     for _, it in ipairs(list) do
-        local wear = (it.durability or it.maxDurability) and { durability = it.durability, maxDurability = it.maxDurability } or nil
-        local count = tonumber(it.count) or 0
-        while count > 0 do
-            local n = math.min(count, MOST)
-            if not GiveItem(src, it.name, n, (it.quality or 0) > 0 and it.quality or nil, wear) then break end
-            count = count - n
-        end
-        if count > 0 then
-            it.count = count
-            left[#left + 1] = it
-        end
+        it.count = it.count - lay(source, it, it.count)
+        if it.count > 0 then left[#left + 1] = it end
     end
-    if #left > 0 then SetResourceKvp(OWED .. owner, left) end
-    if #left < #list then
-        local cars = false
-        for _, it in ipairs(list) do cars = cars or it.name ~= D8Rails.Items.Plough end
-        Notify(src, cars and 'Your train was towed off the track: you have its cars and cargo back.' or 'A locomotive with your plough on it was taken away: you have the plough back.', { type = 'info', seconds = 8 })
-    end
-    return true
-end
+    keep(owner, left)
+    Notify(source, 'It lies at your feet: pick it up within a minute.', { type = 'info', seconds = 8 })
+end, false)
 
 --- What was taken off the track goes back to whose it is: { [steam id] = { { name, count, ... }, ... } }, at once or when they
 --- next join. The train leaves the save together with what they get.
 function RailsGiveBack(owed)
     for owner, list in pairs(owed) do
         if #list > 0 then
-            local all = GetResourceKvp(OWED .. owner)
-            all = type(all) == 'table' and all or {}
+            local all = waiting(owner)
             for _, it in ipairs(list) do all[#all + 1] = it end
-            SetResourceKvp(OWED .. owner, all)
+            keep(owner, all)
         end
     end
     RailsSaveAll(false)
-    for owner in pairs(owed) do deliver(owner) end
+    for owner, list in pairs(owed) do
+        local src = #list > 0 and RailsOnline(owner)
+        if src and not deliver(owner) and not here[src] and not closing then
+            Notify(src, 'Something of yours was taken off the track and is kept for you: type /railback.', { type = 'info', seconds = 8 })
+        end
+    end
 end
 
 --- These ploughs were on locomotives that are gone (rec.plough of each): who put one on has it back. One that a script put
@@ -63,8 +190,10 @@ function RailsPloughsBack(ploughs)
     if next(owed) then RailsGiveBack(owed) end
 end
 
---- This resource stops. A train that is not saved, such as one of a depot, does not come back: the ploughs on it do.
+--- This resource stops. A train that is not saved, such as one of a depot, does not come back: the ploughs on it do, when it
+--- runs again.
 function RailsReturnPloughs()
+    closing = true
     if not Config.EnablePersistence then return end
     local ploughs = {}
     for trainId, st in pairs(RailsState.trains) do
@@ -200,7 +329,17 @@ AddEventHandler('playerSpawned', function(player)
     if not id then return end
     RailsState.people.seen[id] = os.time()
     RailsMarkDirty('people')
+    dead[player.source] = nil
     deliver(id)
+end)
+
+AddEventHandler('playerDied', function(player) if type(player) == 'table' and player.source then dead[player.source] = true end end)
+
+AddEventHandler('playerDropped', function(player)
+    local src = type(player) == 'table' and player.source
+    if not src then return end
+    here[src], dead[src], told[src] = nil, nil, nil
+    for owner, way in pairs(ways) do if way.src == src then ways[owner] = nil end end
 end)
 
 -- ---- owners who stay away ----
