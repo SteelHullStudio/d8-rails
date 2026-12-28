@@ -529,49 +529,72 @@ function RailsNearStation(p)
 end
 
 local busy = {}
+-- Taking an item asks the player's game and takes a moment (at most 5 s). In that time the car can be coupled to another
+-- train, repaired by somebody else, wrecked or gone: what it costs and what it gives is worked out again when the items are
+-- in, for the car the player stood at, and what was no use comes back.
 local function repair(source, trainId, index)
     local car = pick(trainId, index)
     local health, top = RailsCarHealth(trainId, index)
     if not car or not on() or busy[source] then return end
     if burning[car.id] then Notify(source, 'It is on fire: get away!', { type = 'error' }) return end
     if health >= top then Notify(source, 'This one is not damaged.') return end
-    local rec, percent = RailsCar(car), health / top * 100
-    local limit, item, count = part('Repair', REPAIR, 'ToolMaxPercent'), part('Repair', REPAIR, 'Item'), part('Repair', REPAIR, 'Count')
+    local carId, rec, percent = car.id, RailsCar(car), health / top * 100
+    local limit, item, count = part('Repair', REPAIR, 'ToolMaxPercent'), part('Repair', REPAIR, 'Item'), floor(part('Repair', REPAIR, 'Count'))
     local engine, gear = D8Rails.Items.KitEngine, D8Rails.Items.KitRunningGear
+    local wrecked = rec.wreck == true
+    local noFurther = ('From %d%% on it takes a repair kit.'):format(limit)
     local function done(after, why)
         busy[source] = nil
         Notify(source, after and ('%s: %d%%.'):format(D8Rails.CarLabel(car.type), floor(after / top * 100 + 0.5)) or tostring(why), { type = after and 'success' or 'error', seconds = 3 })
+    end
+    local function giveBack(list, upTo)
+        for k = 1, upTo do if list[k][2] > 0 then pcall(GiveItem, source, list[k][1], list[k][2]) end end
     end
     -- takes the items one after the other; what was taken comes back when one is missing
     local function take(list, i, good, missing)
         local want = list[i]
         if not want then return good() end
-        TakeItem(source, want[1], want[2], function(ok)
+        if want[2] < 1 then return take(list, i + 1, good, missing) end
+        local asked, err = pcall(TakeItem, source, want[1], want[2], function(ok)
             if ok then return take(list, i + 1, good, missing) end
-            for k = 1, i - 1 do GiveItem(source, list[k][1], list[k][2]) end
+            giveBack(list, i - 1)
             missing()
         end)
+        if not asked then -- an item that does not exist (Damage.Repair.Item)
+            RailsLog(('A repair asks for %s x %s: %s'):format(tostring(want[2]), tostring(want[1]), tostring(err)))
+            giveBack(list, i - 1)
+            done(nil, 'It cannot be repaired here: something is wrong with the settings.')
+        end
     end
-    local function finish(list, amount) return function()
-        local after, why = RailsRepairTrain(trainId, amount, index, source)
-        if not after then for _, l in ipairs(list) do GiveItem(source, l[1], l[2]) end end
+    -- gain: how much health it gives a car that has so much now; nil: all of it
+    local function finish(list, gain) return function()
+        local now, at = RailsFindCar(carId)
+        local health = now and RailsCarHealth(now, at)
+        local amount = gain and health and gain(health)
+        local after, why
+        if not health then why = 'It is gone.'
+        elseif health >= top then why = 'This one is not damaged.'
+        elseif (rec.wreck == true) ~= wrecked then why = wrecked and 'Somebody repaired it already.' or 'It is a wreck now: that takes both repair kits.'
+        elseif amount and amount <= 0 then why = noFurther
+        else after, why = RailsRepairTrain(now, amount, at, source) end
+        if not after then giveBack(list, #list) end
         done(after, why)
     end end
     -- at a station there is a pit to work from
     local at = GetTrainCarPosition(trainId, index)
     local better = at and RailsNearStation(at) and max(1, part('Repair', REPAIR, 'AtStation')) or 1
     busy[source] = true
-    local kits = rec.wreck and { { engine, 1 }, { gear, 1 } } or { { car.loco and engine or gear, 1 } }
+    local kits = wrecked and { { engine, 1 }, { gear, 1 } } or { { car.loco and engine or gear, 1 } }
     local function withKit()
         if not part('Repair', REPAIR, 'Kit') then return done(nil, 'It cannot be repaired any further here.') end
-        take(kits, 1, finish(kits, nil), function()
-            done(nil, rec.wreck and 'A wreck needs a Locomotive Engine Repair Kit and a Running-Gear Repair Kit.'
-                or percent < limit and ('You need %d %s, or a repair kit.'):format(count, item) or ('From %d%% on it takes a repair kit.'):format(limit))
+        take(kits, 1, finish(kits), function()
+            done(nil, wrecked and 'A wreck needs a Locomotive Engine Repair Kit and a Running-Gear Repair Kit.'
+                or percent < limit and ('You need %d %s, or a repair kit.'):format(count, item) or noFurther)
         end)
     end
-    if rec.wreck or not part('Repair', REPAIR, 'Tool') or percent >= limit then return withKit() end
+    if wrecked or not part('Repair', REPAIR, 'Tool') or percent >= limit then return withKit() end
     local iron = { { item, count } }
-    take(iron, 1, finish(iron, min(top * part('Repair', REPAIR, 'Percent') * better / 100, max(1, top * limit / 100 - health))), withKit)
+    take(iron, 1, finish(iron, function(health) return min(top * part('Repair', REPAIR, 'Percent') * better / 100, top * limit / 100 - health) end), withKit)
 end
 
 RegisterNetEvent('d8-rails:repair', { rate = 3, burst = 4, maxBytes = 64, args = { 'integer', 'integer' } }, function(trainId, index)

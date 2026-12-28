@@ -519,7 +519,7 @@ Config = {
         Chain = false,
         -- then a wreck is put beside the track (a wagon is taken away, once nothing is in it any more); 0: never
         WreckMinutes = 60,
-        -- with a repair tool in hand: Count of Item for Percent of health, up to ToolMaxPercent; the rest takes an engine
+        -- with a repair tool in hand: Count of Item (0: for nothing) for Percent of health, up to ToolMaxPercent; the rest takes an engine
         -- repair kit (wagons: a running-gear kit), a wreck both
         Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true,
             AtStation = 2 }, -- so many times as much at a station
