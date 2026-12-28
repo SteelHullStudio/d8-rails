@@ -51,6 +51,7 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `Electric`: barriers players place and switches work by themselves while they are connected to electricity, else by hand. Connected: a wired power block with power within `Reach` (`4`) metres, such as an electric wire relay or the Railway Switch Control Box. It works with the game's own power, Day8's grid and blocks of mods on either. With power a barrier follows the trains, a switch sets itself for a train that comes out of a branch, and both can be worked from the cab or a control box. Without it a barrier shut by hand stops trains, and the driver has to get out (`RemoteNeedsPower = false`: not).
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
+- `Derailment`: what happens to a train that leaves the rails. See *When a train leaves the rails*.
 - `Physics.DerailKmh` (`81`): a train that goes this fast leaves the rails, on a straight as well. The engine stops pushing at `MaxSpeedKmh` (`80` for every train), so it only happens downhill when nobody brakes; the cab shows TOO FAST just before. Cruise control brakes in time. `0`: never, and no train goes over its top speed. Needs Day8Core 0.7.256; before that it works as `0`.
 
 - `Ownership` (`{ Drive = 'owner', PickUp = 'owner' }`): who may drive a player's locomotive and take up their locomotives and carts. See *Whose train is it*. `'everyone'` turns a check off.
@@ -279,6 +280,29 @@ On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what sta
 
 After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)` (`died` for zombies and animals). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
 
+### When a train leaves the rails (`Config.Derailment`)
+
+From `Physics.DerailKmh` (81 km/h, downhill when nobody brakes), or too fast through a curve, the cars leave the track. They slide on beside it with sparks, dust and a lot of noise, to the outside of a curve, zigzag, lean over and come to rest: some 50 m further from 80 km/h, a quarter of that from 40. Now and then one falls on its side. On a bridge the railing holds a car that brushes along it; one that comes at it hard goes through and falls. Everybody sees the cars go and lie in the same places, also who comes later, and they stay there until somebody puts the train back: `[E] Put back on the track` at any of its cars, or `/rerail`.
+
+- `SlideMetres` (`50`): how far a car slides from 80 km/h, at most 150. `RailingKj` (`45`): what the railing of a bridge holds.
+- **Who sits or stands on it** is thrown about: `HurtPerKmh` (`0.8`) damage for every km/h over `HurtFromKmh` (`20`), so 48 at 80 km/h, and again for every blow to their own car that is harder than that, such as a fall off a bridge. Never more than `MaxHurt` (`90`) together. `HurtPerKmh = 0`: nobody gets hurt. Players kept safe or held by a resource never are.
+- **Who is in the way** is hit as by any moving train (*Collisions*). `Hits = false`: not.
+- `F` gets you out where you can stand: at the door, next to the car, or on top of it when it lies on its side. The same happens to somebody who goes down inside.
+- `Sounds`, `Sparks`, `Dust`, `Splinters` and `Shake` (how much the view shakes) can each be off (`false`, `0`). `Sparks`, `Dust` and `Splinters` also take the name of another effect of the game (`GetGameParticles()` lists them).
+
+This needs Day8Core 0.7.257. Before that, and with `Derailment.Enabled = false`, the train stands still at once where it left the rails. It costs nothing while no train slides, and a wreck at rest costs nothing either. After a restart of the server or of this resource the train stands on its rails again.
+
+Other resources hear the core's `trainDerailed(trainId, kmh)`, then `d8-rails:derailHurt(trainId, source, damage, kmh)` for everybody who got hurt, and `d8-rails:derailedAtRest(trainId)` when it lies still. Day8Core tells where the cars are:
+
+```lua
+-- a call for the rescue team, with the place of the wreck
+AddEventHandler('d8-rails:derailedAtRest', function(trainId)
+    local pos, heading, pitch, roll = GetTrainCarPosition(trainId, 1)
+    local down = math.abs(roll) > 60 and ', the engine lies on its side' or ''
+    SendChatMessage(-1, ('A train lies beside the track near %d, %d%s.'):format(pos.x, pos.z, down))
+end)
+```
+
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
@@ -289,7 +313,7 @@ Cargo in a mine cart survives a restart or a crash and is never doubled by one. 
 
 ## What you hear and see
 
-Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
+Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen, and a car that slides beside its rails grinds over the ground. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
 
 ## Controls
 
@@ -316,7 +340,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 - **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railstation undo|remove|name <text>|list`, `/rerail`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
-- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
+- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railderail [train]` (the train you drive, or the one with this number, leaves its rails as it goes now; Day8Core 0.7.257), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
 ## Crafting & Locomotive Wrecks
 
@@ -384,6 +408,8 @@ Stations:
 - `d8-rails:wreckRepaired(source, wreckId, trainId)`
 - `d8-rails:trackPlaced(source, pieceId, prefab, pos, yaw)`
 - `d8-rails:trackRemoved(source, pieceId, prefab)`
+- `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)`: a train, or a car that slides beside its rails, hit somebody
+- `d8-rails:derailHurt(trainId, source, damage, kmh)`: somebody in or on a train that left the rails got hurt; `d8-rails:derailedAtRest(trainId)`: it lies still
 
 ## Assets & Licence
 

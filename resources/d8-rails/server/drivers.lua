@@ -73,6 +73,12 @@ function RailsIsDriver(entityId)
     return false
 end
 
+-- Does this somebody sit in a train at all: at the controls, as a passenger, at a gun?
+function RailsIsSeated(entityId)
+    for i = 1, #list do if list[i][1] == entityId then return true end end
+    return false
+end
+
 -- Sends the list when it changed (server/trains.lua calls this at once when it may have), and every 5 s while someone
 -- drives, for players who just joined.
 function RailsSendDrivers()

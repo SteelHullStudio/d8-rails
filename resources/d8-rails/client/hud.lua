@@ -26,6 +26,7 @@ function RailsHudUpdateCab(reverse)
     if not told then return end
     if reverser ~= nil then reverse = reverser else reverse = told.reverse == true end
     local kmh, throttle, brake, cruise, _, handbrake, derailed = D8Rails.Motion(told.trainId)
+    if derailed and RailsSlideKmh then kmh = RailsSlideKmh(told.trainId) or kmh end -- beside its rails it still goes
     if not kmh then
         kmh, throttle, brake, cruise, handbrake, derailed = told.speedKmh or 0, told.throttle or 0, told.brake or 0,
             tonumber(told.cruiseKmh or 0) or 0, told.handbrake == true, false

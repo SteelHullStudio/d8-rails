@@ -567,7 +567,10 @@ RegisterNetEvent('d8-rails:fxAll', function(all)
     for trainId, s in pairs(fresh) do news(trainId, s) end
 end)
 
-RegisterNetEvent('d8-rails:sound', function(name, pos, vol) RailsPlaySound(name, pos, vol) end)
+RegisterNetEvent('d8-rails:sound', function(name, pos, vol, shown)
+    if shown and type(GetTrainWreck) == 'function' then return end -- client/derail.lua
+    RailsPlaySound(name, pos, vol)
+end)
 
 -- The lamps at once, without waiting for the next state.
 function RailsSetLights(trainId, on)
