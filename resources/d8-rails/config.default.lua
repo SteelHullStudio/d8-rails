@@ -507,6 +507,9 @@ Config = {
         BlockDamagePerKmh = 40,
         -- how much stronger than its health a block is, by a part of the name of its material
         Hard = { boulder = 8, stone = 4, concrete = 2, ore = 6, steel = 1.5 },
+        -- shapes that are lower than the rails when they lie flat between them, such as the plates of a crossing players make:
+        -- trains go over those and leave them whole
+        Flat = { 'plate', 'catwalkPlate', 'catwalkV2' },
         -- what a train loses itself for every km/h over SafeKmh when it runs into a train, into the end of the track or into a
         -- block it cannot break (a car or bike on the track: half of it): at 60 km/h a fifth of a locomotive
         TrainDamagePerKmh = 20,

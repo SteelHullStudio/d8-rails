@@ -111,9 +111,27 @@ local function smash(trainId, b, have, kmh)
     return min(1, need / max(1, have))
 end
 
+-- A plate that lies flat between the rails is lower than they are: players lay a crossing of their own with them. Turned any
+-- other way, or a block higher, it stands in the way like everything else.
+local flats, flatOf = {}, nil
+local function flat(trainId, b)
+    local shape = tostring(b.name):match(':(.+)$')
+    local list = type(Config.Damage) == 'table' and Config.Damage.Flat
+    if not shape or type(list) ~= 'table' or type(GetBlockState) ~= 'function' then return false end
+    if flatOf ~= list then
+        flatOf, flats = list, {}
+        for _, name in ipairs(list) do flats[name] = true end
+    end
+    if not flats[shape] then return false end
+    local rails, at = GetTrainLead(trainId, b.distance), GetBlockState(b.x, b.y, b.z)
+    local turn = at and tonumber(at.rotation)
+    return turn ~= nil and (turn < 4 or turn > 23) and rails ~= nil and b.y + 0.1 <= rails.y
+end
+
 -- Does a train do anything with it? Grass and crops it goes through, as everybody does, and rubbish it may not touch as well.
-local function matters(b)
-    return b.solid or not b.plant and not (b.protected ~= nil and C('RespectClaims'))
+local function matters(trainId, b)
+    if b.solid then return not flat(trainId, b) end
+    return not b.plant and not (b.protected ~= nil and C('RespectClaims'))
 end
 
 -- One look for one train. True: something is near, look again soon.
@@ -134,7 +152,7 @@ local function look(trainId, kmh, t)
         s.to, s.at = far, t
         if from >= far then return false end
         for _, b in ipairs(GetTrainObstacles(trainId, far, { from = from, plants = false }) or {}) do
-            if matters(b) then s.near = true break end
+            if matters(trainId, b) then s.near = true break end
         end
         if not s.near then return false end
     end
@@ -145,7 +163,7 @@ local function look(trainId, kmh, t)
     for i = 1, #list do
         local b = list[i]
         -- a door or a gate over the track is no obstacle: nobody can tell from here whether it is open
-        if matters(b) and not (type(IsDoorBlock) == 'function' and IsDoorBlock(b.x, b.y, b.z)) then
+        if matters(trainId, b) and not (type(IsDoorBlock) == 'function' and IsDoorBlock(b.x, b.y, b.z)) then
             any = true
             local keep = b.protected ~= nil and C('RespectClaims')
             if b.solid and (keep or strength(b) > have * (1 - spent(s, t + b.distance / max(v, 0.1) * 1000))) then
