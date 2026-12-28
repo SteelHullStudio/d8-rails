@@ -12,8 +12,8 @@ local MOST = 40                         -- blocks broken in one round
 -- how much stronger a block is than its health says, by its material: a boulder and a wall do not fly apart like a wreck
 local HARD = { boulder = 8, stone = 4, concrete = 2, ore = 6, steel = 1.5 }
 
-local seen = {}  -- train -> { to = metres already looked at, way, at = when, near = something is there, force }
-local gates = {} -- train -> { marker, x, y, z, name, keep }
+local seen = {}  -- train -> { to = metres already looked at, way, at = when, near = something is there, mass, took, tookAt, tookFor }
+local gates = {} -- train -> { marker, x, y, z, name, keep, way = the end of the train it is for }
 local ready = nil
 
 local function works()
@@ -42,13 +42,25 @@ local function open(trainId)
     if g then gates[trainId] = nil RemoveTrackMarker(g.marker) end
 end
 
-local function stop(trainId, b, keep)
+-- The end of a train that goes this way: 1 its front, -1 its rear.
+local function tip(trainId, way)
+    local live = GetTrain(trainId)
+    return live and (way < 0 and live.rear or live.front) or nil
+end
+
+-- What it broke a moment ago took a share of what it can break. The brakes take that off its speed (RailsHoldTrain): until
+-- they did, it counts against what comes next. t: when it comes there.
+local function spent(s, t)
+    return s.took and s.took * max(0, min(1, 1 - (t - s.tookAt) / s.tookFor)) or 0
+end
+
+local function stop(trainId, b, keep, way)
     local g = gates[trainId]
     if g and g.x == b.x and g.y == b.y and g.z == b.z then return end
     open(trainId)
     local at = GetTrainLead(trainId, max(0.1, b.distance - 0.7))
     local marker = at and AddTrackMarker('gate', at, { name = 'obstacle', closed = true })
-    if marker then gates[trainId] = { marker = marker, x = b.x, y = b.y, z = b.z, name = b.name, keep = keep, at = at, soft = (b.health or 1) / strength(b) } end
+    if marker then gates[trainId] = { marker = marker, x = b.x, y = b.y, z = b.z, name = b.name, keep = keep, way = way, at = at, soft = (b.health or 1) / strength(b) } end
 end
 
 local function hit(x, y, z, amount)
@@ -58,8 +70,10 @@ end
 --- The train ran into the gate in front of a block: the block takes the blow too. True when there was one.
 function RailsObstacleHit(trainId, kmh)
     local g = gates[trainId]
-    if not g then return false end
-    if not g.keep then hit(g.x, g.y, g.z, force(trainId, seen[trainId] or {}, kmh * ((seen[trainId] or {}).way or 1)) * g.soft) end
+    local at = g and tip(trainId, g.way)
+    if not at or RailsDist3(at, g.at) > 2 then return false end -- something else stopped it, before it came there
+    local s = seen[trainId] or {}
+    if not g.keep then hit(g.x, g.y, g.z, force(trainId, s, kmh * g.way) * (1 - spent(s, GetGameTimer())) * g.soft) end
     TriggerEvent('d8-rails:trainHitBlock', trainId, { x = g.x, y = g.y, z = g.z, name = g.name }, kmh, false)
     return true
 end
@@ -93,6 +107,7 @@ local function look(trainId, kmh, t)
     local signed = kmh
     kmh = abs(kmh)
     local s = seen[trainId]
+    if s and s.way ~= way then open(trainId) end -- it goes away from what stood in front of it
     if not s or s.way ~= way or t - s.at > 2000 then
         s = { way = way, to = 0, at = t, mass = nil }
         seen[trainId] = s
@@ -109,24 +124,32 @@ local function look(trainId, kmh, t)
     end
     s.at, s.to = t, 0
     local list = GetTrainObstacles(trainId, far) or {}
-    local have, taken, broken, any = force(trainId, s, signed), 0, 0, false
+    local have, taken, broken, any, held = force(trainId, s, signed), 0, 0, false, false
+    if gates[trainId] then have = have * 0.97 end -- a gate goes when the train is clearly fast enough, and not to and fro
     for i = 1, #list do
         local b = list[i]
         -- a door or a gate over the track is no obstacle: nobody can tell from here whether it is open
         if not (type(IsDoorBlock) == 'function' and IsDoorBlock(b.x, b.y, b.z)) then
             any = true
             local keep = b.protected ~= nil and C('RespectClaims')
-            if b.solid and (keep or strength(b) > have * (1 - taken)) then
-                stop(trainId, b, keep)
+            if b.solid and (keep or strength(b) > have * (1 - spent(s, t + b.distance / max(v, 0.1) * 1000))) then
+                stop(trainId, b, keep, way)
+                held = true
                 break
             elseif not keep and b.distance <= 0.6 + v * 0.1 and broken < MOST then
                 broken = broken + 1
-                taken = min(0.95, taken + smash(trainId, b, have, kmh))
+                local share = smash(trainId, b, have, kmh)
+                if share > 0 then
+                    taken = min(0.95, taken + share)
+                    s.took = min(0.95, spent(s, t) + share)
+                    s.tookAt, s.tookFor = t, 150 + 1500 * s.took
+                end
             elseif b.solid then
                 break -- the next one waits its turn
             end
         end
     end
+    if not held then open(trainId) end -- what stands there gives way at this speed, or is gone
     if taken > 0 and RailsHoldTrain then RailsHoldTrain(trainId, min(1, 0.15 + taken), floor(150 + 1500 * taken)) end
     if not any then s.near = false s.to = far end
     return any
@@ -145,9 +168,8 @@ function RailsObstacleTick()
     for trainId, g in pairs(gates) do
         if t - (g.looked or 0) > 500 then
             g.looked = t
-            local at, now = GetTrainLead(trainId), GetBlock(g.x, g.y, g.z)
-            local kmh = GetTrainMotion(trainId)
-            if not at or not now or now.name ~= g.name or RailsDist3(at, g.at) > 60 or kmh and seen[trainId] and kmh ~= 0 and (kmh < 0 and -1 or 1) ~= seen[trainId].way then open(trainId) end
+            local at, now = tip(trainId, g.way), GetBlock(g.x, g.y, g.z)
+            if not at or not now or now.name ~= g.name or RailsDist3(at, g.at) > 60 then open(trainId) end
         end
     end
     -- (a train of another resource counts as well: it is gone when the core does not know it any more)
