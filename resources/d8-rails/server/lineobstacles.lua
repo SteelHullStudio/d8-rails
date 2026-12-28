@@ -52,7 +52,7 @@ end
 
 -- Puts one there: true when it lies there or can never lie there; nil: later.
 local function put(s)
-    local ground = GetTerrainHeight(s.x + 0.5, s.z + 0.5)
+    local ground = RailsStandHeight(s.x, s.z)
     local first = GetBlock(s.x, floor(s.y), s.z)
     if not first or not ground then return nil end
     if math.abs(ground - s.y) > 1.5 then return true end -- a bridge, a bank or a tunnel

@@ -496,13 +496,20 @@ local function sayOnce(carId, text)
     if said[carId] ~= text then said[carId] = text RailsLog(text) end
 end
 
+--- How high somebody stands at this place, by the map: that is there where nothing is loaded too. It has the height of the
+--- highest block of ground, so one stands a metre above it, and it wants whole numbers: it cuts off what is behind the point.
+function RailsStandHeight(x, z)
+    local height = tonumber((GetTerrainHeight(floor(x), floor(z))))
+    return height and height + 1
+end
+
 -- Can a locomotive stand here, along a track whose underside is at y? How high the ground is there; nil: it is rock, a bank,
 -- the air beside a bridge, a platform, another track, a house or the place of another wreck.
 local function roomAt(x, y, z, way)
     local low, high, at = 1e9, -1e9, {}
     for along = -3, 3, 3 do
         local px, pz = D8Rails.RotateXZ(x, z, 0, along, way)
-        local ground = tonumber((GetTerrainHeight(px, pz)))
+        local ground = RailsStandHeight(px, pz)
         if not ground then return nil end
         low, high = min(low, ground), max(high, ground)
         at[#at + 1] = { px, ground, pz }
@@ -511,9 +518,11 @@ local function roomAt(x, y, z, way)
     if high > y + 0.8 or low < y - 2 or high - low > 1 or RailsNearStation(here) or FindTrack(vector3(x, y + D8Rails.RailTop, z), 2.6) then return nil end
     for _, w in pairs(RailsState.wrecks) do if w.handle and RailsDist3(w.pos, here) < 9 then return nil end end
     for _, p in ipairs(at) do
-        for up = 1, 3 do
+        -- the ground ends between two blocks: standing at 61.6 the block at 61 is ground as well
+        local first = floor(p[2] + 0.5)
+        for up = 0, 2 do
             -- nil: that part of the world is not loaded, nobody is near. Then the map has to do.
-            local b = GetBlock(floor(p[1]), floor(p[2]) + up, floor(p[3]))
+            local b = GetBlock(floor(p[1]), first + up, floor(p[3]))
             if b and not D8Rails.IsNonSolidBlockName(b.name) then return nil end
         end
     end
@@ -567,7 +576,7 @@ function RailsWreckAside(carId)
         local place, way
         if derailed and not rails then
             -- one that left its rails stands where it lies
-            local ground = tonumber((GetTerrainHeight(pos.x, pos.z)))
+            local ground = RailsStandHeight(pos.x, pos.z)
             place, way = { x = pos.x, y = ground and abs(ground - pos.y) < 3 and ground or pos.y - D8Rails.RailTop, z = pos.z }, yaw
         else
             place, way = placeBeside(rails and rails.position or pos, rails and rails.heading or yaw or 0)
