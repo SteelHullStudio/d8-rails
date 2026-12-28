@@ -382,6 +382,7 @@ Config = {
         -- Something on the track on purpose, a car wreck or rubbish: 'none', 'few' (about every 3 km) or 'many' (every km, and
         -- some boulders). Never on a bridge, in a tunnel, near a station or a road. Or { Every = metres, AgainHours = 24,
         -- Blocks = { block names }, Hard = { block names that stop a train } }; AgainHours: when a cleared one may be back, 0: never.
+        -- Only where trains break blocks (Damage.Enabled and Damage.ToBlocks): elsewhere they would go through it.
         Obstacles = 'none',
         -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
         -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
@@ -483,7 +484,8 @@ Config = {
     -- =========================================================================
     -- Every setting can also be set in day8.cfg, as d8-rails.Damage.<name>.
     Damage = {
-        -- false: nothing of this runs, trains go through blocks and never wear
+        -- false: nothing of this runs, trains go through blocks and never wear. There is no recipe for the plough then, and
+        -- World.Obstacles lays nothing on the line.
         Enabled = true,
         -- the train breaks what stands on the track, and stops against what is too strong for it (needs a Day8Core with
         -- GetTrainObstacles; with an older one trains go through blocks as before)

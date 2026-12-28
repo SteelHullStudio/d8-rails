@@ -92,6 +92,10 @@ exports('GetLineObstacles', function() return spots end)
 AddEventHandler('d8-rails:worldRailwayReady', function() CreateThread(function()
     local s = set()
     if not s.every or type(SetBlock) ~= 'function' then return end
+    if not RailsBreaksBlocks() then
+        RailsLog('World.Obstacles: nothing is laid on the line, because trains go through blocks here (Damage.Enabled and Damage.ToBlocks).')
+        return
+    end
     local ok, plan = pcall(GetWorldFile, 'rails')
     if not ok or type(plan) ~= 'table' or type(plan.lines) ~= 'table' then return end
     spots = RailsObstacleSpots(plan, max(200, s.every), s.blocks, s.hard)

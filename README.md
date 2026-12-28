@@ -317,7 +317,7 @@ Cargo in a mine cart survives a restart or a crash and is never doubled by one. 
 
 ### Damage, breakdowns and repairs (`Config.Damage`)
 
-On by default; `Damage.Enabled = false` switches all of it off, and then nothing of it runs. Every setting can also be set in `day8.cfg`, for example `d8-rails.Damage.Explode false`.
+On by default; `Damage.Enabled = false` switches all of it off, and then nothing of it runs: there is no recipe for the plough either (who has one keeps it), and nothing is laid on the line of a new world. Every setting can also be set in `day8.cfg`, for example `d8-rails.Damage.Explode false`.
 
 **What stands on the track.** A train breaks what it can: `speed x BlockDamagePerKmh` for a train of 20 t, more for a heavy one. A car wreck, a fence or a tree flies apart and slows the train down a little; a boulder, a wall of concrete or steel stops it hard (`Hard` says how much stronger than its health a material is). It goes through grass, bushes and crops as everybody does: they stay, and an overgrown track costs the server no more than a clean one. What it breaks takes a share of its force until it has slowed down, so a wall several blocks thick holds a train that a single one would not. What stands in a land claim, a protected area or at a trader stays whole: the train stops in front of it, without damage (`RespectClaims`). The track itself, its bed, bridges, tunnels and platforms are never damaged, and a door or gate over the track is left alone. This needs a Day8Core with `GetTrainObstacles`; with an older one trains go through blocks, as before.
 

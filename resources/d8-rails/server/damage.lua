@@ -33,6 +33,9 @@ end
 
 local function on() return C('Enabled') and C('ToTrain') end
 
+--- Is a plough of any use here? It breaks blocks harder and spares the train: one of those two has to be on.
+function RailsPloughOfUse() return C('Enabled') and (C('ToTrain') or C('ToBlocks')) end
+
 -- ---- health ----
 
 local function most(car)
@@ -86,7 +89,7 @@ local function weigh(trainId)
     end
     local engines, pulls, best, cars, key = 0, 0, 0, {}, {}
     for i, car in ipairs(live.cars) do
-        local stage = stageOf(car, car.id and RailsState.cars[car.id])
+        local stage = on() and stageOf(car, car.id and RailsState.cars[car.id]) or 0
         if car.loco then engines, pulls, best = engines + 1, pulls + PULLS[stage], max(best, PULLS[stage]) end
         local plough = car.id and RailsState.cars[car.id] and RailsState.cars[car.id].plough
         if not car.loco and stage < 4 then stage = 0 end -- a worn wagon has nothing that smokes
@@ -116,7 +119,7 @@ function RailsEngineShare(trainId)
 end
 
 local function again(trainId)
-    if trainId and on() then shares[trainId] = nil weigh(trainId) end
+    if trainId and RailsPloughOfUse() then shares[trainId] = nil weigh(trainId) end
 end
 AddEventHandler('trainCoupled', function(trainId, joined) shares[joined], bests[joined] = nil, nil if told[joined] then told[joined] = nil TriggerClientEvent('d8-rails:worn', -1, joined, false) end again(trainId) end)
 AddEventHandler('trainUncoupled', function(trainId, new) again(trainId) again(new) end)
@@ -197,11 +200,15 @@ end
 
 -- ---- the plough ----
 
---- Can a plough go on this locomotive?
+--- Can a plough go on this locomotive? true, or false and why not.
 function RailsPloughFits(trainId, index)
-    local car = on() and pick(trainId, index)
+    if not RailsPloughOfUse() then return false, 'A plough is of no use here: damage by and to trains is switched off on this server.' end
+    local car = pick(trainId, index)
     local rec = car and car.loco and car.id and RailsState.cars[car.id]
-    return rec and not rec.plough and not rec.wreck and not burning[car.id] or false
+    if not rec then return false, 'A plough does not fit here.' end
+    if rec.plough then return false, 'It has a plough already.' end
+    if rec.wreck or burning[car.id] then return false, 'Repair the locomotive first.' end
+    return true
 end
 
 --- How much harder a train hits with the plough at the end that goes first, and what share of the damage it still takes.
@@ -223,7 +230,9 @@ local function closeTo(source, trainId, index)
 end
 
 local function fit(source, trainId, index)
-    if not closeTo(source, trainId, index) or not RailsPloughFits(trainId, index) then return end
+    if not closeTo(source, trainId, index) then return end
+    local fits, why = RailsPloughFits(trainId, index)
+    if not fits then return Notify(source, why, { type = 'error' }) end
     local car = pick(trainId, index)
     if RailsMayUse and not RailsMayUse(source, car, 'pickup') then return Notify(source, 'This locomotive belongs to somebody else.', { type = 'error' }) end
     TakeItem(source, D8Rails.Items.Plough, 1, function(ok)

@@ -24,6 +24,9 @@ local function works()
     return ready and C('Enabled') and C('ToBlocks')
 end
 
+--- Do trains break what stands on the track here (else they go through it)?
+function RailsBreaksBlocks() return works() and true or false end
+
 local function strength(b)
     local own = type(Config.Damage) == 'table' and type(Config.Damage.Hard) == 'table' and Config.Damage.Hard or HARD
     local material, k = tostring(b.material or ''):lower(), 1
