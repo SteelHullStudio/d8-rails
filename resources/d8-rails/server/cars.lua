@@ -2,7 +2,7 @@
 -- get other numbers; a car's own id (GetTrain(train).cars[i].id) stays. Who owns a car, whether it is saved, the
 -- framework's data and the mine cart's storage hang on that id.
 
-RailsState.cars = RailsState.cars or {} -- car id -> { owner, persist, managed, meta, storage, tipped, health, wreck, deadAt, plough }
+RailsState.cars = RailsState.cars or {} -- car id -> { owner, persist, managed, meta, storage, tipped, health, wreck, deadAt, plough = the player who put it on, or true: a script }
 
 -- The record of a car (made when it has none), or nil when the game gives its cars no ids.
 function RailsCar(car)
@@ -31,7 +31,8 @@ function RailsTagCars(trainId, options)
             -- a wear that came with the car (damage.lua); one that was burning when the server stopped is a wreck
             rec.health = own ~= options and tonumber(own.health) or nil
             rec.wreck = own ~= options and (own.wreck == true or rec.health ~= nil and rec.health <= 0) or nil
-            rec.plough = own ~= options and own.plough == true or nil
+            local plough = own ~= options and own.plough
+            rec.plough = (plough == true or type(plough) == 'string') and plough or nil
             rec.deadAt = rec.wreck and (tonumber(own.deadAt) or os.time()) or nil
             rec.storage = smap[i]
             if rec.owner and RailsOwnerName then RailsOwnerName(rec.owner) end -- known by name from now on

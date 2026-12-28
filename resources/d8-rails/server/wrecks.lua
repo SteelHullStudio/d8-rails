@@ -33,6 +33,7 @@ function RailsSpawnWreck(def)
         first = def.first,
         car = def.car, -- the locomotive it was, when a train was destroyed (damage.lua)
         burnt = def.burnt,
+        plough = def.plough, -- it has one on, and keeps it when it is repaired
     }
 
     RailsAddPoint('d8rails:wreck:' .. tostring(def.id), {
@@ -151,11 +152,13 @@ local function repairWreck(source, wreckId)
 
                     RailsRemoveWreck(wreckId)
                     -- the kits pay for a new locomotive, even when an older one stands on the same spot
+                    -- one that burnt out stays of who lost it, also when a friend or staff repairs it
+                    local owner = w.burnt and w.owner or GetPlayerSteamId(source)
                     local trainId, spawnErr = RailsSpawnTrainInternal({ w.car and D8Rails.CarDef(w.car) and w.car or 'shunter' }, tp, {
-                        -- one that burnt out stays of who lost it, also when a friend or staff repairs it
-                        owner = w.burnt and w.owner or GetPlayerSteamId(source),
+                        owner = owner,
                         persist = true,
                         reuse = false,
+                        carInfo = w.plough and { { owner = owner, plough = w.plough } } or nil,
                     })
                     if not trainId then
                         -- Restore wreck and refund both kits if SpawnTrain failed (e.g. track too short).
@@ -236,6 +239,7 @@ RegisterCommand('railwreck', function(source, args)
         RailsRemoveWreck(best.id)
         if best.first then RailsFirstWreckDone(best.owner) end
         if best.burnt then RailsBurntDone(best.id) end
+        if best.plough then RailsPloughsBack({ best.plough }) end
         SendChatMessage(source, 'Wreck removed.' .. ((best.first or best.burnt) and '' or ' One from Config.Wrecks is back after a restart; take it out of the list too.'))
         return
     end

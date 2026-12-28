@@ -236,11 +236,12 @@ local function fit(source, trainId, index)
     if not fits then return Notify(source, why, { type = 'error' }) end
     local car = pick(trainId, index)
     if RailsMayUse and not RailsMayUse(source, car, 'pickup') then return Notify(source, 'This locomotive belongs to somebody else.', { type = 'error' }) end
+    local who = GetPlayerSteamId(source)
     TakeItem(source, D8Rails.Items.Plough, 1, function(ok)
         if not ok then return Notify(source, 'You need a Locomotive Plough.', { type = 'error' }) end
         local rec = RailsState.cars[car.id]
         if not rec or rec.plough or not RailsCarExists(car.id) then return GiveItem(source, D8Rails.Items.Plough, 1) end
-        rec.plough = true
+        rec.plough = who or true -- it goes back to them when the locomotive is taken away (server/tow.lua)
         RailsMarkDirty('trains')
         again((RailsFindCar(car.id)))
         Notify(source, 'The plough is on.', { type = 'success', seconds = 3 })
@@ -255,7 +256,7 @@ RegisterCommand('railplough', function(source)
             local live = GetTrain(trainId)
             for i, car in ipairs(live and live.cars or {}) do
                 local rec = car.id and RailsState.cars[car.id]
-                if car.loco and rec and (rec.plough == true) == wanted and closeTo(source, trainId, i) then
+                if car.loco and rec and (rec.plough ~= nil) == wanted and closeTo(source, trainId, i) then
                     if not wanted then return fit(source, trainId, i) end
                     if RailsMayUse and not RailsMayUse(source, car, 'pickup') then return Notify(source, 'This locomotive belongs to somebody else.', { type = 'error' }) end
                     rec.plough = nil
@@ -487,7 +488,7 @@ end
 
 -- After a while a wreck is put beside the track, so no line stays closed for ever: the locomotive waits there for both repair
 -- kits, a wagon is gone once nothing is in it any more. Those beside the track are kept over a restart, each by itself.
-local BURNT = 'd8rails:burnt:'          -- .. id of the wreck -> { pos, yaw, owner, car }
+local BURNT = 'd8rails:burnt:'          -- .. id of the wreck -> { pos, yaw, owner, car, plough }
 local BESIDE, STEP, STEPS = 4.6, 20, 30 -- metres from the middle of the rails; a look every STEP metres, so often both ways along them
 local aside = {}                        -- id -> what is saved of it
 local said = {}                         -- car id -> what the console was told of it
@@ -563,14 +564,16 @@ local function placeBeside(pos, yaw)
     return place, way
 end
 
---- Takes a wreck off the track: a locomotive comes to stand beside it, a wagon is gone. True, or false and why not now.
-function RailsWreckAside(carId)
+--- Takes a wreck off the track: a locomotive comes to stand beside it, a wagon is gone. emptied: who asks looks after what is
+--- in it. True, or false and why not now.
+function RailsWreckAside(carId, emptied)
     local trainId, index, live = RailsFindCar(carId)
     if not trainId then return false, 'it is gone' end
+    if burning[carId] then return false, 'it is on fire' end
     local car, rec, st = live.cars[index], RailsState.cars[carId] or {}, RailsState.trains[trainId]
     -- taking a car out uncouples what is behind it: not while the train is in use
     if abs(tonumber(live.speed) or 0) > 0.1 or live.driver or st and st.driver then return false, 'the train is in use' end
-    if rec.storage and (RailsStoreHolds(rec.storage) or RailsStoreBusy(rec.storage)) then return false, 'there are goods in it' end
+    if not emptied and rec.storage and (RailsStoreHolds(rec.storage) or RailsStoreBusy(rec.storage)) then return false, 'there are goods in it' end
     local def
     -- one of a depot goes: that depot (another resource) sees that and has it again, so here it would be there twice
     if car.loco and not rec.managed then
@@ -590,17 +593,18 @@ function RailsWreckAside(carId)
             sayOnce(carId, ('A burnt-out locomotive stays on the track at %d, %d: nowhere near is room for it beside the track.'):format(floor(pos.x), floor(pos.z)))
             return false, 'there is no room beside the track'
         end
-        def = { id = 'burnt_' .. tostring(carId) .. '_' .. tostring(rec.deadAt or 0), model = 'Wreck_Loco_Rusted', pos = place, yaw = way or 0, owner = rec.owner, car = car.type, burnt = true }
+        def = { id = 'burnt_' .. tostring(carId) .. '_' .. tostring(rec.deadAt or 0), model = 'Wreck_Loco_Rusted', pos = place, yaw = way or 0, owner = rec.owner, car = car.type, burnt = true, plough = rec.plough }
         if not RailsSpawnWreck(def) then return false, 'it could not be put there' end
+        rec.plough = nil -- it stays on the wreck: nobody gets it back
     end
     local ok, why = RailsRemoveCars({ carId })
     if not ok then -- it is still in its train: then it is not beside the track as well
-        if def then RailsRemoveWreck(def.id) RailsState.wrecks[def.id] = nil end
+        if def then RailsRemoveWreck(def.id) RailsState.wrecks[def.id], rec.plough = nil, def.plough end
         return false, why
     end
     said[carId] = nil
     if def then
-        aside[def.id] = { pos = def.pos, yaw = def.yaw, owner = def.owner, car = def.car }
+        aside[def.id] = { pos = def.pos, yaw = def.yaw, owner = def.owner, car = def.car, plough = def.plough }
         keepAside(def.id)
     end
     RailsSaveAll(false) -- it leaves the saved trains in the same moment
@@ -615,7 +619,7 @@ CreateThread(function()
     while not RailsState.ready do Wait(500) end
     for i, key in ipairs(Config.EnablePersistence and GetResourceKvpKeys(BURNT) or {}) do
         local id, w = key:sub(#BURNT + 1), GetResourceKvp(key)
-        if type(w) == 'table' and RailsSpawnWreck({ id = id, model = 'Wreck_Loco_Rusted', pos = w.pos, yaw = w.yaw, owner = w.owner, car = w.car, burnt = true }) then aside[id] = w end
+        if type(w) == 'table' and RailsSpawnWreck({ id = id, model = 'Wreck_Loco_Rusted', pos = w.pos, yaw = w.yaw, owner = w.owner, car = w.car, burnt = true, plough = w.plough }) then aside[id] = w end
         if i % 50 == 0 then Wait(0) end
     end
     for trainId in pairs(RailsState.trains) do again(trainId) end
@@ -747,7 +751,8 @@ end
 exports('SetTrainPlough', function(trainId, fitted, index)
     local car = pick(trainId, tonumber(index))
     if not car or not car.loco or not car.id then return false end
-    RailsCar(car).plough = fitted == true or nil
+    local rec = RailsCar(car)
+    rec.plough = fitted == true and (rec.plough or true) or nil
     RailsMarkDirty('trains')
     again(trainId)
     return true

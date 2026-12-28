@@ -212,16 +212,22 @@ function RailsDeleteTrainInternal(trainId)
     RailsState.trains[trainId] = nil
     RailsState.carStorageMap[trainId] = nil
     changed(trainId)
+    local ploughs = nil
     for _, c in ipairs(ok and live and live.cars or {}) do
         if c.id and RailsState.cars then
             local rec = RailsState.cars[c.id]
             RailsState.cars[c.id] = nil
             if rec and rec.storage and RailsDropStore then RailsDropStore(rec.storage) end
+            if rec and rec.plough then
+                ploughs = ploughs or {}
+                ploughs[#ploughs + 1] = rec.plough
+            end
         end
     end
     if ok then
         RailsMarkDirty('trains')
         TriggerEvent('d8-rails:trainDeleted', trainId)
+        if ploughs and RailsPloughsBack then RailsPloughsBack(ploughs) end
     end
     return ok
 end
