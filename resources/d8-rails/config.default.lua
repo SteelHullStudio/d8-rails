@@ -339,7 +339,10 @@ Config = {
         -- Metres kept free of buildings along the line and at a station, and between two roads that cross it on the level.
         -- Clear: nothing grows on so wide a strip along the rails, and Trees metres beside it are without trees and wrecks.
         -- Surface: the ground under the track, 'concrete' (grey like the ballast), 'gravel' (sandy) or 'asphalt'. Floor: of a tunnel, 'stone', 'gravel' or 'asphalt'.
-        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300, Clear = 8, Trees = 4, Surface = 'concrete', Floor = 'stone' },
+        -- Rough: the banks go up and down like land (0 = straight slopes, at most 0.6). Cover: stones on ground steeper than 1 : steep on slopes higher
+        -- than high metres, bare earth on a part of the rest, mud along water wide metres wide; false: only grass. Banks go 1 up in 1.5 at most.
+        Ground = { Strip = 14, StationStrip = 44, RoadsEvery = 300, Clear = 8, Trees = 4, Surface = 'concrete', Floor = 'stone',
+            Rough = 0.35, Cover = { stones = 0.4, steep = 1.75, high = 4, bare = 0.12, wet = 'dirt', wide = 2.5 } },
         -- Roads under the line: about every so many metres it climbs a low bank with an opening, Rise metres over the road,
         -- and within Reach metres of one no road crosses on the level. Enabled = false: roads cross on the level everywhere.
         -- Over a highway the line always goes on a viaduct, or under it: Steep is how steep its ramps may get when nothing flatter fits.
