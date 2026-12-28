@@ -502,12 +502,15 @@ Config = {
         BlockDamagePerKmh = 40,
         -- how much stronger than its health a block is, by a part of the name of its material
         Hard = { boulder = 8, stone = 4, concrete = 2, ore = 6, steel = 1.5 },
+        -- what a train loses itself for every km/h over SafeKmh when it runs into a train, into the end of the track or into a
+        -- block it cannot break (a car or bike on the track: half of it): at 60 km/h a fifth of a locomotive
+        TrainDamagePerKmh = 20,
         -- everything a train suffers times this; up to SafeKmh a bump does nothing
         TrainDamageScale = 1.0,
         SafeKmh = 10,
         -- land claims, protected areas and traders stay whole: the train stops in front of what stands on the track there
         RespectClaims = true,
-        -- true: a parked train that is run into is damaged too
+        -- true: a parked train that is run into is damaged too (parked: it stands still and nobody drives it)
         WhenParked = false,
         -- a train that leaves its rails: how much of its health (%) every car loses for each km/h over SafeKmh it went, and
         -- a car on its own for each km/h over it of a hard blow on its way (it falls over, off a bridge, against a wall).
@@ -523,7 +526,8 @@ Config = {
         -- repair kit (wagons: a running-gear kit), a wreck both
         Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true,
             AtStation = 2 }, -- so many times as much at a station
-        -- a plough on the front (item d8railPlough): hits so much harder, and takes this share of the damage
+        -- a plough on the front (item d8railPlough): breaks blocks so much harder, and lets through this share of the damage from
+        -- what stands on the track: blocks, zombies, animals and vehicles, not another train
         Plough = { Force = 1.5, Damage = 0.3 },
     },
     -- Another resource may change or stop a blow: DamageCheck = { resource = 'my-server', export = 'TrainBlow' }, called with

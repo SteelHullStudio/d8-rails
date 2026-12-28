@@ -8,7 +8,7 @@ local max, min, floor, abs = math.max, math.min, math.floor, math.abs
 
 local STANDARD = {
     Enabled = true, ToBlocks = true, ToTrain = true, Explode = true, FireSeconds = 15,
-    MaxHealth = 5000, CarHealth = 2500, BlockDamagePerKmh = 40, TrainDamageScale = 1.0, SafeKmh = 10,
+    MaxHealth = 5000, CarHealth = 2500, BlockDamagePerKmh = 40, TrainDamagePerKmh = 20, TrainDamageScale = 1.0, SafeKmh = 10,
     RespectClaims = true, WhenParked = false, WreckMinutes = 60, Chain = false,
 }
 local PLOUGH = { Force = 1.5, Damage = 0.3 }
@@ -262,8 +262,9 @@ end, false)
 
 -- ---- what hurts a train ----
 
-local function leading(trainId)
-    local kmh = D8Rails.Motion(trainId)
+-- The car that goes first at this speed, or as the train goes now.
+local function leading(trainId, kmh)
+    kmh = kmh or D8Rails.Motion(trainId)
     local live = GetTrain(trainId)
     return kmh and kmh < 0 and live and live.cars and #live.cars or 1
 end
@@ -279,29 +280,35 @@ local function carAt(trainId, live, p)
     return best
 end
 
-local function blow(kmh) return max(0, kmh - C('SafeKmh')) * C('BlockDamagePerKmh') * 0.5 end
+local function blow(kmh) return max(0, kmh - C('SafeKmh')) * C('TrainDamagePerKmh') end
 
-AddEventHandler('trainCollided', function(trainId, other, kmh)
+-- own, theirs: how fast the two went just before. By now both may stand still (a Day8Core before 0.7.257 does not tell).
+AddEventHandler('trainCollided', function(trainId, other, kmh, own, theirs)
     kmh = tonumber(kmh) or 0
-    if not on() or kmh <= C('SafeKmh') then return end
-    local cause = other ~= -1 and 'train' or RailsObstacleHit and RailsObstacleHit(trainId, kmh) and 'block' or 'track'
+    if not C('Enabled') or kmh <= C('SafeKmh') then return end
+    -- a block takes the blow too, also when trains never wear
+    local way = other == -1 and RailsObstacleHit and RailsObstacleHit(trainId, kmh) or nil
+    if not on() then return end
+    own = tonumber(own) or way or D8Rails.Motion(trainId) or 0
     local st = RailsState.trains[trainId]
     local by = st and st.driver
-    local speed, theirs = D8Rails.Motion(trainId), other ~= -1 and D8Rails.Motion(other) or nil
     local live = GetTrain(trainId)
     -- which end was hit: the one nearest to the other train, else the one that goes first
-    local mine = leading(trainId)
+    local mine = leading(trainId, own)
     if other ~= -1 and live and live.front and live.rear then
         local o = GetTrain(other)
         if o and o.front and o.rear then
             local function near(p) return min(RailsDist3(p, o.front), RailsDist3(p, o.rear)) end
             mine = near(live.front) <= near(live.rear) and 1 or #live.cars
             -- one that stood still did nothing wrong
-            local stood = not (RailsState.trains[other] and RailsState.trains[other].driver) and math.abs(theirs or 0) < 1 
+            local stood = not (RailsState.trains[other] and RailsState.trains[other].driver) and abs(tonumber(theirs) or D8Rails.Motion(other) or 0) < 1
             if C('WhenParked') or not stood then RailsDamageTrain(other, blow(kmh), { cause = 'train', by = by, car = carAt(other, o, mine == 1 and live.front or live.rear) }) end
         end
     end
-    RailsDamageTrain(trainId, blow(kmh), { cause = cause, by = by, car = mine })
+    -- a plough takes its share of what stands on the track, not of a train or of the end of the track
+    local _, share = 1, 1
+    if way then _, share = RailsPloughShare(trainId, way) end
+    RailsDamageTrain(trainId, blow(kmh) * share, { cause = way and 'block' or other ~= -1 and 'train' or 'track', by = by, car = mine })
 end)
 
 -- A train that leaves its rails: the ground it goes over takes a share of the health of every car, by how fast it went. What
@@ -331,7 +338,10 @@ end
 
 AddEventHandler('d8-rails:trainHit', function(trainId, kind, _, kmh)
     if not on() or kind == 'player' then return end
-    RailsDamageTrain(trainId, kind == 'vehicle' and blow(kmh) * 0.5 or max(0, kmh - C('SafeKmh')) * 0.5, { cause = kind, car = leading(trainId) })
+    local way, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
+    local _, share = RailsPloughShare(trainId, way or 0)
+    if derailed then share = 1 end
+    RailsDamageTrain(trainId, (kind == 'vehicle' and blow(kmh) * 0.5 or max(0, kmh - C('SafeKmh')) * 0.5) * share, { cause = kind, car = leading(trainId, way) })
 end)
 
 -- A badly damaged engine stalls now and then, for some seconds.
