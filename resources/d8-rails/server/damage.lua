@@ -167,7 +167,7 @@ function RailsDamageTrain(trainId, amount, opts)
     if after >= before then return before end
     local stage = stageOf(car, rec)
     rec.health = after
-    RailsMarkDirty('trains')
+    RailsWearChanged(trainId, car.id)
     TriggerEvent('d8-rails:trainDamaged', trainId, index, before - rec.health, rec.health, top, opts.cause, opts.by)
     local st = RailsState.trains[trainId]
     if rec.health <= 0 then
@@ -193,7 +193,7 @@ function RailsRepairTrain(trainId, amount, index, by)
     local after = min(top, before + (tonumber(amount) or top))
     if after <= before then return before end
     rec.health, rec.wreck, rec.deadAt = after < top and after or nil, nil, nil
-    RailsMarkDirty('trains')
+    RailsWearChanged(trainId, car.id)
     again(trainId)
     TriggerEvent('d8-rails:trainRepaired', trainId, i, after, top, by, after - before)
     return after
@@ -242,8 +242,9 @@ local function fit(source, trainId, index)
         local rec = RailsState.cars[car.id]
         if not rec or rec.plough or not RailsCarExists(car.id) then return GiveItem(source, D8Rails.Items.Plough, 1) end
         rec.plough = who or true -- it goes back to them when the locomotive is taken away (server/tow.lua)
-        RailsMarkDirty('trains')
-        again((RailsFindCar(car.id)))
+        local now = RailsFindCar(car.id)
+        RailsWearChanged(now, car.id)
+        again(now)
         Notify(source, 'The plough is on.', { type = 'success', seconds = 3 })
     end)
 end
@@ -260,7 +261,7 @@ RegisterCommand('railplough', function(source)
                     if not wanted then return fit(source, trainId, i) end
                     if RailsMayUse and not RailsMayUse(source, car, 'pickup') then return Notify(source, 'This locomotive belongs to somebody else.', { type = 'error' }) end
                     rec.plough = nil
-                    RailsMarkDirty('trains')
+                    RailsWearChanged(trainId, car.id)
                     again(trainId)
                     GiveItem(source, D8Rails.Items.Plough, 1)
                     return Notify(source, 'The plough is off.', { seconds = 3 })
@@ -736,6 +737,16 @@ function RailsWearInfo(trainId, index)
     return floor(health / top * 100), health <= 0
 end
 
+--- What the driver's bar shows of the car with this id: how whole it is in percent, nil when nothing is wrong with it. From
+--- its own record: GetTrain makes a table of every car of the train, and this runs every second for every driver.
+function RailsDriverWear(carId)
+    local rec = carId and on() and RailsState.cars[carId]
+    if not rec or not rec.health and not rec.wreck then return nil end
+    local top, health = most(rec), rec.wreck and 0 or rec.health
+    if health >= top then return nil end
+    return floor(health / top * 100)
+end
+
 --- Is this car too worn to be picked up? nil: no, else why. Once it is in a bag its wear is gone, so it has to be nearly
 --- whole; where there are no kits, as whole as the tool makes it.
 function RailsTooWorn(trainId, index)
@@ -754,7 +765,7 @@ exports('SetTrainPlough', function(trainId, fitted, index)
     if not car or not car.loco or not car.id then return false end
     local rec = RailsCar(car)
     rec.plough = fitted == true and (rec.plough or true) or nil
-    RailsMarkDirty('trains')
+    RailsWearChanged(trainId, car.id)
     again(trainId)
     return true
 end)
@@ -770,7 +781,7 @@ exports('SetTrainHealth', function(trainId, health, car)
     if not rec then return false end
     if health <= 0 then return RailsDamageTrain(trainId, 1e9, { cause = 'script', car = car }) ~= nil end
     rec.health = health
-    RailsMarkDirty('trains')
+    RailsWearChanged(trainId, c.id)
     again(trainId)
     return true
 end)

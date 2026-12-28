@@ -1383,7 +1383,7 @@ function tellHud(source, trainId)
     if not kmh then return end
     if st.back then reverse = not reverse end
     local fuel, most, minutes = st.fuel or 0, st.maxFuel or 1000, RailsFuelMinutes(st)
-    local lights, health = st.lights == true, RailsWearInfo(trainId, driverCar(GetTrain(trainId), st))
+    local lights, health = st.lights == true, RailsDriverWear and RailsDriverWear(st.driverCarId)
     if RailsGameReads and RailsGameReads(source) then
         -- as the bar shows them: whole percents and minutes
         local percent = math.floor((most > 0 and fuel / most or 0) * 100 + 0.5)
