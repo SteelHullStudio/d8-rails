@@ -13,6 +13,7 @@
     const badgeLights = document.getElementById('badge-lights');
     const badgeDerail = document.getElementById('badge-derail');
     const badgeHealth = document.getElementById('badge-health');
+    const badgeFast = document.getElementById('badge-fast');
 
     const buildHud = document.getElementById('build-hud');
     const buildLabel = document.getElementById('build-label');
@@ -106,6 +107,7 @@
         badgeDerail.classList.toggle('hidden', !data.derailed);
         badgeHealth.classList.toggle('hidden', data.health === undefined || data.health === null);
         badgeHealth.textContent = `${data.health}% WHOLE`;
+        badgeFast.classList.toggle('hidden', !data.tooFast);
     }
 
     function renderBuild(visible, data) {

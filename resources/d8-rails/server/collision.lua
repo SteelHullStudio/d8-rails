@@ -59,7 +59,7 @@ local function pvpAllowed()
     return pvpMode ~= 0
 end
 
-local function sourceOfEntity(entityId)
+function RailsSourceOf(entityId)
     for _, src in ipairs(GetPlayers() or {}) do
         local p = GetPlayer(src)
         if p and p.entityId == entityId then return src end
@@ -112,6 +112,13 @@ local function hittable(cfg)
         if cfg.Vehicles ~= false then kinds[#kinds + 1] = 'vehicle' end
     end
     return kinds
+end
+
+-- The same for a train that slides beside its rails (server/derail.lua); empty when trains hit nothing.
+local NOTHING = {}
+function RailsCollisionKinds()
+    local cfg = C()
+    return cfg.Enabled ~= false and hittable(cfg) or NOTHING
 end
 
 -- Who stands at least so high above the rails (metres) is on a platform or a wall beside them: only what comes within the
@@ -214,7 +221,7 @@ function RailsCollisionHit(trainId, t, kmh)
     local damage = math.min(num(cfg.MaxDamage, 1000), math.floor(kmh * num(cfg.DamagePerKmh, 4) + 0.5))
 
     if e.kind == 'player' then
-        local src = sourceOfEntity(e.id)
+        local src = RailsSourceOf(e.id)
         if not src then return nil end
         if st and st.driver == src then return nil end
         if RailsState.driverToTrain[src] then return nil end -- someone driving (this or another train)

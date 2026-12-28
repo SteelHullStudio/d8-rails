@@ -11,6 +11,13 @@ local last = {} -- what the bar was worked out from the last time
 local shown, shownAt = {}, nil -- the numbers on the bar, and when the page got them; nil: no bar
 local reverser = nil -- as the driver has set it
 local REPEAT_MS = 5000 -- the same again now and then, for a page that was not there yet
+-- From this speed on the bar warns: past the top speed of every engine, a second or two before the train leaves the rails; 0: never.
+local TOO_FAST = (function()
+    local ph = D8Rails.Config and D8Rails.Config.Physics or Config and Config.Physics or {}
+    if ph.Derail == false then return 0 end
+    local off = tonumber(ph.DerailKmh) or 81
+    return off > 0 and off - 0.8 or 0
+end)()
 
 -- Brings the bar up to date (some times a second in a cab). The page only hears of it when it would look different: every
 -- change makes it paint, and painting takes from the frame rate.
@@ -19,6 +26,7 @@ function RailsHudUpdateCab(reverse)
     if not told then return end
     if reverser ~= nil then reverse = reverser else reverse = told.reverse == true end
     local kmh, throttle, brake, cruise, _, handbrake, derailed = D8Rails.Motion(told.trainId)
+    if derailed and RailsSlideKmh then kmh = RailsSlideKmh(told.trainId) or kmh end -- beside its rails it still goes
     if not kmh then
         kmh, throttle, brake, cruise, handbrake, derailed = told.speedKmh or 0, told.throttle or 0, told.brake or 0,
             tonumber(told.cruiseKmh or 0) or 0, told.handbrake == true, false
@@ -32,9 +40,11 @@ function RailsHudUpdateCab(reverse)
     -- as whole numbers on the bar
     local v, t, b, c = kmh + 0.5, throttle * 100 + 0.5, brake * 100 + 0.5, cruise + 0.5
     v, t, b, c = v - v % 1, t - t % 1, b - b % 1, c - c % 1
+    -- past what the engine can do: downhill, and close to leaving the rails
+    local fast = TOO_FAST > 0 and kmh >= TOO_FAST and not derailed
     if not again and s.v == v and s.t == t and s.b == b and s.c == c and s.look == toldLook
-        and s.reverse == reverse and s.handbrake == handbrake and s.derailed == derailed then return end
-    s.v, s.t, s.b, s.c, s.look, s.reverse, s.handbrake, s.derailed = v, t, b, c, toldLook, reverse, handbrake, derailed
+        and s.reverse == reverse and s.handbrake == handbrake and s.derailed == derailed and s.fast == fast then return end
+    s.fast, s.v, s.t, s.b, s.c, s.look, s.reverse, s.handbrake, s.derailed = fast, v, t, b, c, toldLook, reverse, handbrake, derailed
     shownAt = now
     SendNUIMessage({
         type = 'cabHud',
@@ -43,7 +53,7 @@ function RailsHudUpdateCab(reverse)
             trainId = told.trainId, speedKmh = kmh, throttle = throttle, brake = brake,
             reverse = reverse, handbrake = handbrake, cruiseKmh = cruise > 0 and cruise or false,
             fuel = told.fuel, maxFuel = told.maxFuel, fuelMinutes = told.fuelMinutes, lights = told.lights, health = told.health,
-            derailed = derailed or told.derailed == true, cars = told.cars,
+            derailed = derailed or told.derailed == true, tooFast = fast, cars = told.cars,
         },
     })
 end

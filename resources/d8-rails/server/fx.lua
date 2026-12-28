@@ -171,8 +171,9 @@ AddEventHandler('playerDropped', function(player)
     for _, itself in pairs(reads) do if not itself then older = true end end
 end)
 
-local function sound(name, pos, volume)
-    if pos then TriggerClientEvent('d8-rails:sound', -1, name, { x = pos.x, y = pos.y, z = pos.z }, volume) end
+-- shown: a game that shows what happens plays the sound itself, at the right moment; this is for one that cannot.
+local function sound(name, pos, volume, shown)
+    if pos then TriggerClientEvent('d8-rails:sound', -1, name, { x = pos.x, y = pos.y, z = pos.z }, volume, shown) end
 end
 
 -- Where the cars that were in the train before meet the ones that joined.
@@ -197,6 +198,11 @@ AddEventHandler('trainUncoupled', function(trainId)
 end)
 
 AddEventHandler('trainDerailed', function(trainId)
+    if type(GetTrainWreck) == 'function' and GetTrainWreck(trainId) then
+        -- it slides on, and stands on the map where it will come to lie: its cars are still here (client/derail.lua)
+        sound('derail', GetTrainCarPosition(trainId, 1), 1, true)
+        return
+    end
     local live = GetTrain(trainId)
     sound('derail', live and live.front, 1)
 end)

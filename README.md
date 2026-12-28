@@ -12,9 +12,9 @@ Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing bar
 
 | Type | Item | Length | Role & highlights |
 |---|---|---|---|
-| `shunter` | `d8railLocoShunter` | 8.2 m | Diesel Shunter Locomotive: 40 km/h, 1000-unit fuel tank, cab view (1st & 3rd person) |
-| `freightloco` | `d8railLocoFreight` | 9.2 m | Heavy Freight Locomotive: 58 km/h, high traction/power, front plow, 1800-unit tank, co-driver seat |
-| `railcar` | `d8railLocoDraisine` | 5.4 m | Armored Motor Railbus: 65 km/h, nimble scout/commuter car, driver + 3 passenger seats, 12-slot cargo crate |
+| `shunter` | `d8railLocoShunter` | 8.2 m | Diesel Shunter Locomotive: 80 km/h, 1000-unit fuel tank, cab view (1st & 3rd person) |
+| `freightloco` | `d8railLocoFreight` | 9.2 m | Heavy Freight Locomotive: 80 km/h, high traction/power, front plow, 1800-unit tank, co-driver seat |
+| `railcar` | `d8railLocoDraisine` | 5.4 m | Armored Motor Railbus: 80 km/h, nimble scout/commuter car, driver + 3 passenger seats, 12-slot cargo crate |
 | `minecart` | `d8railCartMine` | 3.56 m | Side-tipping Mine Cart: 16 storage slots |
 | `flatbed` | `d8railWagonFlat` | 7.2 m | Flatbed Cargo Wagon: heavy timber deck with stakes, 36 storage slots |
 | `boxcar` | `d8railWagonBox` | 8.2 m | Freight Boxcar: enclosed steel wagon with animated sliding doors, 48 storage slots |
@@ -51,6 +51,8 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `Electric`: barriers players place and switches work by themselves while they are connected to electricity, else by hand. Connected: a wired power block with power within `Reach` (`4`) metres, such as an electric wire relay or the Railway Switch Control Box. It works with the game's own power, Day8's grid and blocks of mods on either. With power a barrier follows the trains, a switch sets itself for a train that comes out of a branch, and both can be worked from the cab or a control box. Without it a barrier shut by hand stops trains, and the driver has to get out (`RemoteNeedsPower = false`: not).
 - `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
+- `Derailment`: what happens to a train that leaves the rails. See *When a train leaves the rails*.
+- `Physics.DerailKmh` (`81`): a train that goes this fast leaves the rails, on a straight as well. The engine stops pushing at `MaxSpeedKmh` (`80` for every train), so it only happens downhill when nobody brakes; the cab shows TOO FAST just before. Cruise control brakes in time. `0`: never, and no train goes over its top speed. Needs Day8Core 0.7.256; before that it works as `0`.
 
 - `Ownership` (`{ Drive = 'owner', PickUp = 'owner' }`): who may drive a player's locomotive and take up their locomotives and carts. See *Whose train is it*. `'everyone'` turns a check off.
 
@@ -146,13 +148,13 @@ Config.World.Enabled = true
 
 One long loop is planned over the bare land: gentle slopes, wide bends, bridges over rivers, tunnels through mountains. The generator then keeps the strip free, lets roads cross it, and puts towns beside the stations. It takes ten seconds to a minute of the time a world needs, a drawn line the least, and nothing while people play. A world that is there already never changes. Everything can be set: how far apart the stations are, how deep a cutting may be, how wide the strip is, how many roads go under the line instead of over it, how many holes the fences have in the wild (`Config.World`, and the lists at the top of the files in `world/`).
 
-Nothing grows on the bed of the rails, and trees, boulders and wrecks stay a few metres away from it, from the platforms and from the level crossings. No tree comes up through a bridge either. `Config.World.Ground` sets it: `Clear = 8` is how wide the bare strip is, `Trees = 4` how many metres beside it are without trees. This needs Day8Core 0.7.254; on an older one only the strip itself is without trees and wrecks.
+Nothing grows on the bed of the rails, and trees, boulders and wrecks stay a few metres away from it, from the platforms and from the level crossings. No tree comes up through a bridge either. `Config.World.Ground` sets it: `Clear = 8` is how wide the bare strip is, `Trees = 4` how many metres beside it are without trees. This needs Day8Core 0.7.255; on an older one only the strip itself is without trees and wrecks.
 
-The ground under the track is grey, like the ballast on it, from near by and from so far away that only the ground is seen. `Surface = 'concrete'` is that grey; `'gravel'` is the sandy gravel of the game, `'asphalt'` is dark. `Floor = 'stone'` is the floor of a tunnel, `'gravel'` and `'asphalt'` are possible too. Both stand in `Config.World.Ground`, count when a world is made, and need Day8Core 0.7.254; an older one lays gravel.
+The ground under the track is grey, like the ballast on it, from near by and from so far away that only the ground is seen. `Surface = 'concrete'` is that grey; `'gravel'` is the sandy gravel of the game, `'asphalt'` is dark. `Floor = 'stone'` is the floor of a tunnel, `'gravel'` and `'asphalt'` are possible too. Both stand in `Config.World.Ground`, count when a world is made, and need Day8Core 0.7.255; an older one lays gravel.
 
 No train crosses a highway on the level. The line comes over it on a viaduct, or goes under it where the road lies high. Where a highway runs so close beside the line that the foot of its bank would lie on the road, the line goes on over a bridge, or the bank gets a steeper side. `Config.World.Underpasses` sets it: `Steep = 0.04` is how steep a ramp may get when nothing flatter fits. A place where nothing fits stands in the log while the world is made: `no room for a viaduct over the highway at x, z`.
 
-Where a road goes over the line on a bridge of its own, the line keeps away from the pillars: `Pillars = 3.4` in the same setting is how many metres lie at least between the middle of the track and the middle of a pillar. The line moves aside for it in an easy bend, a few metres at most; `false` leaves it where it is. Day8Core says where the pillars stand from version 0.7.254 on.
+Where a road goes over the line on a bridge of its own, the line keeps away from the pillars: `Pillars = 3.4` in the same setting is how many metres lie at least between the middle of the track and the middle of a pillar. The line moves aside for it in an easy bend, a few metres at most; `false` leaves it where it is. Day8Core says where the pillars stand from version 0.7.255 on.
 
 Where a road has cut itself into the land over a tunnel, the tunnel goes so much deeper under it that it keeps its roof, else there would be a hole in the road. Where there is no room for that, the log says so: `no roof on the tunnel under the road at x, z`.
 
@@ -211,7 +213,7 @@ Config.World.Track.Bridges = false                        -- nothing under the l
 
 Where the line hangs over a road, a valley or water stands a bridge: a deck with girders, railings and pillars, which keep clear of the road underneath. Players can walk on it. `Config.World.Track.Bridges` has every size and what it is made of; this needs a Day8Core whose `PlaceTrackLine` takes `build`, on an older one the bridges are not there.
 
-Where a road crosses the line on the level there is a whole crossing: the road comes up to the rails, baulks lie between them, and there are stop lines, masts with a cross, two red lamps and a bell, arms with their drive and counterweight, a short fence on both sides and warning signs at 80 and 160 metres. All of it has stood outside for years: rust, chipped paint, dirt, and here and there an arm that is torn off, a mast that was run into, a sign with holes. Which ones is up to the place where they stand, so every player sees the same. The lanes, a cycle path and a pavement each have an arm of their own length. It fits a road at any angle: every arm stands square to its road and `Clear` metres from the track. On a road of two lanes the arm in front of you comes down first; the one behind the rails, where you drive off, comes down last and never while a car is still between them. A dirt track gets a cross and one sign. `Config.World.LevelCrossings` has the sizes, `Config.Crossings` the seconds:
+Where a road crosses the line on the level there is a whole crossing: the road comes up to the rails, baulks lie between them, and there are stop lines, masts with a cross, two red lamps and a bell, arms with their drive and counterweight, a short fence on both sides and warning signs at 80 and 160 metres. All of it has stood outside for years: rust, chipped paint, dirt, and here and there an arm that is torn off, a mast that was run into, a sign with holes. Which ones is up to the place where they stand, so every player sees the same. The lanes, a cycle path and a pavement each have an arm of their own length. It fits a road at any angle: every arm stands square to its road and `Clear` metres from the track. On a road of two lanes the arm in front of you comes down first; the one behind the rails, where you drive off, comes down last and never while a car is still between them. A dirt track gets a cross and one sign. A road that is drawn keeps the ground it has: only its last metres come up to the rails. A gravel road over hills gets a ramp that is long enough to climb no more than `Steep = 0.08` a metre, at most `Longest = 60` metres long; it stops before a town, another road, water and the bank of a line. `Config.World.LevelCrossings` has the sizes, `Config.Crossings` the seconds:
 
 ```lua
 Config.World.LevelCrossings.Signs = { 100 }               -- one sign, at 100 m
@@ -278,6 +280,29 @@ On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what sta
 
 After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)` (`died` for zombies and animals). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
 
+### When a train leaves the rails (`Config.Derailment`)
+
+From `Physics.DerailKmh` (81 km/h, downhill when nobody brakes), or too fast through a curve, the cars leave the track. They slide on beside it with sparks, dust and a lot of noise, to the outside of a curve, zigzag, lean over and come to rest: some 50 m further from 80 km/h, a quarter of that from 40. Now and then one falls on its side. On a bridge the railing holds a car that brushes along it; one that comes at it hard goes through and falls. Everybody sees the cars go and lie in the same places, also who comes later, and they stay there until somebody puts the train back: `[E] Put back on the track` at any of its cars, or `/rerail`.
+
+- `SlideMetres` (`50`): how far a car slides from 80 km/h, at most 150. `RailingKj` (`45`): what the railing of a bridge holds.
+- **Who sits or stands on it** is thrown about: `HurtPerKmh` (`0.8`) damage for every km/h over `HurtFromKmh` (`20`), so 48 at 80 km/h, and again for every blow to their own car that is harder than that, such as a fall off a bridge. Never more than `MaxHurt` (`90`) together. `HurtPerKmh = 0`: nobody gets hurt. Players kept safe or held by a resource never are.
+- **Who is in the way** is hit as by any moving train (*Collisions*). `Hits = false`: not.
+- `F` gets you out where you can stand: at the door, next to the car, or on top of it when it lies on its side. The same happens to somebody who goes down inside.
+- `Sounds`, `Sparks`, `Dust`, `Splinters` and `Shake` (how much the view shakes) can each be off (`false`, `0`). `Sparks`, `Dust` and `Splinters` also take the name of another effect of the game (`GetGameParticles()` lists them).
+
+This needs Day8Core 0.7.257. Before that, and with `Derailment.Enabled = false`, the train stands still at once where it left the rails. It costs nothing while no train slides, and a wreck at rest costs nothing either. After a restart of the server or of this resource the train stands on its rails again.
+
+Other resources hear the core's `trainDerailed(trainId, kmh)`, then `d8-rails:derailHurt(trainId, source, damage, kmh)` for everybody who got hurt, and `d8-rails:derailedAtRest(trainId)` when it lies still. Day8Core tells where the cars are:
+
+```lua
+-- a call for the rescue team, with the place of the wreck
+AddEventHandler('d8-rails:derailedAtRest', function(trainId)
+    local pos, heading, pitch, roll = GetTrainCarPosition(trainId, 1)
+    local down = math.abs(roll) > 60 and ', the engine lies on its side' or ''
+    SendChatMessage(-1, ('A train lies beside the track near %d, %d%s.'):format(pos.x, pos.z, down))
+end)
+```
+
 `B` build mode still works for admins and testing: it cycles through every piece (`/railnext`, `/railprev`) and places with left-click or `/railplace`.
 
 Holding a piece needs Day8Core with `GetActiveItemState` / `activeItemChanged` and `GetAimTarget` (0.7.190 has them). On older cores, use `B` build mode.
@@ -329,7 +354,7 @@ end)
 
 ## What you hear and see
 
-Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
+Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen, and a car that slides beside its rails grinds over the ground. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
 
 ## Controls
 
@@ -356,7 +381,7 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 - **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railstation undo|remove|name <text>|list`, `/rerail`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow`
-- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
+- **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railderail [train]` (the train you drive, or the one with this number, leaves its rails as it goes now; Day8Core 0.7.257), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
 ## Crafting & Locomotive Wrecks
 
@@ -434,6 +459,8 @@ Stations:
 - `d8-rails:wreckRepaired(source, wreckId, trainId)`
 - `d8-rails:trackPlaced(source, pieceId, prefab, pos, yaw)`
 - `d8-rails:trackRemoved(source, pieceId, prefab)`
+- `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)`: a train, or a car that slides beside its rails, hit somebody
+- `d8-rails:derailHurt(trainId, source, damage, kmh)`: somebody in or on a train that left the rails got hurt; `d8-rails:derailedAtRest(trainId)`: it lies still
 
 ## Assets & Licence
 

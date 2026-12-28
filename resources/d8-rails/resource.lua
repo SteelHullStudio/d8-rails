@@ -1,6 +1,6 @@
 -- d8-rails: standalone buildable railway resource for 7 Days to Die 3.5 on Day8Core (0.7.152+)
 name 'd8-rails'
-version '0.4.1'
+version '0.5.1'
 author 'Steel Hull Studio'
 description 'Buildable railway with locomotives, cargo wagons, passenger coaches, observation caboose, weapon wagons, switches, crossing barriers and repairable wrecks'
 game_version '3.5'
@@ -50,6 +50,7 @@ server_scripts {
     'server/damage.lua',
     'server/obstacles.lua',
     'server/lineobstacles.lua',
+    'server/derail.lua',
     'server/look.lua',
     'server/passengers.lua',
     'server/turrets.lua',
@@ -93,6 +94,7 @@ world_generator {
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
+    'client/derail.lua',
     'client/crossings.lua',
     'client/railside.lua',
     'client/damage.lua',

@@ -1159,12 +1159,14 @@ local function doRerail(source, wanted)
     if not trainId then
         local p = GetPlayer(source)
         if p and p.position then
+            -- its cars may lie far from the track (Config.Derailment): any of them counts
             local bestD = 8.0
             for _, tid in ipairs(GetTrains() or {}) do
-                local t = GetTrain(tid)
-                if t and t.derailed and t.front then
-                    local d = RailsDist3(p.position, t.front)
-                    if d < bestD then trainId, bestD = tid, d end
+                local _, _, _, _, _, _, derailed, count = D8Rails.Motion(tid)
+                for i = 1, derailed and count or 0 do
+                    local at = GetTrainCarPosition(tid, i)
+                    local d = at and RailsDist3(p.position, at)
+                    if d and d < bestD then trainId, bestD = tid, d end
                 end
             end
         end
@@ -1250,7 +1252,10 @@ end)
 AddEventHandler('trainDerailed', function(trainId, kmh)
     local st = RailsState.trains[trainId]
     if st and st.driver then
-        Notify(st.driver, ('Derailed at %d km/h! Get out and press the use key at the train (or /rerail) to put it back on the track.'):format(math.floor(kmh or 0)))
+        -- (while it slides on, how to put it back comes when it lies still: server/derail.lua)
+        local text = type(GetTrainWreck) == 'function' and GetTrainWreck(trainId) and 'Derailed at %d km/h!'
+            or 'Derailed at %d km/h! Get out and press the use key at the train (or /rerail) to put it back on the track.'
+        Notify(st.driver, text:format(math.floor(kmh or 0)))
     end
 end)
 
@@ -1271,6 +1276,7 @@ local function besideCab(source)
     local trainId = RailsState.driverToTrain[source]
     local live = trainId and GetTrain(trainId)
     if not live then return nil end
+    if live.derailed and type(GetTrainWreck) == 'function' and GetTrainWreck(trainId) then return nil end -- their own game finds one (client/derail.lua)
     local pos, yaw = GetTrainCarPosition(trainId, driverCar(live, RailsState.trains[trainId]) or 1)
     if not pos then return nil end
     local y = pos.y - D8Rails.RailTop
@@ -1313,7 +1319,7 @@ function RailsFuelBurn(kmh, throttle, cruise)
     end
     local normal = (cfg.MaxFuel or 1000) / (minutes * 60)
     local load = throttle
-    if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 40) * 0.95 then load = 0.6 end
+    if throttle > 0.6 and kmh >= (cfg.MaxSpeedKmh or 80) * 0.95 then load = 0.6 end
     if cruise > 0 then load = math.max(load, kmh < cruise - 2 and 0.8 or 0.6) end
     return normal * (0.1 + 0.9 * load / 0.6), normal
 end

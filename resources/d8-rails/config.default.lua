@@ -45,8 +45,12 @@ Config = {
         -- Whether trains derail when taking curves faster than DerailAccel allows.
         Derail = true,
         -- Maximum lateral acceleration (m/s^2) before a train derails in a curve.
-        -- In the 6 m curves: 6 = 21 km/h, 14 = 33 km/h, 25 = 44 km/h (a train at its top speed of 40 stays on).
+        -- In the 6 m curves: 6 = 21 km/h, 14 = 33 km/h, 25 = 44 km/h. A curve of 20 m or wider holds a train at 80 km/h.
         DerailAccel = 25.0,
+        -- A train that goes this fast (km/h) leaves the rails, on a straight as well. Its engine never gets it there: MaxSpeedKmh
+        -- is what that can do. A slope does, when nobody brakes. 0: never, and then no train goes over MaxSpeedKmh.
+        -- (Day8Core 0.7.256 or newer; before that it works as 0.)
+        DerailKmh = 81,
         -- Maximum distance (metres) between couplers when coupling two trains.
         CoupleGap = 1.5,
         -- Rail cars that bump into each other at or below AutoCoupleKmh couple by themselves.
@@ -60,12 +64,40 @@ Config = {
         BarrierSeconds = 3.0,
     },
 
+    -- What happens to a train that comes off its rails (Physics.Derail): its cars slide on beside the track, zigzag, lean
+    -- over, now and then fall on their side or off a bridge, and come to rest. Every player sees them go and lie in the same
+    -- places, also who comes later. Put back on the track (use key or /rerail) it drives again.
+    -- (Day8Core 0.7.257 or newer. Before that, and with Enabled = false, the train stands still at once where it derailed.)
+    Derailment = {
+        Enabled = true,
+        -- How far (metres, at most 150) a car slides that comes off its rails at 80 km/h. At 40 km/h it is a quarter of that.
+        SlideMetres = 50,
+        -- What the railing of a bridge holds (kJ): a car that comes at it harder goes through it and falls. 0: it holds nothing.
+        RailingKj = 45,
+        -- Who sits in the train is thrown about: so much damage for every km/h over HurtFromKmh (0.8: 48 at 80 km/h), and the
+        -- same once more for every blow their own car gets that is harder than that (a fall off a bridge). At most MaxHurt
+        -- together, so somebody in good health lives. HurtPerKmh = 0: nobody gets hurt. Safe and held players never are.
+        HurtPerKmh = 0.8,
+        HurtFromKmh = 20,
+        MaxHurt = 90,
+        -- The sliding cars hit zombies, animals, players and vehicles in their way as a moving train does (Collision).
+        Hits = true,
+        -- What one hears and sees of it: grinding and blows (with Effects.Sounds), sparks at the wheels, dust, and splinters at
+        -- a hard blow. Another effect of the game can be named here, such as Dust = 'p_treefall'; false: none.
+        Sounds = true,
+        Sparks = true,
+        Dust = true,
+        Splinters = true,
+        -- How much the view shakes of who sits in it or stands near (1: as it is, 0: not at all).
+        Shake = 1,
+    },
+
     -- =========================================================================
     -- Locomotive & mine cart tuning
     -- =========================================================================
     Locomotive = {
         -- Top speed of the diesel shunter in km/h.
-        MaxSpeedKmh = 40,
+        MaxSpeedKmh = 80,
         -- Vehicle mass (kg), tractive effort (N), engine power (W) and braking force (N).
         Mass = 32000,
         Traction = 90000,
@@ -96,7 +128,7 @@ Config = {
         -- Empty mass (kg), braking force (N) and top speed (km/h).
         Mass = 3000,
         Brake = 15000,
-        MaxSpeedKmh = 45,
+        MaxSpeedKmh = 80,
         -- Maximum number of distinct item stacks stored in one mine cart.
         MaxSlots = 16,
         -- Estimated weight (kg) added to SetTrainCargo per stored item unit.
@@ -107,18 +139,18 @@ Config = {
 
     -- Optional per-car tuning overrides for the additional locomotives and wagons.
     Locomotives = {
-        freightloco = { Mass = 52000, Traction = 165000, Power = 480000, Brake = 190000, MaxSpeedKmh = 58, MaxFuel = 1800, StartFuel = 450 },
-        railcar = { Mass = 8500, Traction = 38000, Power = 140000, Brake = 55000, MaxSpeedKmh = 65, MaxFuel = 500, StartFuel = 150 },
+        freightloco = { Mass = 52000, Traction = 165000, Power = 480000, Brake = 190000, MaxSpeedKmh = 80, MaxFuel = 1800, StartFuel = 450 },
+        railcar = { Mass = 8500, Traction = 38000, Power = 140000, Brake = 55000, MaxSpeedKmh = 80, MaxFuel = 500, StartFuel = 150 },
     },
 
     Wagons = {
-        flatbed = { Mass = 6500, Brake = 28000, MaxSpeedKmh = 65, MaxSlots = 36 },
-        boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 65, MaxSlots = 48 },
-        tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 65, MaxSlots = 32 },
-        passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 12 },
-        caboose = { Mass = 11800, Brake = 42000, MaxSpeedKmh = 65, MaxSlots = 28 },
-        gunwagon = { Mass = 12500, Brake = 44000, MaxSpeedKmh = 65, MaxSlots = 24 },
-        cannonwagon = { Mass = 14800, Brake = 48000, MaxSpeedKmh = 65, MaxSlots = 20 },
+        flatbed = { Mass = 6500, Brake = 28000, MaxSpeedKmh = 80, MaxSlots = 36 },
+        boxcar = { Mass = 9500, Brake = 36000, MaxSpeedKmh = 80, MaxSlots = 48 },
+        tanker = { Mass = 10500, Brake = 38000, MaxSpeedKmh = 80, MaxSlots = 32 },
+        passenger = { Mass = 11500, Brake = 42000, MaxSpeedKmh = 80, MaxSlots = 12 },
+        caboose = { Mass = 11800, Brake = 42000, MaxSpeedKmh = 80, MaxSlots = 28 },
+        gunwagon = { Mass = 12500, Brake = 44000, MaxSpeedKmh = 80, MaxSlots = 24 },
+        cannonwagon = { Mass = 14800, Brake = 48000, MaxSpeedKmh = 80, MaxSlots = 20 },
         railcar = { MaxSlots = 12 },
     },
 
@@ -355,6 +387,7 @@ Config = {
             Enabled = true,
             Clear = 3.2,            -- metres that arms, posts and fences stay away from the middle of the track
             Level = 6, Ramp = 12,   -- metres of road level with the rails on both sides, and metres it takes to get there
+            Steep = 0.08, Longest = 60, -- a gravel road that would climb more than so much a metre gets a longer ramp, up to so many metres
             -- the line hardly climbs where a road crosses: Even metres at most from the middle of the road to its edge, and Run metres to
             -- get back to its own height before and behind it. Even = false: the line stays as it was planned
             Even = 0.05, Run = 110,
