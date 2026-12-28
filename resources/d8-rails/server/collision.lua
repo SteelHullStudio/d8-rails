@@ -307,6 +307,6 @@ CreateThread(function()
     local wait = LOOK_MS
     while true do
         Wait(wait)
-        wait = RailsCollisionTick(ms / 1000)
+        wait = D8Rails.Try('what a train hits', RailsCollisionTick, ms / 1000) or LOOK_MS
     end
 end)

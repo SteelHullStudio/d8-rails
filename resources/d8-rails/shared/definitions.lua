@@ -639,6 +639,20 @@ function D8Rails.IsNonSolidBlockName(name)
     return false
 end
 
+local failed, failures = {}, 0
+--- Calls f(...) and gives back its first two answers. An error in it ends nothing: the answer is nil then, and the console
+--- tells each error once. For what goes round for ever: a thread that stops on an error is gone until the next restart.
+function D8Rails.Try(what, f, ...)
+    local ok, a, b = pcall(f, ...)
+    if ok then return a, b end
+    local text = what .. ': ' .. tostring(a)
+    if not failed[text] and failures < 50 then
+        failed[text], failures = true, failures + 1
+        print(text)
+    end
+    return nil
+end
+
 -- How a train is doing at this moment: km/h (negative: it rolls back), throttle, brake, cruise control in km/h (0: off),
 -- reverse, handbrake, derailed, how many cars; nil when it is not there (or this Day8Core cannot tell). For whatever
 -- looks more than once a second: GetTrain makes a table of everything, ten times the work.

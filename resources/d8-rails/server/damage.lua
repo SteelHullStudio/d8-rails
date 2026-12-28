@@ -349,25 +349,25 @@ end)
 
 -- A badly damaged engine stalls now and then, for some seconds.
 local stalls = {}
+local function strain(trainId, t)
+    local st = RailsState.trains[trainId]
+    local _, throttle, brake, cruise, reverse, handbrake, derailed = D8Rails.Motion(trainId)
+    if t.share <= 0 then -- a script may still ask for power
+        if throttle and (throttle > 0 or cruise > 0) then SetTrainControl(trainId, { throttle = 0, brake = brake, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false }) end
+    elseif t.best <= 0.5 and st and st.driver and not derailed and RailsHoldTrain then
+        stalls[trainId] = (stalls[trainId] or 0) + 1
+        if stalls[trainId] >= 6 + trainId % 4 then
+            stalls[trainId] = 0
+            RailsHoldTrain(trainId, 0, 2500)
+            Notify(st.driver, 'The engine stalls.', { type = 'error', seconds = 2 })
+        end
+    end
+end
 CreateThread(function()
     while true do
         Wait(5000)
-        if on() and next(told) then
-            for trainId, t in pairs(told) do
-                local st = RailsState.trains[trainId]
-                local _, throttle, brake, cruise, reverse, handbrake, derailed = D8Rails.Motion(trainId)
-                if t.share <= 0 then -- a script may still ask for power
-                    if throttle and (throttle > 0 or cruise > 0) then SetTrainControl(trainId, { throttle = 0, brake = brake, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false }) end
-                end
-                if t.share > 0 and t.best <= 0.5 and st and st.driver and not derailed and RailsHoldTrain then
-                    stalls[trainId] = (stalls[trainId] or 0) + 1
-                    if stalls[trainId] >= 6 + trainId % 4 then
-                        stalls[trainId] = 0
-                        RailsHoldTrain(trainId, 0, 2500)
-                        Notify(st.driver, 'The engine stalls.', { type = 'error', seconds = 2 })
-                    end
-                end
-            end
+        if on() then
+            for trainId, t in pairs(told) do D8Rails.Try('a worn engine', strain, trainId, t) end
         end
     end
 end)

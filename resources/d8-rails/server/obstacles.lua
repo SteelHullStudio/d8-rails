@@ -175,7 +175,8 @@ function RailsObstacleTick()
     local rolling = GetTrains({ moving = true }) or {}
     for i = 1, #rolling do
         local kmh = GetTrainMotion(rolling[i])
-        if kmh and abs(kmh) > 0.5 and look(rolling[i], kmh, t) then soon = true end
+        -- (whatever goes wrong with one of them, the others are looked at as ever, and so is this one the next time)
+        if kmh and abs(kmh) > 0.5 and D8Rails.Try('what stands on the track', look, rolling[i], kmh, t) then soon = true end
     end
     -- a gate goes when the block is gone, or the train
     for trainId, g in pairs(gates) do
@@ -191,5 +192,5 @@ function RailsObstacleTick()
 end
 
 CreateThread(function()
-    while true do Wait(RailsObstacleTick()) end
+    while true do Wait(D8Rails.Try('what stands on the track', RailsObstacleTick) or LOOK) end
 end)
