@@ -102,6 +102,11 @@ local function smash(trainId, b, have, kmh)
     return min(1, need / max(1, have))
 end
 
+-- Does a train do anything with it? Grass and crops it goes through, as everybody does, and rubbish it may not touch as well.
+local function matters(b)
+    return b.solid or not b.plant and not (b.protected ~= nil and C('RespectClaims'))
+end
+
 -- One look for one train. True: something is near, look again soon.
 local function look(trainId, kmh, t)
     local way, v = kmh < 0 and -1 or 1, abs(kmh) / 3.6
@@ -119,18 +124,19 @@ local function look(trainId, kmh, t)
         local from = max(0, s.to - v * (t - s.at) / 1000 * 1.1 - 1)
         s.to, s.at = far, t
         if from >= far then return false end
-        local list = GetTrainObstacles(trainId, far, { from = from })
-        if not list or not list[1] then return false end
-        s.near = true
+        for _, b in ipairs(GetTrainObstacles(trainId, far, { from = from, plants = false }) or {}) do
+            if matters(b) then s.near = true break end
+        end
+        if not s.near then return false end
     end
     s.at, s.to = t, 0
-    local list = GetTrainObstacles(trainId, far) or {}
+    local list = GetTrainObstacles(trainId, far, { plants = false }) or {}
     local have, taken, broken, any, held = force(trainId, s, signed), 0, 0, false, false
     if gates[trainId] then have = have * 0.97 end -- a gate goes when the train is clearly fast enough, and not to and fro
     for i = 1, #list do
         local b = list[i]
         -- a door or a gate over the track is no obstacle: nobody can tell from here whether it is open
-        if not (type(IsDoorBlock) == 'function' and IsDoorBlock(b.x, b.y, b.z)) then
+        if matters(b) and not (type(IsDoorBlock) == 'function' and IsDoorBlock(b.x, b.y, b.z)) then
             any = true
             local keep = b.protected ~= nil and C('RespectClaims')
             if b.solid and (keep or strength(b) > have * (1 - spent(s, t + b.distance / max(v, 0.1) * 1000))) then
