@@ -282,7 +282,7 @@ On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what sta
 - **Players** take `PlayerDamageScale` of it (30 km/h = 60) as bashing damage, are knocked over from `RagdollKmh` (8 km/h) and pushed aside. Players kept safe or held by a resource (`SetPlayerSafe`, `SetPlayerHeld`) are never hit; with `RespectPvP` and the game's Player Killing set to No Killing they are pushed but not hurt. The driver and the hit player are told.
 - **Vehicles** take `VehicleDamageScale` of it (health never below 1), are pushed, and stop the train for `VehicleStopMs` (`StopOnVehicle`).
 
-After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)` (`died` for zombies and animals). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
+After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died, car)` (`died` for zombies and animals; `car`: which car did it, when it slides beside its rails). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
 
 ### When a train leaves the rails (`Config.Derailment`)
 
@@ -290,7 +290,7 @@ From `Physics.DerailKmh` (81 km/h, downhill when nobody brakes), or too fast thr
 
 - `SlideMetres` (`50`): how far a car slides from 80 km/h, at most 150. `RailingKj` (`45`): what the railing of a bridge holds.
 - **Who sits or stands on it** is thrown about: `HurtPerKmh` (`0.8`) damage for every km/h over `HurtFromKmh` (`20`), so 48 at 80 km/h, and again for every blow to their own car that is harder than that, such as a fall off a bridge. Never more than `MaxHurt` (`90`) together. `HurtPerKmh = 0`: nobody gets hurt. Players kept safe or held by a resource never are.
-- **Who is in the way** is hit as by any moving train (*Collisions*). `Hits = false`: not.
+- **Who is in the way** is hit as by any moving train (*Collisions*), and the car that hits them is the one that wears. `Hits = false`: not.
 - `F` gets you out where you can stand: at the door, next to the car, or on top of it when it lies on its side. The same happens to somebody who goes down inside.
 - `Sounds`, `Sparks`, `Dust`, `Splinters` and `Shake` (how much the view shakes) can each be off (`false`, `0`). `Sparks`, `Dust` and `Splinters` also take the name of another effect of the game (`GetGameParticles()` lists them).
 
@@ -467,7 +467,7 @@ Stations:
 - `d8-rails:wreckRepaired(source, wreckId, trainId)`
 - `d8-rails:trackPlaced(source, pieceId, prefab, pos, yaw)`
 - `d8-rails:trackRemoved(source, pieceId, prefab)`
-- `d8-rails:trainHit(trainId, kind, id, kmh, damage, died)`: a train, or a car that slides beside its rails, hit somebody
+- `d8-rails:trainHit(trainId, kind, id, kmh, damage, died, car)`: a train hit somebody; `car`: the number of the car that did it when it slides beside its rails, `nil` for a train on its rails (the car that goes first)
 - `d8-rails:derailHurt(trainId, source, damage, kmh)`: somebody in or on a train that left the rails got hurt; `d8-rails:derailedAtRest(trainId)`: it lies still
 
 ## Assets & Licence

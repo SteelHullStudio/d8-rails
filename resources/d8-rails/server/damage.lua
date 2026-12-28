@@ -356,12 +356,13 @@ function RailsDerailBlow(trainId, index, kmh, by)
     if on() then offTheRails(trainId, index, kmh, part('Derailment', DERAILED, 'BlowPercent'), { by = by, quiet = true }) end
 end
 
-AddEventHandler('d8-rails:trainHit', function(trainId, kind, _, kmh)
+-- car: the one that hit, of a train that slides beside its rails; else it is the one that goes first.
+AddEventHandler('d8-rails:trainHit', function(trainId, kind, _, kmh, _, _, car)
     if not on() or kind == 'player' then return end
     local way, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
     local _, share = RailsPloughShare(trainId, way or 0)
     if derailed then share = 1 end
-    RailsDamageTrain(trainId, (kind == 'vehicle' and blow(kmh) * 0.5 or max(0, kmh - C('SafeKmh')) * 0.5) * share, { cause = kind, car = leading(trainId, way) })
+    RailsDamageTrain(trainId, (kind == 'vehicle' and blow(kmh) * 0.5 or max(0, kmh - C('SafeKmh')) * 0.5) * share, { cause = kind, car = car or leading(trainId, way) })
 end)
 
 -- A badly damaged engine stalls now and then, for some seconds.

@@ -132,7 +132,7 @@ local function sweep(trainId, t)
                 if far < 0.02 then dx, dz, far = math.sin(c.heading), math.cos(c.heading), 1 end
                 dx, dz = dx / far, dz / far
                 local side = (x - c.x) * dz - (z - c.z) * dx >= 0 and 1 or -1
-                if RailsCollisionHit(trainId, { e = e, ahead = 0, side = side, dx = dx, dz = dz }, c.kmh) then break end
+                if RailsCollisionHit(trainId, { e = e, ahead = 0, side = side, dx = dx, dz = dz, car = i }, c.kmh) then break end
             end
         end
     end
