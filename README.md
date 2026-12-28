@@ -8,7 +8,7 @@ Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.
 
 **Needs:** 7 Days to Die 3.5 and **Day8Core 0.7.258 or newer**. Damage to trains needs Day8Core 0.7.258: on an older one a train that waits where two tracks cross is damaged again and again.
 
-**Coming from 0.4.1?** Trains are twice as fast now, and they break things and wear: see *Updating from 0.4.1* below.
+**Coming from 0.4.1?** Trains are up to twice as fast now, and they break things and wear: see *Updating from 0.4.1* below.
 
 Questions, bugs and ideas: [issues](https://github.com/SteelHullStudio/d8-rails/issues) or the [Day8 forum](https://day8.steelhullstudio.nl/forum/).
 
@@ -182,7 +182,7 @@ Nothing grows on the bed of the rails, and trees, boulders and wrecks stay a few
 
 The ground under the track is grey, like the ballast on it, from near by and from so far away that only the ground is seen. `Surface = 'concrete'` is that grey; `'gravel'` is the sandy gravel of the game, `'asphalt'` is dark. `Floor = 'stone'` is the floor of a tunnel, `'gravel'` and `'asphalt'` are possible too. Both stand in `Config.World.Ground`, count when a world is made, and need Day8Core 0.7.255; an older one lays gravel.
 
-No train crosses a highway on the level. The line comes over it on a viaduct, or goes under it where the road lies high. Where a highway runs so close beside the line that the foot of its bank would lie on the road, the line goes on over a bridge, or the bank gets a steeper side. `Config.World.Underpasses` sets it: `Steep = 0.04` is how steep a ramp may get when nothing flatter fits. A place where nothing fits stands in the log while the world is made: `no room for a viaduct over the highway at x, z`.
+No train crosses a drawn highway on the level, one that a world script lays with `w:road` as kind `highway`. The line comes over it on a viaduct, or goes under it where the road lies high. (The roads of the game's own generator cross on the level, or go under a bridge in a bank.) Where a highway runs so close beside the line that the foot of its bank would lie on the road, the line goes on over a bridge, or the bank gets a steeper side. `Config.World.Underpasses` sets it: `Steep = 0.04` is how steep a ramp may get when nothing flatter fits. A place where nothing fits stands in the log while the world is made: `no room for a viaduct over the highway at x, z`.
 
 Where a road goes over the line on a bridge of its own, the line keeps away from the pillars: `Pillars = 3.4` in the same setting is how many metres lie at least between the middle of the track and the middle of a pillar. The line moves aside for it in an easy bend, a few metres at most; `false` leaves it where it is. Day8Core says where the pillars stand from version 0.7.255 on.
 
