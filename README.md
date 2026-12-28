@@ -317,17 +317,19 @@ On by default; `Damage.Enabled = false` switches all of it off, and then nothing
 
 **What stands on the track.** A train breaks what it can: `speed x BlockDamagePerKmh` for a train of 20 t, more for a heavy one. A car wreck, a fence or a tree flies apart and slows the train down a little; a boulder, a wall of concrete or steel stops it hard (`Hard` says how much stronger than its health a material is). What stands in a land claim, a protected area or at a trader stays whole: the train stops in front of it (`RespectClaims`). The track itself, its bed, bridges, tunnels and platforms are never damaged, and a door or gate over the track is left alone. This needs a Day8Core with `GetTrainObstacles`; with an older one trains go through blocks, as before.
 
-**Health.** Every car has its own (`MaxHealth` for locomotives, `CarHealth` for the others, `PerModel` per kind), and keeps it when trains are coupled or parted and over a restart. Hitting something, another train or the end of the track above `SafeKmh`, and derailing cost health.
+**Health.** Every car has its own (`MaxHealth` for locomotives, `CarHealth` for the others, `PerModel` per kind), and keeps it when trains are coupled or parted and over a restart. Hitting something, another train or the end of the track above `SafeKmh`, and derailing cost health. Only a locomotive smokes and burns.
 
 | Health of the locomotive | What happens |
 |---|---|
-| above 60 % | nothing |
-| 60 to 30 % | grey smoke, 80 % of its power |
-| 30 to 10 % | black smoke, half its power, and the engine stalls now and then |
+| 60 % and more | nothing |
+| below 60 % | grey smoke, 80 % of its power |
+| below 30 % | black smoke, half its power, and the engine stalls now and then |
 | below 10 % | the engine is off |
 | 0 % | fire for `FireSeconds`, then it explodes: the more fuel, the bigger. With an empty tank it only burns out. |
 
-A burnt-out car stays on the track and can still be pushed and towed. After `WreckMinutes` a locomotive is put beside the track, where both repair kits bring it back; a wagon is taken away. On a server without player killing the explosion does not hurt players. A parked train takes no damage unless `WhenParked = true`.
+**A derailment** (*When a train leaves the rails*) wears every car: `Derailment.Percent` (`0.6`) of its health for each km/h over `SafeKmh` it went, and `Derailment.BlowPercent` (`0.8`) for each km/h over it of a hard blow to that one car, such as falling over or hitting a wall. At 81 km/h a locomotive keeps about half and needs repairs; one that falls off a high bridge is nearly lost, or burns and explodes where it lies. It can be repaired there, with the tool in the hand, and put back with empty hands. `0` for both: a derailment costs nothing.
+
+A burnt-out car stays where it is, and on the track it can still be pushed and towed. What was in a wrecked wagon can be taken out. After `WreckMinutes` a locomotive is put beside the track (one that lies beside it already stands there), where both repair kits bring it back; a wagon is taken away once it is empty. On a server without player killing the explosion does not hurt players. A parked train takes no damage unless `WhenParked = true`.
 
 **Repairs.** Hold a repair tool and press Use at the car: each time one forged iron for 5 % of its health, up to `ToolMaxPercent` (60). The rest takes a **Locomotive Engine Repair Kit** (wagons: a **Running-Gear Repair Kit**), a burnt-out car both. At a station each iron does twice as much (`Repair.AtStation`). A damaged car cannot be picked up. The bar in the cab and the prompt at the car show how much of it is whole.
 

@@ -882,13 +882,18 @@ function D8Rails.LookPrompt(info, keys, canPickupHere, tool)
     keys = keys or {}
     local function add(s) parts[#parts + 1] = s end
     if info.derailed then
-        return 'Derailed  ·  [{key}] Put back on the track', 'rerail'
+        -- where it lies it can be repaired too, with the tool in the hand
+        local left = info.wreck and (info.loco and 'burnt out' or 'wrecked') or info.wear and info.wear .. '%' or nil
+        if left and tool then return 'Derailed, ' .. left .. '  ·  [{key}] Repair' .. (info.wreck and ' (both repair kits)' or ''), 'repair' end
+        return 'Derailed' .. (left and ', ' .. left or '') .. '  ·  [{key}] Put back on the track', 'rerail'
     end
     local label = D8Rails.CarLabel(info.kind)
     if info.canPlough then return label .. '  ·  [{key}] Fit the plough', 'plough' end
-    if info.wreck then return label .. ': burnt out  ·  [{key}] Repair (both repair kits)', 'repair' end
+    -- what is in a wrecked wagon can still be taken out; with the tool in the hand it is repaired
+    local cargo = info.storage and not info.loco and not info.storageReason and not tool
+    if info.wreck and not cargo then return label .. (info.loco and ': burnt out' or ': wrecked') .. '  ·  [{key}] Repair (both repair kits)', 'repair' end
     if info.wear and tool then return label .. ': ' .. info.wear .. '%  ·  [{key}] Repair', 'repair' end
-    if info.wear then add(info.wear .. '% whole') end
+    if info.wear then add(info.wreck and 'wrecked' or info.wear .. '% whole') end
     if info.loco then
         if info.occupied then
             if (info.freeSeats or 0) > 0 then

@@ -504,11 +504,15 @@ Config = {
         RespectClaims = true,
         -- true: a parked train that is run into is damaged too
         WhenParked = false,
+        -- a train that leaves its rails: how much of its health (%) every car loses for each km/h over SafeKmh it went, and
+        -- a car on its own for each km/h over it of a hard blow on its way (it falls over, off a bridge, against a wall).
+        -- At 81 km/h a locomotive keeps about half; one that falls from a high bridge burns. 0: none.
+        Derailment = { Percent = 0.6, BlowPercent = 0.8 },
         -- with a full tank; an empty one only burns out. FuelScale: how much the fuel counts.
         Explosion = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 },
         -- true: the cars beside it can catch fire from the explosion as well
         Chain = false,
-        -- then a wreck is put beside the track (a wagon is taken away); 0: never
+        -- then a wreck is put beside the track (a wagon is taken away, once nothing is in it any more); 0: never
         WreckMinutes = 60,
         -- with a repair tool in hand: Count of Item for Percent of health, up to ToolMaxPercent; the rest takes an engine
         -- repair kit (wagons: a running-gear kit), a wreck both

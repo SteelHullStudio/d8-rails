@@ -31,15 +31,17 @@ local function clear(id)
     shown[id] = nil
 end
 
-local function show(id, obj, stage, plough)
+-- lies: the car lies still beside its rails, maybe on its side: { middle of it, the way it points (x, z) }. Smoke and fire go
+-- up from there then, instead of along with the car.
+local function show(id, obj, stage, plough, lies)
     local s = shown[id]
-    if s and s.obj == obj and s.stage == stage and s.plough == plough then return end
+    if s and s.obj == obj and s.stage == stage and s.plough == plough and (s.lies ~= nil) == (lies ~= nil) then return end
     clear(id)
     -- the exhaust when it has one, else the middle of the car
     local child = GetObjectChildPosition(obj, 'Fx_Exhaust') and 'Fx_Exhaust' or nil
     local pos = GetObjectChildPosition(obj, child)
     if not pos then return end
-    s = { obj = obj, stage = stage, plough = plough, things = {} }
+    s = { obj = obj, stage = stage, plough = plough, lies = lies, things = {} }
     if plough then -- on its front, at the height of the buffers
         local ok, h = pcall(CreateObject, 'data/railside.glb?Plough', pos, 0, { collision = false })
         if ok and h then
@@ -48,13 +50,32 @@ local function show(id, obj, stage, plough)
         end
     end
     for i, name in ipairs(LOOKS[stage] or {}) do
-        local h = thing('ParticleEffects/' .. name, pos)
-        if h then
+        local at = pos
+        if lies then
+            local m, z = lies[1], i == 3 and 1.5 or 0
+            at = i == 1 and child and vector3(pos.x, pos.y + 0.2, pos.z) or vector3(m.x + lies[2] * z, m.y, m.z + lies[3] * z)
+        end
+        local h = thing('ParticleEffects/' .. name, at)
+        if h and lies then
+            s.things[#s.things + 1] = h
+        elseif h then
             s.things[#s.things + 1] = h
             AttachObjectToObject(h, obj, i == 1 and child or nil, { x = 0, y = i == 1 and (child and 0 or 1.5) or 1.4, z = i == 3 and 1.5 or 0 })
         end
     end
     shown[id] = s
+end
+
+-- Where the middle of a car is that lies still beside its rails, and the way it points; nil: it is on them, or on its way.
+local function lying(trainId, index)
+    if not GetTrainCarPosition then return nil end
+    local _, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
+    if not derailed then return nil end
+    local pos, heading, _, roll, kmh = GetTrainCarPosition(trainId, index)
+    if not pos or not roll or (kmh or 0) > 0 then return nil end
+    local h, r = math.rad(heading or 0), math.rad(roll)
+    local side = math.sin(r) * 1.5
+    return { vector3(pos.x + math.cos(h) * side, pos.y + math.max(0.6, math.cos(r) * 1.5), pos.z - math.sin(h) * side), math.sin(h), math.cos(h) }
 end
 
 local function look()
@@ -72,7 +93,7 @@ local function look()
                 if pos and (smoke or c[4]) then
                     local x, z = pos.x - at.x, pos.z - at.z
                     local d = x * x + z * z
-                    if d < RANGE * RANGE then near[#near + 1] = { c[3] or trainId * -100 - c[1], obj, smoke and c[2] or 0, d, c[4] } end
+                    if d < RANGE * RANGE then near[#near + 1] = { c[3] or trainId * -100 - c[1], obj, smoke and c[2] or 0, d, c[4], lying(trainId, c[1]) } end
                 end
             end
         end
@@ -81,7 +102,7 @@ local function look()
     local keep = {}
     for i = 1, math.min(MOST, #near) do
         keep[near[i][1]] = true
-        show(near[i][1], near[i][2], near[i][3], near[i][5])
+        show(near[i][1], near[i][2], near[i][3], near[i][5], near[i][6])
     end
     local gone = {}
     for id in pairs(shown) do if not keep[id] then gone[#gone + 1] = id end end

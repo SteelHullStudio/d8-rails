@@ -258,6 +258,12 @@ function RailsStoreBusy(sid)
     return false
 end
 
+--- Is there anything in this storage?
+function RailsStoreHolds(sid)
+    local store = sid and RailsState.cartStorage[sid]
+    return store ~= nil and next(store.items or {}) ~= nil
+end
+
 -- The storage of a cart that is gone for good, when nothing is in it.
 function RailsDropStore(sid)
     local store = sid and RailsState.cartStorage[sid]
