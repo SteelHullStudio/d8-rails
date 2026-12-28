@@ -259,6 +259,17 @@ local function leading(trainId)
     return kmh and kmh < 0 and live and live.cars and #live.cars or 1
 end
 
+-- The car of a train that was hit at a place: an end of it, or one in the middle where two tracks cross.
+local function carAt(trainId, live, p)
+    local best, far = 1, 1e9
+    for i, car in ipairs(live.cars) do
+        local at = GetTrainCarPosition(trainId, i)
+        local d = at and RailsDist3(at, p) - ((D8Rails.CarDef(car.type) or {}).length or 8) / 2 or 1e9
+        if d < far then best, far = i, d end
+    end
+    return best
+end
+
 local function blow(kmh) return max(0, kmh - C('SafeKmh')) * C('BlockDamagePerKmh') * 0.5 end
 
 AddEventHandler('trainCollided', function(trainId, other, kmh)
@@ -276,10 +287,9 @@ AddEventHandler('trainCollided', function(trainId, other, kmh)
         if o and o.front and o.rear then
             local function near(p) return min(RailsDist3(p, o.front), RailsDist3(p, o.rear)) end
             mine = near(live.front) <= near(live.rear) and 1 or #live.cars
-            local function back(p) return min(RailsDist3(p, live.front), RailsDist3(p, live.rear)) end
             -- one that stood still did nothing wrong
             local stood = not (RailsState.trains[other] and RailsState.trains[other].driver) and math.abs(theirs or 0) < 1 
-            if C('WhenParked') or not stood then RailsDamageTrain(other, blow(kmh), { cause = 'train', by = by, car = back(o.front) <= back(o.rear) and 1 or #o.cars }) end
+            if C('WhenParked') or not stood then RailsDamageTrain(other, blow(kmh), { cause = 'train', by = by, car = carAt(other, o, mine == 1 and live.front or live.rear) }) end
         end
     end
     RailsDamageTrain(trainId, blow(kmh), { cause = cause, by = by, car = mine })
