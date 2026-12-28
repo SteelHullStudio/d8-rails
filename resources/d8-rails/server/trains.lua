@@ -449,7 +449,8 @@ RegisterNetEvent('d8-rails:control', {
         throttle = 0
         cruiseKmh = false
     end
-    throttle, cruiseKmh = D8Rails.WornControl(RailsEngineShare(trainId), throttle, cruiseKmh)
+    local share, best = RailsEngineShare(trainId)
+    throttle, cruiseKmh = D8Rails.WornControl(share, throttle, cruiseKmh, best)
 
     SetTrainControl(trainId, {
         throttle = throttle,

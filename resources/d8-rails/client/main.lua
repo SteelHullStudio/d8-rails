@@ -142,7 +142,8 @@ local function predictControl()
     if type(PredictTrainControl) ~= 'function' then return end
     local braked = GetGameTimer() < heldUntil
     local pulls = not braked and not RailsHudOutOfFuel()
-    local throttle, cruise = D8Rails.WornControl(RailsWornShare(seatedTrain), pulls and ctl.throttle or 0, pulls and ctl.cruiseKmh)
+    local share, best = RailsWornShare(seatedTrain)
+    local throttle, cruise = D8Rails.WornControl(share, pulls and ctl.throttle or 0, pulls and ctl.cruiseKmh, best)
     PredictTrainControl(seatedTrain, {
         throttle = throttle, brake = braked and math.max(ctl.brake, heldBrake) or ctl.brake,
         reverse = ctl.reverse, handbrake = ctl.handbrake, cruiseKmh = cruise, car = seatedCarIdx,

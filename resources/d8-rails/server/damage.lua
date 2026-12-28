@@ -72,20 +72,22 @@ function RailsCarHealth(trainId, index)
 end
 
 local PULLS = { [0] = 1, 0.8, 0.5, 0, 0, 0 }
-local shares, told = {}, {} -- train -> how much of its power is left; train -> what the games were told of it
+-- train -> how much of its power is left, and how much its best engine has: a dead one behind a whole one gives no power, but
+-- does not make that one stall or drive slower; train -> what the games were told of it
+local shares, bests, told = {}, {}, {}
 
 -- Works out how much a train still pulls, and tells the games when a car of it came to another stage.
 local function weigh(trainId)
     local live = GetTrain(trainId)
     if not live or not live.cars then
         if told[trainId] then TriggerClientEvent('d8-rails:worn', -1, trainId, false) end
-        shares[trainId], told[trainId] = nil, nil
-        return 1
+        shares[trainId], bests[trainId], told[trainId] = nil, nil, nil
+        return 1, 1
     end
-    local engines, pulls, cars, key = 0, 0, {}, {}
+    local engines, pulls, best, cars, key = 0, 0, 0, {}, {}
     for i, car in ipairs(live.cars) do
         local stage = stageOf(car, car.id and RailsState.cars[car.id])
-        if car.loco then engines, pulls = engines + 1, pulls + PULLS[stage] end
+        if car.loco then engines, pulls, best = engines + 1, pulls + PULLS[stage], max(best, PULLS[stage]) end
         local plough = car.id and RailsState.cars[car.id] and RailsState.cars[car.id].plough
         if not car.loco and stage < 4 then stage = 0 end -- a worn wagon has nothing that smokes
         if stage > 0 or plough then
@@ -95,32 +97,34 @@ local function weigh(trainId)
         end
     end
     local share = engines > 0 and pulls / engines or 1
-    shares[trainId] = share
+    if engines == 0 then best = 1 end
+    shares[trainId], bests[trainId] = share, best
     local what = #cars > 0 and table.concat(key, ' ') or nil
     if what ~= (told[trainId] and told[trainId].key) then
-        told[trainId] = what and { key = what, cars = cars, share = share } or nil
-        TriggerClientEvent('d8-rails:worn', -1, trainId, what and { cars = cars, share = share } or false)
+        told[trainId] = what and { key = what, cars = cars, share = share, best = best } or nil
+        TriggerClientEvent('d8-rails:worn', -1, trainId, what and { cars = cars, share = share, best = best } or false)
         if RailsFxTouch then RailsFxTouch(trainId) end
     end
-    return share
+    return share, best
 end
 
---- How much of its power a train still has, 0 to 1.
+--- How much of its power a train still has, 0 to 1, and how much its best engine has.
 function RailsEngineShare(trainId)
-    if not on() then return 1 end
-    return shares[trainId] or weigh(trainId)
+    if not on() then return 1, 1 end
+    if shares[trainId] then return shares[trainId], bests[trainId] end
+    return weigh(trainId)
 end
 
 local function again(trainId)
     if trainId and on() then shares[trainId] = nil weigh(trainId) end
 end
-AddEventHandler('trainCoupled', function(trainId, joined) shares[joined] = nil if told[joined] then told[joined] = nil TriggerClientEvent('d8-rails:worn', -1, joined, false) end again(trainId) end)
+AddEventHandler('trainCoupled', function(trainId, joined) shares[joined], bests[joined] = nil, nil if told[joined] then told[joined] = nil TriggerClientEvent('d8-rails:worn', -1, joined, false) end again(trainId) end)
 AddEventHandler('trainUncoupled', function(trainId, new) again(trainId) again(new) end)
 AddEventHandler('d8-rails:trainSpawned', again)
-AddEventHandler('d8-rails:trainDeleted', function(trainId) shares[trainId] = nil if told[trainId] then told[trainId] = nil TriggerClientEvent('d8-rails:worn', -1, trainId, false) end end)
+AddEventHandler('d8-rails:trainDeleted', function(trainId) shares[trainId], bests[trainId] = nil, nil if told[trainId] then told[trainId] = nil TriggerClientEvent('d8-rails:worn', -1, trainId, false) end end)
 
 RegisterNetEvent('d8-rails:wornHello', { rate = 1, burst = 3, maxBytes = 64 }, function()
-    for trainId, t in pairs(told) do TriggerClientEvent('d8-rails:worn', source, trainId, { cars = t.cars, share = t.share }) end
+    for trainId, t in pairs(told) do TriggerClientEvent('d8-rails:worn', source, trainId, { cars = t.cars, share = t.share, best = t.best }) end
 end)
 
 -- Another resource may stop a blow or change it: Config.DamageCheck = { resource, export }, called with the train, the number
@@ -342,7 +346,7 @@ CreateThread(function()
                 if t.share <= 0 then -- a script may still ask for power
                     if throttle and (throttle > 0 or cruise > 0) then SetTrainControl(trainId, { throttle = 0, brake = brake, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false }) end
                 end
-                if t.share > 0 and t.share <= 0.5 and st and st.driver and not derailed and RailsHoldTrain then
+                if t.share > 0 and t.best <= 0.5 and st and st.driver and not derailed and RailsHoldTrain then
                     stalls[trainId] = (stalls[trainId] or 0) + 1
                     if stalls[trainId] >= 6 + trainId % 4 then
                         stalls[trainId] = 0

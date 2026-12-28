@@ -9,14 +9,15 @@ local LOOKS = {
 local RANGE = 180
 local MOST = 6 -- cars with smoke at once: the nearest ones
 
-local worn = {}   -- train -> { cars = { { number, stage, car id } }, share }
+local worn = {}   -- train -> { cars = { { number, stage, car id } }, share, best }
 local shown = {}  -- car id -> { obj, stage, things }
 local passing = {} -- { handle, until }: blasts and dust, gone after a while
 
---- How much of its power this train has left, as the server last said.
+--- How much of its power this train has left, and how much its best engine has, as the server last said.
 function RailsWornShare(trainId)
     local w = trainId and worn[trainId]
-    return w and tonumber(w.share) or 1
+    local share = w and tonumber(w.share) or 1
+    return share, w and tonumber(w.best) or share
 end
 
 local function thing(name, pos)

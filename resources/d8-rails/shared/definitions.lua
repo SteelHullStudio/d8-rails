@@ -864,18 +864,20 @@ function D8Rails.KeyLabel(key)
     return names[k:upper()] or k:upper()
 end
 
--- The prompt for a car from the server's look info. keys = { cab, couple, pickup } labels; canPickupHere: the
--- player's hand lets right-click pick up (empty, or a rail car item). Returns the text and what the use key does:
--- 'refuel', 'cab', 'storage' or nil.
---- What a worn engine makes of the driver's wish (Config.Damage): share is how much of its power is left. The driver's own
---- game works it out too, so the train does the same there.
-function D8Rails.WornControl(share, throttle, cruise)
+--- What a worn engine makes of the driver's wish (Config.Damage): share is how much of its power the train has left, best
+--- how much its best engine has, which is how fast it goes. The driver's own game works it out too, so the train does the
+--- same there.
+function D8Rails.WornControl(share, throttle, cruise, best)
     if share >= 1 then return throttle, cruise end
     if share <= 0 then return 0, false end
     local top = (Config.Locomotive and tonumber(Config.Locomotive.MaxSpeedKmh)) or 40
-    return throttle * share, cruise and math.min(cruise, top * share) or cruise
+    best = best or share
+    return throttle * share, cruise and best < 1 and math.min(cruise, top * best) or cruise
 end
 
+-- The prompt for a car from the server's look info. keys = { cab, couple, pickup } labels; canPickupHere: the
+-- player's hand lets right-click pick up (empty, or a rail car item). Returns the text and what the use key does:
+-- 'refuel', 'cab', 'storage' or nil.
 -- tool: the player holds a repair tool.
 function D8Rails.LookPrompt(info, keys, canPickupHere, tool)
     local parts, use = {}, nil
