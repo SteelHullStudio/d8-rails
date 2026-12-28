@@ -18,6 +18,8 @@ local STANDARD = {
     -- how wide the roads are that a script drew for this world, when they do not say it themselves; Road: any other
     Roads = { highway = 26, provincial = 17, village = 12, main = 17, lane = 7, slip = 6, ring = 8, cycle = 3, patch = 10, square = 20 }, Road = 8,
     Deck = 'concrete', Steel = 'metal', -- what it is made of: concrete, metal or wood
+    Range = 1200,               -- from so many metres a player sees it with all its parts
+    Seen = 3000,                -- and up to so many metres its outline; 0: nothing
 }
 
 --- The settings of a server with everything that is left out filled in; nil when bridges are off.

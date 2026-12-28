@@ -208,10 +208,14 @@ Config.World.Track.Throw = false                          -- only scripts and st
 Config.World.Track.Detail = { Near = 12, Middle = 40, Far = 160, Solid = 24, Budget = 0.3 } -- for slower computers
 Config.World.Track.Bridges.Span = 32                      -- fewer pillars; 0: none
 Config.World.Track.Bridges.Clear = 3                      -- metres between a pillar and the edge of a road
+Config.World.Track.Bridges.Range = 700                    -- all parts of a bridge from 700 m instead of 1200 m
+Config.World.Track.Bridges.Seen = 0                       -- no outlines far away: a bridge ends at Range metres
 Config.World.Track.Bridges = false                        -- nothing under the line where it hangs in the air
 ```
 
 Where the line hangs over a road, a valley or water stands a bridge: a deck with girders, railings and pillars, which keep clear of the road underneath. Players can walk on it. `Config.World.Track.Bridges` has every size and what it is made of; this needs a Day8Core whose `PlaceTrackLine` takes `build`, on an older one the bridges are not there.
+
+A bridge is seen as far as the camera of the game sees: with all its parts from `Range = 1200` metres, and up to `Seen = 3000` metres as one plain shape of its deck, its girders and its pillars. A player gets those shapes of all bridges in the world once, some 80 bytes for 64 m, and together they are two draws. `Seen` needs Day8Core 0.7.257; before that a bridge ends at `Range`.
 
 Where a road crosses the line on the level there is a whole crossing: the road comes up to the rails, baulks lie between them, and there are stop lines, masts with a cross, two red lamps and a bell, arms with their drive and counterweight, a short fence on both sides and warning signs at 80 and 160 metres. All of it has stood outside for years: rust, chipped paint, dirt, and here and there an arm that is torn off, a mast that was run into, a sign with holes. Which ones is up to the place where they stand, so every player sees the same. The lanes, a cycle path and a pavement each have an arm of their own length. It fits a road at any angle: every arm stands square to its road and `Clear` metres from the track. On a road of two lanes the arm in front of you comes down first; the one behind the rails, where you drive off, comes down last and never while a car is still between them. A dirt track gets a cross and one sign. A road that is drawn keeps the ground it has: only its last metres come up to the rails. A gravel road over hills gets a ramp that is long enough to climb no more than `Steep = 0.08` a metre, at most `Longest = 60` metres long; it stops before a town, another road, water and the bank of a line. `Config.World.LevelCrossings` has the sizes, `Config.Crossings` the seconds:
 
