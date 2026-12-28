@@ -4,7 +4,7 @@ Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.
 
 **More about it:** https://day8.steelhullstudio.nl/resources/r/6-d8-rails-railways
 
-Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.152+)**.
+Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.258+)**.
 
 Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, three drivable locomotives (Diesel Shunter, Heavy Freight Locomotive, Armored Motor Railbus), four cargo wagons (Mine Cart, Flatbed Cargo Wagon, Freight Boxcar, Fuel Tanker Wagon), two crew/passenger wagons (Armored Passenger Coach, Armored Observation Caboose), two armed wagons (Armored Gun Wagon, Heavy Rail Cannon Wagon), and repairable locomotive wrecks.
 
@@ -318,6 +318,8 @@ Cargo in a mine cart survives a restart or a crash and is never doubled by one. 
 ### Damage, breakdowns and repairs (`Config.Damage`)
 
 On by default; `Damage.Enabled = false` switches all of it off, and then nothing of it runs: there is no recipe for the plough either (who has one keeps it), and nothing is laid on the line of a new world. Every setting can also be set in `day8.cfg`, for example `d8-rails.Damage.Explode false`.
+
+This needs Day8Core 0.7.258. An older one tells of a new collision each time a train that waits where two tracks cross tries to go on, and each of those is a blow: update the core first, or set `Damage.ToTrain = false` until then. The log of the server says so as well.
 
 **What stands on the track.** A train breaks what it can: `speed x BlockDamagePerKmh` for a train of 20 t, more for a heavy one. A car wreck, a fence or a tree flies apart and slows the train down a little; a boulder, a wall of concrete or steel stops it hard (`Hard` says how much stronger than its health a material is). It goes through grass, bushes and crops as everybody does: they stay, and an overgrown track costs the server no more than a clean one. What it breaks takes a share of its force until it has slowed down, so a wall several blocks thick holds a train that a single one would not. What stands in a land claim, a protected area or at a trader stays whole: the train stops in front of it, without damage (`RespectClaims`). The track itself, its bed, bridges, tunnels and platforms are never damaged, and a door or gate over the track is left alone. This needs a Day8Core with `GetTrainObstacles`; with an older one trains go through blocks, as before.
 

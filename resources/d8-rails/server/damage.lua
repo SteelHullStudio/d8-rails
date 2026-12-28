@@ -291,7 +291,9 @@ end
 
 local function blow(kmh) return max(0, kmh - C('SafeKmh')) * C('TrainDamagePerKmh') end
 
--- own, theirs: how fast the two went just before. By now both may stand still (a Day8Core before 0.7.258 does not tell).
+-- own, theirs: how fast the two went just before. By now both may stand still. A Day8Core before 0.7.258 does not tell, and
+-- it reports a train that waits where two tracks cross again and again.
+local old = false
 AddEventHandler('trainCollided', function(trainId, other, kmh, own, theirs)
     kmh = tonumber(kmh) or 0
     if not C('Enabled') or kmh <= C('SafeKmh') then return end
@@ -301,6 +303,10 @@ AddEventHandler('trainCollided', function(trainId, other, kmh, own, theirs)
     -- one that nobody may break takes none, and then neither does the train: else a single block in somebody's own land claim,
     -- across the line, is a way to wreck every train that comes by
     if not on() or keep then return end
+    if own == nil and not old then
+        old = true
+        RailsLog('WARNING: damage to trains needs Day8Core 0.7.258 or newer. On this one a train that waits where two tracks cross is hurt again and again: update it, or set Config.Damage.ToTrain = false until then.')
+    end
     own = tonumber(own) or way or D8Rails.Motion(trainId) or 0
     local st = RailsState.trains[trainId]
     local by = st and st.driver
