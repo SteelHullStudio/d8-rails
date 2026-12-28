@@ -425,10 +425,12 @@ Config = {
             -- What stands where the line hangs over a road, a valley or water; metres. Bridges = false: nothing.
             -- Girders, Railing, Span = 0: none. Span: at most so far between two pillars. Clear: so far a pillar stays from the
             -- edge of a road (over a wide road the span is longer). Roads: how wide roads are that a script drew, by their kind.
-            -- Deck and Steel are 'concrete', 'metal' or 'wood'.
+            -- Deck and Steel are 'concrete', 'metal' or 'wood'. Range: from so far a player sees a bridge with all its parts, at
+            -- most 1200. Seen: up to so far its deck, girders and pillars in one plain shape, at most 3000 (more than the game's
+            -- camera sees), 0: none, so a bridge ends at Range. Seen needs Day8Core 0.7.257.
             Bridges = {
                 Enabled = true, Width = 4.2, Thick = 0.5, Girders = 1.1, Railing = 1.0, Posts = 2,
-                Span = 24, Pillar = 1.2, Clear = 1.5, Deck = 'concrete', Steel = 'metal',
+                Span = 24, Pillar = 1.2, Clear = 1.5, Deck = 'concrete', Steel = 'metal', Range = 1200, Seen = 3000,
             },
             -- The inside of a tunnel. Tunnels = false: bare rock, no portals. Room: metres between the rock and the inside of
             -- the walls. Ribs: metres between two ribs around it, 0: none. Portals = false: none (when the world is made).

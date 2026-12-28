@@ -130,6 +130,7 @@ local function layWorld(pause)
 
     local options = { model = model(set), tolerance = set.Tolerance or 0.02, piece = set.Piece or 64, top = D8Rails.RailTop }
     local bridges, boxes, count = RailsBridgeSettings and RailsBridgeSettings(set.Bridges), {}, 0
+    if bridges then options.range, options.seen = bridges.Range, bridges.Seen end
     local function ground(x, z) return tonumber((GetTerrainHeight(x, z))) end
     -- the roads that a script drew for this world and keeps in it (slip roads, cycle paths): no pillar on those either
     if bridges then
