@@ -511,8 +511,22 @@ function RailsStandHeight(x, z)
     return height and height + 1
 end
 
+-- Would a locomotive here stand on the road of a level crossing, or in its arms? Those roads are models, so no block tells of
+-- them. Along the track it takes half the road and half a locomotive, and more where the road goes over slantwise. Beside a
+-- barrier of a player there is a road as well.
+local function onRoad(x, z)
+    local function within(p, metres) return (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) < metres * metres end
+    for _, c in ipairs(RailsWorldCrossings or {}) do
+        local half = 0
+        for _, b in ipairs(c.bands or {}) do half = max(half, abs(b[2]), abs(b[3])) end
+        if within(c, max(half / max(0.3, c.across or 1) + 2, c.reach or 6) + 5 + abs(c.k or 0) * 7) then return true end
+    end
+    for _, b in pairs(RailsState.barriers or {}) do if within(b.pos, 15) then return true end end
+    return false
+end
+
 -- Can a locomotive stand here, along a track whose underside is at y? How high the ground is there; nil: it is rock, a bank,
--- the air beside a bridge, a platform, another track, a house or the place of another wreck.
+-- the air beside a bridge, a platform, another track, a road over the track, a house or the place of another wreck.
 local function roomAt(x, y, z, way)
     local low, high, at = 1e9, -1e9, {}
     for along = -3, 3, 3 do
@@ -523,7 +537,7 @@ local function roomAt(x, y, z, way)
         at[#at + 1] = { px, ground, pz }
     end
     local here = { x = x, y = (low + high) / 2, z = z }
-    if high > y + 0.8 or low < y - 2 or high - low > 1 or RailsNearStation(here) or FindTrack(vector3(x, y + D8Rails.RailTop, z), 2.6) then return nil end
+    if high > y + 0.8 or low < y - 2 or high - low > 1 or onRoad(x, z) or RailsNearStation(here) or FindTrack(vector3(x, y + D8Rails.RailTop, z), 2.6) then return nil end
     for _, w in pairs(RailsState.wrecks) do if w.handle and RailsDist3(w.pos, here) < 9 then return nil end end
     for _, p in ipairs(at) do
         -- the ground ends between two blocks: standing at 61.6 the block at 61 is ground as well
@@ -584,6 +598,7 @@ function RailsWreckAside(carId, emptied)
         local _, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
         local rails = FindTrack(pos, 2.6)
         local place, way
+        if derailed and not rails and onRoad(pos.x, pos.z) then rails = FindTrack(pos, 30) end -- not there: back to the track
         if derailed and not rails then
             -- one that left its rails stands where it lies
             local ground = RailsStandHeight(pos.x, pos.z)
