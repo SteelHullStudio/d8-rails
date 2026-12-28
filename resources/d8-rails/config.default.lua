@@ -526,9 +526,11 @@ Config = {
         -- then a wreck is put beside the track (a wagon is taken away, once nothing is in it any more); 0: never
         WreckMinutes = 60,
         -- with a repair tool in hand: Count of Item (0: for nothing) for Percent of health, up to ToolMaxPercent; the rest takes an engine
-        -- repair kit (wagons: a running-gear kit), a wreck both
+        -- repair kit (wagons: a running-gear kit), a wreck both. A car that is at least PickupPercent whole can be picked up, and
+        -- comes out of the bag as new (100: only a whole one).
         Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true,
-            AtStation = 2 }, -- so many times as much at a station
+            AtStation = 2, -- so many times as much at a station
+            PickupPercent = 90 },
         -- a plough on the front (item d8railPlough): breaks blocks so much harder, and lets through this share of the damage from
         -- what stands on the track: blocks, zombies, animals and vehicles, not another train
         Plough = { Force = 1.5, Damage = 0.3 },

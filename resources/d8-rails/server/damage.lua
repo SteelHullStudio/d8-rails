@@ -14,7 +14,7 @@ local STANDARD = {
 local PLOUGH = { Force = 1.5, Damage = 0.3 }
 local DERAILED = { Percent = 0.6, BlowPercent = 0.8 }
 local BLAST = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 }
-local REPAIR = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true, AtStation = 2 }
+local REPAIR = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true, AtStation = 2, PickupPercent = 90 }
 
 --- One setting of Config.Damage, or what it is when it is not there.
 function RailsDamageSet(key)
@@ -715,6 +715,19 @@ function RailsWearInfo(trainId, index)
     local health, top = RailsCarHealth(trainId, index)
     if not health or health >= top then return nil end
     return floor(health / top * 100), health <= 0
+end
+
+--- Is this car too worn to be picked up? nil: no, else why. Once it is in a bag its wear is gone, so it has to be nearly
+--- whole; where there are no kits, as whole as the tool makes it.
+function RailsTooWorn(trainId, index)
+    local percent, wreck = RailsWearInfo(trainId, index)
+    if not percent then return nil end
+    if wreck then return 'It is a wreck: repair it first.' end
+    local need = min(100, part('Repair', REPAIR, 'PickupPercent'))
+    if part('Repair', REPAIR, 'Tool') and not part('Repair', REPAIR, 'Kit') then need = min(need, part('Repair', REPAIR, 'ToolMaxPercent')) end
+    local health, top = RailsCarHealth(trainId, index)
+    if health / top * 100 >= need - 0.01 then return nil end
+    return ('It is damaged (%d%%): repair it to %d%% first.'):format(percent, need)
 end
 
 exports('SetTrainPlough', function(trainId, fitted, index)
