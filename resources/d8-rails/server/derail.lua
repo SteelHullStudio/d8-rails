@@ -188,7 +188,16 @@ local function run()
     running = true
     CreateThread(function()
         local ms = math.max(50, math.min(250, num((Config.Collision or {}).TickMs, 100)))
-        repeat Wait(ms) until not RailsDerailStep(GetGameTimer())
+        local ok, more
+        repeat
+            Wait(ms)
+            -- whatever goes wrong with one of them: the others go on, and so does the next one that leaves its rails
+            ok, more = pcall(RailsDerailStep, GetGameTimer())
+            if not ok then
+                print('[d8-rails] derailment: ' .. tostring(more))
+                more = next(sliding) ~= nil
+            end
+        until not more
         running = false
     end)
 end
@@ -215,11 +224,11 @@ AddEventHandler('trainDerailed', function(trainId, kmh)
     local t = { since = GetGameTimer(), began = wreck.seconds, total = wreck.total, hits = wreck.hits, at = 1, hurt = {}, riders = {}, driver = st and st.driver }
     sliding[trainId] = t
     measure(trainId, t)
+    run()
     for source in pairs(inside(trainId)) do
         local p = GetPlayer(source)
         if p then t.riders[p.entityId] = true end -- who is thrown out or jumps is not run over by their own train
         hurt(source, trainId, kmh or 0, t)
     end
     onTop(trainId, t, kmh or 0)
-    run()
 end)
