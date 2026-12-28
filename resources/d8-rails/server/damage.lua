@@ -136,12 +136,21 @@ end
 
 local ignite
 
---- Hurts a car. opts: { cause, by, car, quiet = the driver is not told, more = more of its cars follow at once }. Its
---- health after it, or nil and why not.
+-- What it did to the whole train: how much that still pulls, and with a dead engine its throttle is closed.
+local function settle(trainId)
+    again(trainId)
+    local _, _, brake, _, reverse, handbrake = D8Rails.Motion(trainId)
+    if brake and RailsEngineShare(trainId) <= 0 then
+        SetTrainControl(trainId, { throttle = 0, brake = brake, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false })
+    end
+end
+
+--- Hurts a car. opts: { cause, by, car, quiet = the driver is not told, more = more of its cars follow at once, and then
+--- settle }. Its health after it, or nil and why not.
 function RailsDamageTrain(trainId, amount, opts)
     opts = type(opts) == 'table' and opts or {}
     if not on() then return nil, 'damage to trains is switched off' end
-    local car, index, live = pick(trainId, tonumber(opts.car))
+    local car, index = pick(trainId, tonumber(opts.car))
     if not car or not car.id then return nil, 'no such train' end
     amount = floor(asked(trainId, index, tonumber(amount) or 0, opts.cause, opts.by) * C('TrainDamageScale') + 0.5)
     local rec, top = RailsCar(car), most(car)
@@ -162,11 +171,7 @@ function RailsDamageTrain(trainId, amount, opts)
         end
         if now == 3 then TriggerEvent('d8-rails:trainDisabled', trainId, index) end
     end
-    if not opts.more then again(trainId) end
-    if not opts.more and RailsEngineShare(trainId) <= 0 and live.cars then
-        local _, _, brake, _, reverse, handbrake = D8Rails.Motion(trainId)
-        SetTrainControl(trainId, { throttle = 0, brake = brake or 0, reverse = reverse == true, handbrake = handbrake == true, cruiseKmh = false })
-    end
+    if not opts.more then settle(trainId) end
     return rec.health
 end
 
@@ -311,8 +316,9 @@ AddEventHandler('trainDerailed', function(trainId, kmh)
     -- while it slides on, what became of it is told when it lies still (server/derail.lua)
     local slides = type(GetTrainWreck) == 'function' and GetTrainWreck(trainId) ~= nil
     for i = 1, count do
-        offTheRails(trainId, i, kmh, part('Derailment', DERAILED, 'Percent'), { by = st and st.driver, quiet = slides, more = i < count })
+        offTheRails(trainId, i, kmh, part('Derailment', DERAILED, 'Percent'), { by = st and st.driver, quiet = slides, more = true })
     end
+    if count > 0 then settle(trainId) end
 end)
 --- A car beside its rails gets a blow (server/derail.lua): kmh is how hard.
 function RailsDerailBlow(trainId, index, kmh, by)
