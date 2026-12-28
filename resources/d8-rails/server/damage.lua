@@ -153,7 +153,7 @@ local function settle(trainId)
 end
 
 --- Hurts a car. opts: { cause, by, car, quiet = the driver is not told, more = more of its cars follow at once, and then
---- settle }. Its health after it, or nil and why not.
+--- settle, leave = so much of its health it keeps in any case }. Its health after it, or nil and why not.
 function RailsDamageTrain(trainId, amount, opts)
     opts = type(opts) == 'table' and opts or {}
     if not on() then return nil, 'damage to trains is switched off' end
@@ -163,9 +163,10 @@ function RailsDamageTrain(trainId, amount, opts)
     local rec, top = RailsCar(car), most(car)
     if rec.wreck or burning[car.id] then return 0 end
     local before = rec.health or top
-    if amount <= 0 then return before end
+    local after = max(min(before, tonumber(opts.leave) or 0), before - amount)
+    if after >= before then return before end
     local stage = stageOf(car, rec)
-    rec.health = max(0, before - amount)
+    rec.health = after
     RailsMarkDirty('trains')
     TriggerEvent('d8-rails:trainDamaged', trainId, index, before - rec.health, rec.health, top, opts.cause, opts.by)
     local st = RailsState.trains[trainId]
@@ -455,9 +456,7 @@ local function blowUp(carId, b)
         for _, i in ipairs({ index - 1, index + 1 }) do
             local other = live.cars[i]
             if other and other.id then
-                local health = RailsCarHealth(trainId, i)
-                local hurt = part('Explosion', BLAST, 'BlockDamage') * size
-                RailsDamageTrain(trainId, C('Chain') and hurt or min(hurt, max(0, (health or 1) - 1)), { cause = 'explosion', by = b.by, car = i })
+                RailsDamageTrain(trainId, part('Explosion', BLAST, 'BlockDamage') * size, { cause = 'explosion', by = b.by, car = i, leave = not C('Chain') and 1 or nil })
             end
         end
     end
