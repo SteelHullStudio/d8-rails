@@ -149,9 +149,9 @@ local function shape(w, set)
     local function add(line, bed, steep)
         local o = { line = line, bed = bed, side = steep == true and set.Steep or steep or set.Slope, blend = steep and 2 or set.Blend }
         local d
-        if not steep and bed == set.Bed and (set.Rough or 0) > 0 then
+        if not steep and bed == set.Bed and (set.Rough or 0) > 0 and not told.rough then
             local ok, got = pcall(w.shape, w, { line = o.line, bed = o.bed, side = o.side, blend = o.blend, rough = set.Rough, banks = set.Cover or nil })
-            if ok then d = got elseif not told.rough then told.rough = true print('railway: straight banks: ' .. tostring(got)) end     -- an older Day8Core
+            if ok then d = got else told.rough = true print('railway: straight banks: ' .. tostring(got)) end     -- an older Day8Core
         end
         d = d or w:shape(o)
         cut, fill = cut + d.cut, fill + d.fill
