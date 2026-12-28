@@ -67,12 +67,18 @@ local function hit(x, y, z, amount)
     return DamageBlocksInRadius(x + 0.5, y + 0.5, z + 0.5, 0.5, max(1, floor(amount)), { respectProtection = C('RespectClaims') })
 end
 
+--- The block that holds this train, as it stands in front of it now: { x, y, z, name, keep = it may not be broken }, or nil.
+function RailsObstacleAt(trainId)
+    local g = gates[trainId]
+    local at = g and tip(trainId, g.way)
+    return at and RailsDist3(at, g.at) <= 2 and g or nil -- (else something else stopped it, before it came there)
+end
+
 --- The train ran into the gate in front of a block: the block takes the blow too. Which way the train went then (1: its
 --- front first, -1: its rear), or false when there was no block; and whether that is one it may not break.
 function RailsObstacleHit(trainId, kmh)
-    local g = gates[trainId]
-    local at = g and tip(trainId, g.way)
-    if not at or RailsDist3(at, g.at) > 2 then return false end -- something else stopped it, before it came there
+    local g = RailsObstacleAt(trainId)
+    if not g then return false end
     local s = seen[trainId] or {}
     if not g.keep then hit(g.x, g.y, g.z, force(trainId, s, kmh * g.way) * (1 - spent(s, GetGameTimer())) * g.soft) end
     TriggerEvent('d8-rails:trainHitBlock', trainId, { x = g.x, y = g.y, z = g.z, name = g.name }, kmh, false)

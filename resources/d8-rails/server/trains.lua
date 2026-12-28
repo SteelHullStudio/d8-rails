@@ -1264,8 +1264,12 @@ AddEventHandler('trainCollided', function(trainId, other, kmh)
     local st = RailsState.trains[trainId]
     if st and st.driver and (kmh or 0) >= 5 then
         if other == -1 then
-            -- Day8Core holds the train at the last bit of track (or a closed gate): it cannot run off the end
-            Notify(st.driver, ('End of the track: the train stopped (%d km/h).'):format(math.floor(kmh or 0)), { type = 'error' })
+            -- Day8Core holds the train at the last bit of track (or a closed gate): it cannot run off the end. What stands on
+            -- the track and does not give way holds it as well (server/obstacles.lua).
+            local block = RailsObstacleAt and RailsObstacleAt(trainId)
+            local text = not block and 'End of the track' or block.keep and 'What stands on the track here may not be broken'
+                or 'What stands on the track is too strong to break'
+            Notify(st.driver, ('%s: the train stopped (%d km/h).'):format(text, math.floor(kmh or 0)), { type = 'error' })
         else
             Notify(st.driver, ('Collision at %d km/h!'):format(math.floor(kmh or 0)))
         end
