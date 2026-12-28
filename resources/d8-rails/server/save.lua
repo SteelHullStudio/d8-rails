@@ -261,8 +261,9 @@ end
 
 --- The health of this car changed, or its plough: that is one row of one train in the save.
 function RailsWearChanged(trainId, carId)
-    local rec = RailsState.cars[carId]
-    if not RailsState.trains[tonumber(trainId) or 0] or rec and rec.persist == false then return end -- not in the save at all
+    local rec, st = RailsState.cars[carId], RailsState.trains[tonumber(trainId) or 0]
+    if RailsLend then RailsLend(carId, rec, st) end
+    if not st or rec and rec.persist == false then return end -- not in the save at all
     if rows[carId] then worn[carId] = true end
     RailsMarkDirty(rows[carId] and 'wear' or 'trains')
 end

@@ -7,6 +7,7 @@
 -- What is somebody's and not in their bag yet: { { name, count, quality, durability, maxDurability }, ... } under their
 -- steam id, and in ':2', ':3' ... when it is long: Day8Core keeps at most 64 KB under one name.
 local OWED = 'd8rails:owed:'
+local LENT = 'd8rails:lent:' -- .. car id -> who put the plough on it, of cars that are not in the save
 local ROWS = 200             -- so many under one name, and so many to a player's game at once
 local MOST = 10000           -- GiveItem gives at most this many at once
 local SCRAP = { resourceScrapIron = 500, resourceMechanicalParts = 10 } -- Config.Damage.Scrap
@@ -15,7 +16,7 @@ local here, dead = {}, {}    -- source -> true: their game can put it in the bag
 local told = {}              -- source -> how many things they know to be kept for them
 local ways = {}              -- steam id -> what is on its way to their bag: { src, number, rows, from, full, cars, laid, ... }
 local number = math.floor(os.time()) -- of the last one that went: each has its own, also after a restart (os.time has a fraction here)
-local closing = false        -- this resource stops: now nothing goes that has to be answered
+local lent = {}              -- car id -> what is kept of it under LENT
 
 local function partOf(owner, n) return OWED .. owner .. (n > 1 and ':' .. n or '') end
 
@@ -79,7 +80,7 @@ end
 -- they want to hear of it, also when nothing changed.
 local function deliver(owner, asked)
     local src = RailsOnline(owner)
-    if not src or not here[src] or dead[src] or closing then return false end
+    if not src or not here[src] or dead[src] then return false end
     local way = ways[owner]
     if way then
         way.asked = way.asked or asked
@@ -131,7 +132,7 @@ RegisterNetEvent('d8-rails:gotBack', { rate = 10, burst = 40, maxBytes = 4096, a
     end
     keep(owner, left)
     way.from = after -- what is before it has been tried
-    if way.from <= #left and not closing then send(src, owner, way, left) else tell(src, way) end
+    if way.from <= #left then send(src, owner, way, left) else tell(src, way) end
 end)
 
 RegisterNetEvent('d8-rails:backHello', { rate = 1, burst = 3, maxBytes = 64 }, function()
@@ -169,12 +170,16 @@ function RailsGiveBack(owed)
         end
     end
     RailsSaveAll(false)
-    for owner, list in pairs(owed) do
-        local src = #list > 0 and RailsOnline(owner)
-        if src and not deliver(owner) and not here[src] and not closing then
-            Notify(src, 'Something of yours was taken off the track and is kept for you: type /railback.', { type = 'info', seconds = 8 })
+    -- A little later: when the server stops a depot may take its trains away first, and then nobody hears the answer.
+    CreateThread(function()
+        Wait(500)
+        for owner, list in pairs(owed) do
+            local src = #list > 0 and RailsOnline(owner)
+            if src and not deliver(owner) and not here[src] then
+                Notify(src, 'Something of yours was taken off the track and is kept for you: type /railback.', { type = 'info', seconds = 8 })
+            end
         end
-    end
+    end)
 end
 
 --- These ploughs were on locomotives that are gone (rec.plough of each): who put one on has it back. One that a script put
@@ -190,22 +195,15 @@ function RailsPloughsBack(ploughs)
     if next(owed) then RailsGiveBack(owed) end
 end
 
---- This resource stops. A train that is not saved, such as one of a depot, does not come back: the ploughs on it do, when it
---- runs again.
-function RailsReturnPloughs()
-    closing = true
-    if not Config.EnablePersistence then return end
-    local ploughs = {}
-    for trainId, st in pairs(RailsState.trains) do
-        for _, c in ipairs((GetTrain(trainId) or {}).cars or {}) do
-            local rec = c.id and RailsState.cars[c.id]
-            if rec and rec.plough and not RailsCarPersists(c, st) then
-                ploughs[#ploughs + 1] = rec.plough
-                rec.plough = nil
-            end
-        end
-    end
-    if #ploughs > 0 then RailsPloughsBack(ploughs) end
+--- The plough on a car that is not saved, such as one of a depot, is kept by itself: after a stop or a crash there is no such
+--- car any more, and who put it on has it back. rec, st: the record of this car and of its train; none: it is gone.
+function RailsLend(carId, rec, st)
+    local who = rec and rec.plough
+    if who == nil and lent[carId] == nil then return end
+    if not RailsIsPlayerId(who) or not Config.EnablePersistence or st and RailsCarPersists({ id = carId }, st) then who = nil end
+    if lent[carId] == who then return end
+    lent[carId] = who
+    if who then SetResourceKvp(LENT .. carId, who) else DeleteResourceKvp(LENT .. carId) end
 end
 
 -- A car is gone: what was in it comes on the list of its owner in owed (without one: of `taker`), and that list is returned.
@@ -386,3 +384,13 @@ CreateThread(function()
         Wait(600000)
     end
 end)
+
+-- The ploughs that were on such cars when the server stopped. Before anything else: the first cars of now may have their ids.
+if Config.EnablePersistence then
+    local ploughs = {}
+    for _, key in ipairs(GetResourceKvpKeys(LENT) or {}) do
+        ploughs[#ploughs + 1] = GetResourceKvp(key)
+        DeleteResourceKvp(key)
+    end
+    RailsPloughsBack(ploughs)
+end

@@ -199,6 +199,7 @@ function RailsSetCarInfo(carId, info)
     if info.persist ~= nil then rec.persist = info.persist == true end
     if info.managed ~= nil then rec.managed = info.managed == true or nil end
     if info.meta ~= nil then rec.meta = info.meta or nil end
+    if RailsLend then RailsLend(carId, rec, RailsState.trains[findCar(carId)]) end
     RailsMarkDirty('trains')
     return true
 end

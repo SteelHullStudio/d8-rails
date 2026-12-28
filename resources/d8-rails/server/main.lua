@@ -444,7 +444,6 @@ end)
 AddEventHandler('onResourceStop', function(name)
     if name ~= RES_NAME then return end
     if RailsReturnLeaving then RailsReturnLeaving() end
-    if RailsReturnPloughs then RailsReturnPloughs() end
     RailsSaveAll(true)
 end)
 

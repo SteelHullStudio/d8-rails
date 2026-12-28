@@ -217,6 +217,7 @@ function RailsDeleteTrainInternal(trainId)
         if c.id and RailsState.cars then
             local rec = RailsState.cars[c.id]
             RailsState.cars[c.id] = nil
+            if RailsLend then RailsLend(c.id) end
             if rec and rec.storage and RailsDropStore then RailsDropStore(rec.storage) end
             if rec and rec.plough then
                 ploughs = ploughs or {}
