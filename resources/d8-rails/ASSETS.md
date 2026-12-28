@@ -73,8 +73,7 @@ ground. Closed, the 4.3 m arm lies along +X at 1.05 m height.
 - Empties `Snd_Bell` (at the bell on top) and `Light_Warn` (at the lamps, facing -Z).
 - Animator states `Open` (default), `Closing` (3 s, then goes to `Closed` by itself), `Closed`, `Opening` (3 s, then
   `Open`).
-- The lamps share the `Lamp` material, so they light warm white. If they must be red, give the word and they get their
-  own material name.
+- The lamps share the `Lamp` material, so they light warm white.
 
 ## Loco_Shunter (d8rails_rolling)
 A small diesel shunter: long engine hood in front, cab, short hood behind. 8.2 m over the coupler faces, 2.6 m wide,
@@ -118,7 +117,7 @@ A side-tipping mine cart, 3.56 m over the coupler faces. Same pivot rule as the 
 - `Coupler_F`, `Coupler_R` at (0, 0.8, ±1.78), `Cam_3P`.
 - Animator layer 0: `Idle`, `Tip` (1.6 s), `Untip` (1.4 s).
 
-## Additional rolling stock (d8rails_rolling)
+## Additional rolling stock (d8rails_rolling_extra)
 All rolling stock shares the same metre-gauge track height (`y = 0.20`), coupler height (`0.80 m`) and bogie/wheel naming so every vehicle couples cleanly and runs on the same Day8Core rail physics.
 
 | Prefab | Type | Length | Bogie | Wheel R | Highlights |
@@ -169,7 +168,7 @@ together. A lamp is a material of its own (`LampA`, `LampB` red, `LampG` green) 
 The cabinets beside a crossing and a signal are the game's own (`utilityElectricalBox_01Prefab`).
 
 ## At a station and a tunnel (data/railside.glb)
-Made by a script out of boxes and round bars, with one small picture for all colours. `Portal` and `Wings` (the walls along the cutting before it)
+One small picture holds all colours. `Portal` and `Wings` (the walls along the cutting before it)
 stand at the place where the ground closes over the line, looking out of the tunnel, for a hole of 6 by 6 m. On a platform, with the floor at 0:
 `Lamp` (`LampW` white), `Bench`, `Shelter`, `Clock` with its hands `HandH` and `HandM`.
 
@@ -201,7 +200,7 @@ materials, so the meshes are mapped in world scale (metal 1.2 m, ballast 1.5 m, 
 once the game has loaded something that uses it; the loader retries on the next spawn.
 
 Track pieces use the same three materials on every prefab (GPU instancing is on), so pieces batch per material.
-That is three materials on LOD0 where the brief asked for one or two: the price of using the game's own textures.
+That is three materials on LOD0: the price of using the game's own textures.
 
 ## Numbers
 Triangle counts per LOD are in `data/pieces.json` (`tris`) and in `data/validate_report.txt`.

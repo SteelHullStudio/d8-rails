@@ -1,10 +1,16 @@
 # d8-rails
 
-Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.nl/): track and switches you build yourself, crossing barriers, a diesel locomotive to drive and mine carts that carry cargo.
+Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.nl/): track and switches you build yourself, level crossings, stations, three locomotives to drive, and wagons for cargo, for people and with guns on them. A server that makes its own world can have a whole railway laid into it.
 
 **More about it:** https://day8.steelhullstudio.nl/resources/r/6-d8-rails-railways
 
-Standalone buildable railway resource for **7 Days to Die 3.5** on **Day8Core (0.7.258+)**.
+**Download:** [Nexus Mods, on the Day8 Addons page](https://www.nexusmods.com/7daystodie/mods/3126) · [CurseForge](https://www.curseforge.com/sdtd/mods/day8-railways) · [GitHub releases](https://github.com/SteelHullStudio/d8-rails/releases)
+
+**Needs:** 7 Days to Die 3.5 and **Day8Core 0.7.258 or newer**. Damage to trains needs Day8Core 0.7.258: on an older one a train that waits where two tracks cross is damaged again and again.
+
+**Coming from 0.4.1?** Trains are twice as fast now, and they break things and wear: see *Updating from 0.4.1* below.
+
+Questions, bugs and ideas: [issues](https://github.com/SteelHullStudio/d8-rails/issues) or the [Day8 forum](https://day8.steelhullstudio.nl/forum/).
 
 Includes custom metre-gauge track pieces, 2-way and 3-way switches, crossing barriers, three drivable locomotives (Diesel Shunter, Heavy Freight Locomotive, Armored Motor Railbus), four cargo wagons (Mine Cart, Flatbed Cargo Wagon, Freight Boxcar, Fuel Tanker Wagon), two crew/passenger wagons (Armored Passenger Coach, Armored Observation Caboose), two armed wagons (Armored Gun Wagon, Heavy Rail Cannon Wagon), and repairable locomotive wrecks.
 
@@ -28,12 +34,34 @@ Admins can spawn any consist with `/railspawn <car1> [car2 ...]`, e.g. `/railspa
 
 ## Installation
 
-1. Copy `resources/d8-rails` into your server's `resources/` folder.
+1. Copy `resources/d8-rails` from the download into your server's `resources/` folder.
 2. Add `ensure d8-rails` to your `day8.cfg`.
-3. Start the server. On first start, Day8 generates `resources/d8-rails/config.lua` from `config.default.lua` (updates never overwrite your `config.lua`).
-4. Clients using the Day8 Launcher download the asset bundles (`data/*.unity3d`), icons, and NUI files automatically.
+3. Start the server. On the first start Day8 makes `resources/d8-rails/config.lua` for your own settings: a short file, in which you only put what you want to change. Everything else is as in `config.default.lua`. Updates never touch your `config.lua`.
+4. Players install nothing: the Day8 Launcher gets the models, sounds, icons and pages when they join (about 100 MB, once).
+
+## Updating from 0.4.1
+
+Update Day8Core to 0.7.258 or newer first, then put the new `d8-rails` over the old one. Everything players have stays: track, switches, barriers, stations, trains with their owners, cargo and fuel. So does your `config.lua`; no setting has another name. This is different:
+
+- **Every train does 80 km/h.** It was 40 for the shunter, 58 and 65 for the other two. The curves of 6 m that players lay hold a train up to 44 km/h; one that takes them faster leaves the rails. The bar in the cab says TOO FAST in time, with the speed to go down to. As slow as it was:
+
+```lua
+Config.Locomotive.MaxSpeedKmh = 40
+Config.Locomotives.freightloco.MaxSpeedKmh = 58
+Config.Locomotives.railcar.MaxSpeedKmh = 65
+Config.MineCart.MaxSpeedKmh = 45
+```
+
+- **Trains break what stands on the track, and wear.** Before, they went through blocks. Now a block across the line is broken, or it stops the train: in a land claim always. Look along your lines once. Plates that lie flat between the rails are not in the way. Running into the end of the track, another train or a wall costs health, and a locomotive that has none left burns and explodes. `Config.Damage.Enabled = false` switches all of it off.
+- **A damaged car is repaired before it can be picked up**: 90 % of its health has to be there (`Damage.Repair.PickupPercent`).
+- **From 81 km/h a train leaves the rails**, on a straight as well. That only happens downhill, when nobody brakes. `Config.Physics.DerailKmh = 0`: never.
+- **A `config.lua` with the whole list of settings in it**, as Day8Core made it before 0.7.190, keeps its old speeds. Take the `MaxSpeedKmh` lines out of it for 80 km/h.
+- **A railway in the world itself stays as it was made.** The level crossings with arms, the signals, the viaducts over highways and the grey bed come with a new world.
+- Players get about 23 MB of new models, once.
 
 ## Configuration (`config.lua`)
+
+Put what you want to change in `config.lua`, for example `Config.Damage.Explode = false`; a number, `true`, `false` or a text can also stand in `day8.cfg`, as `d8-rails.Damage.Explode false`. `config.default.lua` says of every setting what it does.
 
 All gameplay layers can be tuned or individually disabled so roleplay frameworks (such as `orp-railways`) can depend on `d8-rails` for bundles, track/car registrations, and train mechanics while replacing vanilla recipes, loot, traders, or wrecks:
 
@@ -49,7 +77,8 @@ All gameplay layers can be tuned or individually disabled so roleplay frameworks
 - `BarrierRange` (`25.0`): distance (metres) from the locomotive front to toggle crossing barriers from the cab.
 - `Crossings`: level crossings that work by themselves (barriers of kind `road`). Lamps and bell `Warn` (`20`) seconds before the train at its real speed and at least `WarnMetres` (`60`) before it, arms down after `Arm` (`5`) seconds, down at the latest `Closed` (`8`) seconds before the train, up `Open` (`3`) seconds after the last wagon. An arm waits for a player or a vehicle under it, and goes up again for a vehicle on the rails. `Power = false`: dead and silent.
 - `Electric`: barriers players place and switches work by themselves while they are connected to electricity, else by hand. Connected: a wired power block with power within `Reach` (`4`) metres, such as an electric wire relay or the Railway Switch Control Box. It works with the game's own power, Day8's grid and blocks of mods on either. With power a barrier follows the trains, a switch sets itself for a train that comes out of a branch, and both can be worked from the cab or a control box. Without it a barrier shut by hand stops trains, and the driver has to get out (`RemoteNeedsPower = false`: not).
-- `Locomotive` / `MineCart` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap.
+- `Locomotive` (the shunter) / `Locomotives` (the other two) / `MineCart` / `Wagons` / `Physics`: speeds, mass, traction, braking, fuel consumption (`ammoGasCan`), derailment, and coupling gap. A train goes as fast as the slowest car in it.
+- `GunWagon` / `CannonWagon`: how fast and how far they shoot, what a hit does, which ammo they take, and whether they damage blocks.
 - `Physics.DerailAccel` (`25.0`): how hard a train may be pushed sideways in a curve before it derails. In the 6 m curves 6 is 21 km/h, 14 is 33 km/h and 25 is 44 km/h. `Physics.Derail = false`: never.
 - `Physics.WarnSeconds` (`2.5`): the bar in the cab says TOO FAST with the speed to go down to, before a curve that does not hold the train (40 km/h for the 6 m curves) and before the end of the track, so many seconds before the driver has to brake for it. `0`: not.
 - `Derailment`: what happens to a train that leaves the rails. See *When a train leaves the rails*.
@@ -260,6 +289,8 @@ Then `F` at the cab enters the locomotive, `Space` releases the handbrake and `W
 
 ### In the cab
 
+The bar at the bottom shows speed, throttle, brake, fuel and how much of the locomotive is whole. When the train is too fast for what comes, a narrow curve or the end of the track, it says TOO FAST with the speed to go down to, in time to brake for it (`Physics.WarnSeconds`).
+
 `V` switches between the camera outside, which turns around the locomotive, and first person at the driver's place. In a bend the view turns along with the train and you can look around freely. The driver stands at the controls with both hands on the levers, for everyone near, so there is nothing in hand and no crosshair while driving. `Config.CabView` sets it:
 
 - `Eye` (`{ x = 0.24, y = 0.05, z = 0.26, pitch = 2 }`): the eyes in first person, in metres right, up and forward of the driver's place, and how many degrees down they look at the start.
@@ -318,9 +349,9 @@ Cargo in a mine cart survives a restart or a crash and is never doubled by one. 
 
 ### Damage, breakdowns and repairs (`Config.Damage`)
 
-On by default; `Damage.Enabled = false` switches all of it off, and then nothing of it runs: there is no recipe for the plough either (who has one keeps it), and nothing is laid on the line of a new world. Every setting can also be set in `day8.cfg`, for example `d8-rails.Damage.Explode false`.
+On by default; `Damage.Enabled = false` switches all of it off, and then nothing of it runs: there is no recipe for the plough either (who has one keeps it), and nothing is laid on the line of a new world.
 
-This needs Day8Core 0.7.258. An older one tells of a new collision each time a train that waits where two tracks cross tries to go on, and each of those is a blow: update the core first, or set `Damage.ToTrain = false` until then. The log of the server says so as well.
+Damage to trains needs Day8Core 0.7.258: on an older one a train that waits where two tracks cross is damaged again and again. Update the core first, or set `Damage.ToTrain = false` until then. The log of the server says so as well.
 
 **What stands on the track.** A train breaks what it can: `speed x BlockDamagePerKmh` for a train of 20 t, more for a heavy one. A car wreck, a fence or a tree flies apart and slows the train down a little; a boulder, a wall of concrete or steel stops it hard (`Hard` says how much stronger than its health a material is). A plate that lies flat between the rails is lower than they are, so trains go over it and leave it whole: lay a crossing of your own with them (`Flat` names the shapes). It goes through grass, bushes and crops as everybody does: they stay, and an overgrown track costs the server no more than a clean one. What it breaks takes a share of its force until it has slowed down, so a wall several blocks thick holds a train that a single one would not. What stands in a land claim, a protected area or at a trader stays whole: the train stops in front of it, without damage (`RespectClaims`). The track itself, its bed, bridges, tunnels and platforms are never damaged, and a door or gate over the track is left alone. This needs a Day8Core with `GetTrainObstacles`; with an older one trains go through blocks, as before.
 
@@ -388,7 +419,10 @@ All bindings can be rebound in the Day8 key settings (keyboard + controller supp
 
 ### Commands
 
-- **Player**: `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`, `/railcart`, `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railback`, `/railstation undo|remove|name <text>|list`, `/rerail`
+- **Trains**: `/railcart` (puts a mine cart on the track), `/railcouple`, `/railuncouple [afterCar]`, `/railrefuel`, `/railstorage`, `/railpickup`, `/railride` and `/railseat` (get in as a passenger, another seat), `/railturret` (man the turret of a weapon wagon), `/railplough` (fits a plough or takes it off), `/rerail` (puts a train back on the track)
+- **What is yours**: `/railshare [player]`, `/railunshare <player>`, `/railfree`, `/railback`
+- **Track**: `/railcomplete`, `/railbuild [prefab]`, `/railplace`, `/railnext`, `/railprev`, `/railrot`, `/railsnap`, `/railremove`
+- **Stations**: `/railstation undo|remove|name <text>|list`
 - **Staff (admins and the ace `d8-rails.staff`)**: `/railtow [train] [away]`
 - **Admin (restricted)**: `/railspawn [shunter] [minecart]`, `/railswitch <pieceId> [branch]`, `/railcrossing <number|near|all> [seconds]` (closes a level crossing without a train), `/railderail [train]` (the train you drive, or the one with this number, leaves its rails as it goes now; Day8Core 0.7.257), `/railwreck [rusted|noaxle|derailed]`, `/railwreck remove` (the nearest wreck within 10 m)
 
@@ -408,7 +442,7 @@ Other resources can call `exports['d8-rails']:<Name>(...)`:
 | Export | Description |
 |---|---|
 | `GetTrackDefinitions()` | Returns registered track piece definitions (`prefab`, `item`, `label`, `kind`, `model`, `branches`, `length`). |
-| `GetCarDefinitions()` | Returns registered rail car definitions (`shunter`, `minecart`). |
+| `GetCarDefinitions()` | Returns the registered rail car definitions, by type (`shunter`, `minecart`, ...). |
 | `GetPiecesData()` | Returns decoded `data/pieces.json` table. |
 | `SpawnManagedTrain(consist, trackPos, options)` | Spawns a train, initializes fuel & mine cart storage, and persists it (unless `options.persist == false`). Returns `trainId, err`. When a train with the same cars already stands with its front there, returns that one: `trainId, nil, true` (`options.reuse = false` always spawns a new one). Players cannot pick its cars up as items, also not after coupling and uncoupling, unless `options.managed = false`. |
 | `DeleteManagedTrain(trainId)` | Unseats any driver, cleans up state, and removes the train. |
@@ -461,6 +495,7 @@ Stations:
 - `d8-rails:trainDeleted(trainId)`
 - `d8-rails:driverEntered(source, trainId)`
 - `d8-rails:driverExited(source, trainId)`
+- `d8-rails:passengerEntered(source, trainId, carIndex, seat)` and `d8-rails:passengerExited(source, trainId, carIndex)`; the same for who mans a turret: `d8-rails:gunnerEntered(source, trainId, carIndex)`, `d8-rails:gunnerExited(source, trainId, carIndex)`
 - `d8-rails:trainDamaged(trainId, car, amount, health, maxHealth, cause, driver)`: `cause` is `block`, `train`, `track`, `derailed`, `vehicle`, `zombie`, `animal`, `explosion` or what a script said
 - `d8-rails:trainDisabled(trainId, car)`: the engine gave out; `d8-rails:trainDestroyed(trainId, car, driver)`; `d8-rails:trainRepaired(trainId, car, health, maxHealth, source, gained)`: `source` is the player who did it, if one did
 - `d8-rails:obstaclePlaced(pos, name)`: something was laid on the line on purpose (`World.Obstacles`)

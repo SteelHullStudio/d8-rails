@@ -1,5 +1,6 @@
 -- d8-rails: default configuration.
--- Server owners: edit config.lua (generated from this file on first start and never overwritten by updates).
+-- Server owners: put what you want to change in config.lua, for example  Config.Locomotive.MaxSpeedKmh = 40
+-- That file is yours: updates never touch it. Everything that is not in it is as it stands here.
 -- Roleplay frameworks (such as orp-railways) can disable vanilla recipes, loot, traders or wrecks here while
 -- reusing the track/car registrations, bundles and exports of d8-rails.
 
@@ -485,7 +486,7 @@ Config = {
     -- =========================================================================
     -- Damage: trains break what stands on the track, wear, break down, burn and can be repaired
     -- =========================================================================
-    -- Every setting can also be set in day8.cfg, as d8-rails.Damage.<name>.
+    -- A number, true, false or a text can also stand in day8.cfg, as d8-rails.Damage.<name>.
     Damage = {
         -- false: nothing of this runs, trains go through blocks and never wear. There is no recipe for the plough then, and
         -- World.Obstacles lays nothing on the line.

@@ -2,7 +2,7 @@
   "$schema": "https://day8.steelhullstudio.nl/schemas/day8-resource.schema.json",
   "page": 6,
   "name": "d8-rails (Railways)",
-  "summary": "Buildable railway with a diesel shunting locomotive, mine cart storage, switches, crossing barriers and repairable wrecks.",
+  "summary": "Lay track, switches and stations, drive three locomotives with cargo, passenger and gun wagons, and let new worlds come with a railway of their own.",
   "category": "vehicles",
   "kind": "resource",
   "tags": [
@@ -14,9 +14,11 @@
   ],
   "version": "release",
   "game_version": "3.5",
+  "day8_version": "0.7.258",
   "description": "README.md",
   "pictures": [],
   "links": {
+    "nexus": "https://www.nexusmods.com/7daystodie/mods/3126",
     "curseforge": "https://www.curseforge.com/sdtd/mods/day8-railways",
     "github": "https://github.com/SteelHullStudio/d8-rails"
   }
