@@ -621,7 +621,7 @@ end
 local function split(source, trainId, splitAt)
     local newId, err = UncoupleCars(trainId, splitAt)
     if not newId then
-        Notify(source, 'Uncouple failed: ' .. tostring(err), { type = 'error' })
+        Notify(source, 'Not uncoupled: ' .. tostring(err) .. '.', { type = 'error' })
         return false
     end
     for _, tid in ipairs({ trainId, newId }) do
@@ -678,7 +678,7 @@ local function doCouple(source)
 
     local ok, err = CoupleCars(trainA, trainB)
     if not ok then
-        Notify(source, 'Couple failed: ' .. tostring(err))
+        Notify(source, 'Not coupled: ' .. tostring(err) .. '.', { type = 'error' })
         return
     end
     Notify(source, 'Coupled cars together.')
