@@ -139,9 +139,14 @@ RegisterNetEvent('d8-rails:cartStorageData', function(payload)
             PlayModelAnimation(obj, 'DoorR_Open', { layer = 1 })
         end
     end
-    -- what this game shows is newer than the server's word when the player just pressed the button
-    local tipped = payload.tippable ~= false and RailsTipped(payload.trainId, payload.carIndex) or false
-    payload.tipped = tipped
+    -- what this game shows is newer than the server's word when the player just pressed the button; where it does not know
+    -- (a train of another resource) the server's word counts
+    if payload.tippable == false then
+        payload.tipped = false
+    else
+        local tipped = RailsTipped(payload.trainId, payload.carIndex)
+        if tipped ~= nil then payload.tipped = tipped end
+    end
     activeCart.tipped = payload.tipped
     SetNuiFocus(true, true)
     SendNUIMessage({
