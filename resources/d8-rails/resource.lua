@@ -51,6 +51,7 @@ server_scripts {
     'server/obstacles.lua',
     'server/lineobstacles.lua',
     'server/derail.lua',
+    'server/ahead.lua',
     'server/look.lua',
     'server/passengers.lua',
     'server/turrets.lua',

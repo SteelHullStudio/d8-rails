@@ -1385,6 +1385,7 @@ function tellHud(source, trainId)
     if st.back then reverse = not reverse end
     local fuel, most, minutes = st.fuel or 0, st.maxFuel or 1000, RailsFuelMinutes(st)
     local lights, health = st.lights == true, RailsDriverWear and RailsDriverWear(st.driverCarId)
+    local slow = RailsSlowTo and RailsSlowTo(trainId) -- for what comes (server/ahead.lua)
     if RailsGameReads and RailsGameReads(source) then
         -- as the bar shows them: whole percents and minutes
         local percent = math.floor((most > 0 and fuel / most or 0) * 100 + 0.5)
@@ -1392,9 +1393,9 @@ function tellHud(source, trainId)
         local last, now = hudSent[source], GetGameTimer()
         if last and now - last.at < 5000 and last.train == trainId and last.percent == percent and last.left == left
             and last.empty == (fuel <= 0) and last.reverse == reverse and last.lights == lights and last.derailed == derailed
-            and last.count == count and last.health == health then return end
+            and last.count == count and last.health == health and last.slow == slow then return end
         hudSent[source] = { at = now, train = trainId, percent = percent, left = left, empty = fuel <= 0, reverse = reverse,
-            lights = lights, derailed = derailed, count = count, health = health }
+            lights = lights, derailed = derailed, count = count, health = health, slow = slow }
     end
     TriggerClientEvent('d8-rails:hud', source, {
         trainId = trainId,
@@ -1411,8 +1412,10 @@ function tellHud(source, trainId)
         derailed = derailed,
         cars = count,
         health = health,
+        slow = slow,
     })
 end
+RailsTellHud = tellHud
 
 -- Driver HUD telemetry loop: once a second, and four times when a driver's game does not read speed and controls from the
 -- train itself. (Getting in and the lights are told at once.)

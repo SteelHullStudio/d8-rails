@@ -47,6 +47,9 @@ Config = {
         -- Maximum lateral acceleration (m/s^2) before a train derails in a curve.
         -- In the 6 m curves: 6 = 21 km/h, 14 = 33 km/h, 25 = 44 km/h. A curve of 20 m or wider holds a train at 80 km/h.
         DerailAccel = 25.0,
+        -- The bar in the cab says TOO FAST, with the speed to go down to, before a curve that does not hold the train and before
+        -- the end of the track: so many seconds before the driver has to brake. 0: not.
+        WarnSeconds = 2.5,
         -- A train that goes this fast (km/h) leaves the rails, on a straight as well. Its engine never gets it there: MaxSpeedKmh
         -- is what that can do. A slope does, when nobody brakes. 0: never, and then no train goes over MaxSpeedKmh.
         -- (Day8Core 0.7.256 or newer; before that it works as 0.)

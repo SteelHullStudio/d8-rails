@@ -108,6 +108,8 @@
         badgeHealth.classList.toggle('hidden', data.health === undefined || data.health === null);
         badgeHealth.textContent = `${data.health}% WHOLE`;
         badgeFast.classList.toggle('hidden', !data.tooFast);
+        // for a curve or the end of the track: how fast it may go there
+        badgeFast.textContent = typeof data.tooFast === 'number' ? `TOO FAST: ${data.tooFast} KM/H` : 'TOO FAST';
     }
 
     function renderBuild(visible, data) {

@@ -40,8 +40,10 @@ function RailsHudUpdateCab(reverse)
     -- as whole numbers on the bar
     local v, t, b, c = kmh + 0.5, throttle * 100 + 0.5, brake * 100 + 0.5, cruise + 0.5
     v, t, b, c = v - v % 1, t - t % 1, b - b % 1, c - c % 1
-    -- past what the engine can do: downhill, and close to leaving the rails
-    local fast = TOO_FAST > 0 and kmh >= TOO_FAST and not derailed
+    -- faster than what comes allows (a number: how fast that is), or past what the engine can do: downhill, and close to
+    -- leaving the rails
+    local slow, fast = told.slow, false
+    if derailed then fast = false elseif slow and kmh > slow then fast = slow elseif TOO_FAST > 0 and kmh >= TOO_FAST then fast = true end
     if not again and s.v == v and s.t == t and s.b == b and s.c == c and s.look == toldLook
         and s.reverse == reverse and s.handbrake == handbrake and s.derailed == derailed and s.fast == fast then return end
     s.fast, s.v, s.t, s.b, s.c, s.look, s.reverse, s.handbrake, s.derailed = fast, v, t, b, c, toldLook, reverse, handbrake, derailed
@@ -66,8 +68,8 @@ function RailsHudShowCab(data)
         if lights ~= nil then data.lights = lights end
         local full = (told.maxFuel or 0) > 0 and (told.fuel or 0) / told.maxFuel or 0
         local minutes = tonumber(told.fuelMinutes)
-        toldLook = ('%d|%.0f|%s|%s|%s'):format(told.trainId or 0, full * 100,
-            minutes and (minutes < 1 and '<1' or ('%.0f'):format(minutes)) or '-', tostring(told.lights) .. tostring(told.health), tostring(told.derailed))
+        toldLook = ('%d|%.0f|%s|%s|%s|%s'):format(told.trainId or 0, full * 100,
+            minutes and (minutes < 1 and '<1' or ('%.0f'):format(minutes)) or '-', tostring(told.lights) .. tostring(told.health), tostring(told.derailed), tostring(told.slow))
         return RailsHudUpdateCab()
     end
     shownAt, reverser = nil, nil
