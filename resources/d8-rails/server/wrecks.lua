@@ -31,6 +31,9 @@ function RailsSpawnWreck(def)
         repairedAt = nil,
         owner = def.owner, -- a player's first wreck: only for them, their friends and staff
         first = def.first,
+        car = def.car, -- the locomotive it was, when a train was destroyed (damage.lua)
+        burnt = def.burnt,
+        plough = def.plough, -- it has one on, and keeps it when it is repaired
     }
 
     RailsAddPoint('d8rails:wreck:' .. tostring(def.id), {
@@ -149,10 +152,13 @@ local function repairWreck(source, wreckId)
 
                     RailsRemoveWreck(wreckId)
                     -- the kits pay for a new locomotive, even when an older one stands on the same spot
-                    local trainId, spawnErr = RailsSpawnTrainInternal({ 'shunter' }, tp, {
-                        owner = GetPlayerSteamId(source),
+                    -- one that burnt out stays of who lost it, also when a friend or staff repairs it
+                    local owner = w.burnt and w.owner or GetPlayerSteamId(source)
+                    local trainId, spawnErr = RailsSpawnTrainInternal({ w.car and D8Rails.CarDef(w.car) and w.car or 'shunter' }, tp, {
+                        owner = owner,
                         persist = true,
                         reuse = false,
+                        carInfo = w.plough and { { owner = owner, plough = w.plough } } or nil,
                     })
                     if not trainId then
                         -- Restore wreck and refund both kits if SpawnTrain failed (e.g. track too short).
@@ -166,10 +172,9 @@ local function repairWreck(source, wreckId)
 
                     w.repairedAt = os.time()
                     RailsMarkDirty('wrecks')
-                    if w.first then
-                        RailsFirstWreckDone(w.owner)
-                        RailsSaveAll(false) -- the locomotive is in the save when the wreck leaves it
-                    end
+                    if w.burnt then RailsBurntDone(wreckId) end
+                    if w.first then RailsFirstWreckDone(w.owner) end
+                    if w.first or w.burnt then RailsSaveAll(false) end -- the locomotive is in the save when the wreck leaves it
                     REPAIRING[wreckId] = nil
                     TriggerEvent('d8-rails:wreckRepaired', source, wreckId, trainId)
                     Notify(source, ('Locomotive restored (train #%d)! Press F near the cab to drive.'):format(trainId))
@@ -233,7 +238,9 @@ RegisterCommand('railwreck', function(source, args)
         if not best then SendChatMessage(source, 'railwreck: no wreck within 10 m.') return end
         RailsRemoveWreck(best.id)
         if best.first then RailsFirstWreckDone(best.owner) end
-        SendChatMessage(source, 'Wreck removed.' .. (best.first and '' or ' One from Config.Wrecks is back after a restart; take it out of the list too.'))
+        if best.burnt then RailsBurntDone(best.id) end
+        if best.plough then RailsPloughsBack({ best.plough }) end
+        SendChatMessage(source, 'Wreck removed.' .. ((best.first or best.burnt) and '' or ' One from Config.Wrecks is back after a restart; take it out of the list too.'))
         return
     end
     local modelMap = {

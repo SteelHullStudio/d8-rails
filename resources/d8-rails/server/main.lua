@@ -197,7 +197,7 @@ end
 local function saveWrecks()
     local repaired = {}
     for id, w in pairs(RailsState.wrecks) do
-        if w.repairedAt and not w.first then -- the first ones keep that themselves (firstwreck.lua)
+        if w.repairedAt and not w.first and not w.burnt then -- the first ones keep that themselves (firstwreck.lua)
             repaired[id] = w.repairedAt
         end
     end
@@ -210,7 +210,7 @@ local reported = {}
 -- pause: called in between when there is a lot to write; without it everything is written at once.
 function RailsSaveAll(force, pause)
     if not Config.EnablePersistence then return end
-    for _, part in ipairs({ { 'tracks', RailsSaveTracks }, { 'barriers', RailsSaveBarriers }, { 'trains', RailsSaveTrains }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks }, { 'worldline', RailsSaveWorldSwitches } }) do
+    for _, part in ipairs({ { 'tracks', RailsSaveTracks }, { 'barriers', RailsSaveBarriers }, { 'trains', RailsSaveTrains }, { 'wear', RailsSaveWear }, { 'storage', RailsSaveStorage }, { 'people', RailsSavePeople }, { 'wrecks', saveWrecks }, { 'worldline', RailsSaveWorldSwitches } }) do
         local name, save = part[1], part[2]
         -- the start has not read all of the railway yet: what is saved stays as it is
         local early = RailsState.restoring and (name == 'tracks' or name == 'barriers' or name == 'trains' or name == 'worldline')
@@ -444,6 +444,7 @@ end)
 AddEventHandler('onResourceStop', function(name)
     if name ~= RES_NAME then return end
     if RailsReturnLeaving then RailsReturnLeaving() end
+    if RailsReturnPloughs then RailsReturnPloughs() end
     RailsSaveAll(true)
 end)
 

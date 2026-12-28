@@ -1,4 +1,4 @@
--- d8-rails: standalone buildable railway resource for 7 Days to Die 3.5 on Day8Core (0.7.152+)
+-- d8-rails: standalone buildable railway resource for 7 Days to Die 3.5 on Day8Core (0.7.258+)
 name 'd8-rails'
 version '0.6.0'
 author 'Steel Hull Studio'
@@ -47,6 +47,9 @@ server_scripts {
     'server/firstwreck.lua',
     'server/tow.lua',
     'server/collision.lua',
+    'server/damage.lua',
+    'server/obstacles.lua',
+    'server/lineobstacles.lua',
     'server/derail.lua',
     'server/look.lua',
     'server/passengers.lua',
@@ -94,6 +97,7 @@ client_scripts {
     'client/derail.lua',
     'client/crossings.lua',
     'client/railside.lua',
+    'client/damage.lua',
     'client/stations.lua',
     'client/turrets.lua',
     'client/main.lua',

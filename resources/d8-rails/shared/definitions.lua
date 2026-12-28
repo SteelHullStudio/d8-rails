@@ -275,6 +275,7 @@ D8Rails.Items = {
     KitEngine = 'd8railKitEngine',
     KitRunningGear = 'd8railKitRunningGear',
     StationPlan = 'd8railStationPlan',
+    Plough = 'd8railPlough',
 }
 
 -- Ordered rolling stock type keys (used for registration, build lists and /railspawn help).
@@ -638,6 +639,20 @@ function D8Rails.IsNonSolidBlockName(name)
     return false
 end
 
+local failed, failures = {}, 0
+--- Calls f(...) and gives back its first two answers. An error in it ends nothing: the answer is nil then, and the console
+--- tells each error once. For what goes round for ever: a thread that stops on an error is gone until the next restart.
+function D8Rails.Try(what, f, ...)
+    local ok, a, b = pcall(f, ...)
+    if ok then return a, b end
+    local text = what .. ': ' .. tostring(a)
+    if not failed[text] and failures < 50 then
+        failed[text], failures = true, failures + 1
+        print(text)
+    end
+    return nil
+end
+
 -- How a train is doing at this moment: km/h (negative: it rolls back), throttle, brake, cruise control in km/h (0: off),
 -- reverse, handbrake, derailed, how many cars; nil when it is not there (or this Day8Core cannot tell). For whatever
 -- looks more than once a second: GetTrain makes a table of everything, ten times the work.
@@ -863,17 +878,38 @@ function D8Rails.KeyLabel(key)
     return names[k:upper()] or k:upper()
 end
 
+--- What a worn engine makes of the driver's wish (Config.Damage): share is how much of its power the train has left, best
+--- how much its best engine has, which is how fast it goes. The driver's own game works it out too, so the train does the
+--- same there.
+function D8Rails.WornControl(share, throttle, cruise, best)
+    if share >= 1 then return throttle, cruise end
+    if share <= 0 then return 0, false end
+    local top = (Config.Locomotive and tonumber(Config.Locomotive.MaxSpeedKmh)) or 40
+    best = best or share
+    return throttle * share, cruise and best < 1 and math.min(cruise, top * best) or cruise
+end
+
 -- The prompt for a car from the server's look info. keys = { cab, couple, pickup } labels; canPickupHere: the
 -- player's hand lets right-click pick up (empty, or a rail car item). Returns the text and what the use key does:
 -- 'refuel', 'cab', 'storage' or nil.
-function D8Rails.LookPrompt(info, keys, canPickupHere)
+-- tool: the player holds a repair tool.
+function D8Rails.LookPrompt(info, keys, canPickupHere, tool)
     local parts, use = {}, nil
     keys = keys or {}
     local function add(s) parts[#parts + 1] = s end
     if info.derailed then
-        return 'Derailed  ·  [{key}] Put back on the track', 'rerail'
+        -- where it lies it can be repaired too, with the tool in the hand
+        local left = info.wreck and (info.loco and 'burnt out' or 'wrecked') or info.wear and info.wear .. '%' or nil
+        if left and tool then return 'Derailed, ' .. left .. '  ·  [{key}] Repair' .. (info.wreck and ' (both repair kits)' or ''), 'repair' end
+        return 'Derailed' .. (left and ', ' .. left or '') .. '  ·  [{key}] Put back on the track', 'rerail'
     end
     local label = D8Rails.CarLabel(info.kind)
+    if info.canPlough then return label .. '  ·  [{key}] Fit the plough', 'plough' end
+    -- what is in a wrecked wagon can still be taken out; with the tool in the hand it is repaired
+    local cargo = info.storage and not info.loco and not info.storageReason and not tool
+    if info.wreck and not cargo then return label .. (info.loco and ': burnt out' or ': wrecked') .. '  ·  [{key}] Repair (both repair kits)', 'repair' end
+    if info.wear and tool then return label .. ': ' .. info.wear .. '%  ·  [{key}] Repair', 'repair' end
+    if info.wear then add(info.wreck and 'wrecked' or info.wear .. '% whole') end
     if info.loco then
         if info.occupied then
             if (info.freeSeats or 0) > 0 then

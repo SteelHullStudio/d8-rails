@@ -212,16 +212,22 @@ function RailsDeleteTrainInternal(trainId)
     RailsState.trains[trainId] = nil
     RailsState.carStorageMap[trainId] = nil
     changed(trainId)
+    local ploughs = nil
     for _, c in ipairs(ok and live and live.cars or {}) do
         if c.id and RailsState.cars then
             local rec = RailsState.cars[c.id]
             RailsState.cars[c.id] = nil
             if rec and rec.storage and RailsDropStore then RailsDropStore(rec.storage) end
+            if rec and rec.plough then
+                ploughs = ploughs or {}
+                ploughs[#ploughs + 1] = rec.plough
+            end
         end
     end
     if ok then
         RailsMarkDirty('trains')
         TriggerEvent('d8-rails:trainDeleted', trainId)
+        if ploughs and RailsPloughsBack then RailsPloughsBack(ploughs) end
     end
     return ok
 end
@@ -449,6 +455,8 @@ RegisterNetEvent('d8-rails:control', {
         throttle = 0
         cruiseKmh = false
     end
+    local share, best = RailsEngineShare(trainId)
+    throttle, cruiseKmh = D8Rails.WornControl(share, throttle, cruiseKmh, best)
 
     SetTrainControl(trainId, {
         throttle = throttle,
@@ -1078,6 +1086,9 @@ function RailsCanPickUp(tid, idx, source)
     if RailsHasPassengers and RailsHasPassengers(tid, idx) then return false, 'Passengers are still seated inside.' end
     if RailsHasGunner and RailsHasGunner(tid, idx) then return false, 'Someone is manning the turret.' end
     if math.abs(tonumber(live.speed) or 0) > 0.3 then return false, 'Stop it first.' end
+    local worn = RailsTooWorn(tid, idx)
+    if worn then return false, worn end
+    if rec and rec.plough then return false, 'Take the plough off first (/railplough).' end
     if #live.cars > 1 then return false, 'Uncouple it first (K at the coupling).' end
     if D8Rails.HasStorage(carType) and RailsGetCartStorageItems then
         local items = RailsGetCartStorageItems(tid, idx)
@@ -1260,8 +1271,12 @@ AddEventHandler('trainCollided', function(trainId, other, kmh)
     local st = RailsState.trains[trainId]
     if st and st.driver and (kmh or 0) >= 5 then
         if other == -1 then
-            -- Day8Core holds the train at the last bit of track (or a closed gate): it cannot run off the end
-            Notify(st.driver, ('End of the track: the train stopped (%d km/h).'):format(math.floor(kmh or 0)), { type = 'error' })
+            -- Day8Core holds the train at the last bit of track (or a closed gate): it cannot run off the end. What stands on
+            -- the track and does not give way holds it as well (server/obstacles.lua).
+            local block = RailsObstacleAt and RailsObstacleAt(trainId)
+            local text = not block and 'End of the track' or block.keep and 'What stands on the track here may not be broken'
+                or 'What stands on the track is too strong to break'
+            Notify(st.driver, ('%s: the train stopped (%d km/h).'):format(text, math.floor(kmh or 0)), { type = 'error' })
         else
             Notify(st.driver, ('Collision at %d km/h!'):format(math.floor(kmh or 0)))
         end
@@ -1368,7 +1383,7 @@ function tellHud(source, trainId)
     if not kmh then return end
     if st.back then reverse = not reverse end
     local fuel, most, minutes = st.fuel or 0, st.maxFuel or 1000, RailsFuelMinutes(st)
-    local lights = st.lights == true
+    local lights, health = st.lights == true, RailsDriverWear and RailsDriverWear(st.driverCarId)
     if RailsGameReads and RailsGameReads(source) then
         -- as the bar shows them: whole percents and minutes
         local percent = math.floor((most > 0 and fuel / most or 0) * 100 + 0.5)
@@ -1376,9 +1391,9 @@ function tellHud(source, trainId)
         local last, now = hudSent[source], GetGameTimer()
         if last and now - last.at < 5000 and last.train == trainId and last.percent == percent and last.left == left
             and last.empty == (fuel <= 0) and last.reverse == reverse and last.lights == lights and last.derailed == derailed
-            and last.count == count then return end
+            and last.count == count and last.health == health then return end
         hudSent[source] = { at = now, train = trainId, percent = percent, left = left, empty = fuel <= 0, reverse = reverse,
-            lights = lights, derailed = derailed, count = count }
+            lights = lights, derailed = derailed, count = count, health = health }
     end
     TriggerClientEvent('d8-rails:hud', source, {
         trainId = trainId,
@@ -1394,6 +1409,7 @@ function tellHud(source, trainId)
         lights = lights,
         derailed = derailed,
         cars = count,
+        health = health,
     })
 end
 

@@ -221,6 +221,13 @@ local RECIPES = {
         ingredients = { resourceForgedSteel = 25, resourceMechanicalParts = 24, resourceElectricParts = 16, resourceOil = 6, resourceDuctTape = 6 },
     },
     {
+        item = 'd8railPlough',
+        count = 1,
+        craft_area = 'workbench',
+        craft_time = 60,
+        ingredients = { resourceForgedSteel = 20, resourceForgedIron = 30, resourceMechanicalParts = 6 },
+    },
+    {
         item = 'd8railKitRunningGear',
         count = 1,
         craft_area = 'workbench',
@@ -231,21 +238,25 @@ local RECIPES = {
 
 function RailsInitEconomy()
     if Config.EnableRecipes then
-        local okCount = 0
+        local okCount, all = 0, 0
         for _, r in ipairs(RECIPES) do
-            local ok, err = RegisterRecipe(r.item, {
-                count = r.count,
-                craft_area = r.craft_area,
-                craft_time = r.craft_time,
-                ingredients = r.ingredients,
-            })
-            if ok then
-                okCount = okCount + 1
-            else
-                RailsLog(('Recipe skipped for %s: %s'):format(r.item, tostring(err)))
+            -- nobody makes a plough for nothing (who has one keeps it: the item stays)
+            if r.item ~= D8Rails.Items.Plough or RailsPloughOfUse() then
+                all = all + 1
+                local ok, err = RegisterRecipe(r.item, {
+                    count = r.count,
+                    craft_area = r.craft_area,
+                    craft_time = r.craft_time,
+                    ingredients = r.ingredients,
+                })
+                if ok then
+                    okCount = okCount + 1
+                else
+                    RailsLog(('Recipe skipped for %s: %s'):format(r.item, tostring(err)))
+                end
             end
         end
-        RailsLog(('Registered %d/%d crafting recipes.'):format(okCount, #RECIPES))
+        RailsLog(('Registered %d/%d crafting recipes.'):format(okCount, all))
     end
 
     if Config.EnableLoot and type(Config.RepairKitLootGroups) == 'table' then

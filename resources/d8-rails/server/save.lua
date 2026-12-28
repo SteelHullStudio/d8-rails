@@ -237,20 +237,51 @@ end
 -- ---- trains ----
 local current = { gen = 0, count = 0 }
 RailsState.keptTrains = {}
+local ROW = 1000
+local rows = {} -- car id -> where the last save has it: the number of its train there * ROW + its own in that
+local worn = {} -- car id -> true: it was hit or repaired since then
 
 function RailsSaveTrains()
-    local gen, n = current.gen + 1, 0
-    local function write(part)
+    local gen, n, places = current.gen + 1, 0, {}
+    local function write(part, cars)
         n = n + 1
         SetResourceKvp(TRAIN .. gen .. ':' .. n, part)
+        for k, id in ipairs(cars or {}) do if id then places[id] = n * ROW + k end end
     end
     for id, st in pairs(RailsState.trains) do
-        for _, part in ipairs(RailsSavedParts(id, st)) do write(part) end
+        local parts, cars = RailsSavedParts(id, st)
+        for i, part in ipairs(parts) do write(part, cars and cars[i]) end
     end
     for _, t in ipairs(RailsState.keptTrains) do write(t) end
     SetResourceKvp(TRAINS, { gen = gen, count = n })
     for i = 1, current.count do DeleteResourceKvp(TRAIN .. current.gen .. ':' .. i) end
     current = { gen = gen, count = n }
+    rows, worn, RailsState.dirty.wear = places, {}, nil
+end
+
+--- The health of this car changed, or its plough: that is one row of one train in the save.
+function RailsWearChanged(trainId, carId)
+    local rec = RailsState.cars[carId]
+    if not RailsState.trains[tonumber(trainId) or 0] or rec and rec.persist == false then return end -- not in the save at all
+    if rows[carId] then worn[carId] = true end
+    RailsMarkDirty(rows[carId] and 'wear' or 'trains')
+end
+
+-- Only the trains with such a car are written again, and for the rest as the last save has them: the places of all trains in
+-- it are of one moment, so after a crash none stands in another. It costs the same however many trains there are.
+function RailsSaveWear()
+    local parts = {}
+    for id in pairs(worn) do
+        local place, rec = rows[id], RailsState.cars[id]
+        if place and rec then
+            local n = math.floor(place / ROW)
+            if parts[n] == nil then parts[n] = GetResourceKvp(TRAIN .. current.gen .. ':' .. n) or false end
+            local row = parts[n] and type(parts[n].carInfo) == 'table' and parts[n].carInfo[place % ROW]
+            if row then RailsWearRow(row, rec) end
+        end
+    end
+    worn = {}
+    for n, part in pairs(parts) do if part then SetResourceKvp(TRAIN .. current.gen .. ':' .. n, part) end end
 end
 
 function RailsReadTrains()

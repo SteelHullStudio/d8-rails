@@ -2,7 +2,7 @@
 -- get other numbers; a car's own id (GetTrain(train).cars[i].id) stays. Who owns a car, whether it is saved, the
 -- framework's data and the mine cart's storage hang on that id.
 
-RailsState.cars = RailsState.cars or {} -- car id -> { owner, persist, managed, meta, storage, tipped }
+RailsState.cars = RailsState.cars or {} -- car id -> { owner, persist, managed, meta, storage, tipped, health, wreck, deadAt, plough = the player who put it on, or true: a script, type, loco }
 
 -- The record of a car (made when it has none), or nil when the game gives its cars no ids.
 function RailsCar(car)
@@ -12,7 +12,15 @@ function RailsCar(car)
         rec = {}
         RailsState.cars[car.id] = rec
     end
+    if car.type and not rec.type then rec.type, rec.loco = car.type, car.loco == true end
     return rec
+end
+
+-- What wears of a car, in its row of the save.
+function RailsWearRow(row, rec)
+    row.health = rec.health and math.floor(rec.health) or nil
+    row.wreck, row.deadAt, row.plough = rec.wreck, rec.deadAt, rec.plough
+    return row
 end
 
 -- Every car of a train that was just spawned gets the owner, persistence and data it was spawned with; a train from the
@@ -28,6 +36,12 @@ function RailsTagCars(trainId, options)
             rec.persist = options.persist ~= false
             rec.managed = own.managed == true or nil
             rec.tipped = own.tipped == true or nil
+            -- a wear that came with the car (damage.lua); one that was burning when the server stopped is a wreck
+            rec.health = own ~= options and tonumber(own.health) or nil
+            rec.wreck = own ~= options and (own.wreck == true or rec.health ~= nil and rec.health <= 0) or nil
+            local plough = own ~= options and own.plough
+            rec.plough = (plough == true or type(plough) == 'string') and plough or nil
+            rec.deadAt = rec.wreck and (tonumber(own.deadAt) or os.time()) or nil
             rec.storage = smap[i]
             if rec.owner and RailsOwnerName then RailsOwnerName(rec.owner) end -- known by name from now on
         end
@@ -61,9 +75,10 @@ end
 
 -- The parts of a train that are saved: runs of cars that persist, each as a train of its own, with the place of its
 -- front and rear and its share of the fuel. A depot's locomotive coupled to a player's cart: only the cart is saved.
+-- And of each part the ids of its cars (false: it has none).
 function RailsSavedParts(trainId, st)
     local live = GetTrain(trainId)
-    if not live or not live.front or not live.cars then return {} end
+    if not live or not live.front or not live.cars then return {}, {} end
     local locos = 0
     for _, c in ipairs(live.cars) do if c.loco then locos = locos + 1 end end
     -- The end of car i towards the front (1) or the rear (-1) of the train, on its track: where a train that lies beside
@@ -78,19 +93,20 @@ function RailsSavedParts(trainId, st)
         local k = la / (la + lb)
         return { x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, z = a.z + (b.z - a.z) * k }
     end
-    local parts, i = {}, 1
+    local parts, ids, i = {}, {}, 1
     while i <= #live.cars do
         if RailsCarPersists(live.cars[i], st) then
             local last = i
             while live.cars[last + 1] and RailsCarPersists(live.cars[last + 1], st) do last = last + 1 end
             local part = { consist = {}, storageIds = {}, carInfo = {}, front = edge(i, 1), rear = edge(last, -1) }
-            local own, smap = 0, RailsState.carStorageMap[trainId] or {}
+            local own, smap, cars = 0, RailsState.carStorageMap[trainId] or {}, {}
             for k = i, last do
                 local c = live.cars[k]
                 part.consist[#part.consist + 1] = c.flipped and { type = c.type, flipped = true } or c.type
                 part.storageIds[#part.storageIds + 1] = smap[k] or false
                 local mine = RailsState.cars[c.id or 0] or { owner = st.owner }
-                part.carInfo[#part.carInfo + 1] = { owner = mine.owner, managed = mine.managed, meta = mine.meta, tipped = mine.tipped }
+                part.carInfo[#part.carInfo + 1] = RailsWearRow({ owner = mine.owner, managed = mine.managed, meta = mine.meta, tipped = mine.tipped }, mine)
+                cars[#cars + 1] = c.id or false
                 if c.loco then own = own + 1 end
             end
             local whole = i == 1 and last == #live.cars
@@ -101,13 +117,16 @@ function RailsSavedParts(trainId, st)
             part.handbrake = live.handbrake == true
             part.owner = rec.owner
             part.meta = rec.meta or (whole and st.meta or nil)
-            if part.front then parts[#parts + 1] = part end
+            if part.front then
+                parts[#parts + 1] = part
+                ids[#parts] = cars
+            end
             i = last + 1
         else
             i = i + 1
         end
     end
-    return parts
+    return parts, ids
 end
 
 -- { { id, index, type, loco, owner, persist, managed, meta }, ... } of a train, front to rear; nil when it is gone.
@@ -136,6 +155,8 @@ function findCar(carId)
     end
     return nil
 end
+
+RailsFindCar = findCar -- the train a car is in, its number there and the train as it is now; nil when it is gone
 
 -- Takes cars out of the world, wherever they are; the cars they were coupled to stay, on the handbrake.
 -- True, or false and why (then some may be gone already).

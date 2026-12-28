@@ -379,6 +379,11 @@ Config = {
         -- Pillars: where a road has a bridge of its own over the line, the line moves aside until its middle is so many metres from the
         -- middle of a pillar (false: it stays).
         Underpasses = { Enabled = true, Every = 800, Rise = 6.5, Reach = 900, Steep = 0.04, Low = 3, Wall = 0.15, Pillars = 3.4 },
+        -- Something on the track on purpose, a car wreck or rubbish: 'none', 'few' (about every 3 km) or 'many' (every km, and
+        -- some boulders). Never on a bridge, in a tunnel, near a station or a road. Or { Every = metres, AgainHours = 24,
+        -- Blocks = { block names }, Hard = { block names that stop a train } }; AgainHours: when a cleared one may be back, 0: never.
+        -- Only where trains break blocks (Damage.Enabled and Damage.ToBlocks): elsewhere they would go through it.
+        Obstacles = 'none',
         -- Where a road crosses on the level: the road comes up to the rails, with planks between them, stop lines, arms with
         -- lamps, fences beside them and warning signs. Asphalt roads get all of it, a dirt track a cross and a sign.
         -- When they close is under Crossings. Enabled = false: a bare crossing.
@@ -473,6 +478,66 @@ Config = {
 
     -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
     Effects = { Sounds = true, Volume = 1, Smoke = true },
+
+    -- =========================================================================
+    -- Damage: trains break what stands on the track, wear, break down, burn and can be repaired
+    -- =========================================================================
+    -- Every setting can also be set in day8.cfg, as d8-rails.Damage.<name>.
+    Damage = {
+        -- false: nothing of this runs, trains go through blocks and never wear. There is no recipe for the plough then, and
+        -- World.Obstacles lays nothing on the line.
+        Enabled = true,
+        -- the train breaks what stands on the track, and stops against what is too strong for it (needs a Day8Core with
+        -- GetTrainObstacles; with an older one trains go through blocks as before)
+        ToBlocks = true,
+        -- the train has health and can break down
+        ToTrain = true,
+        -- false: at 0 % it only stops, without fire or explosion
+        Explode = true,
+        -- the time to get away before the explosion
+        FireSeconds = 15,
+        -- health of a locomotive and of any other car; per kind: PerModel = { minecart = 400 }
+        MaxHealth = 5000,
+        CarHealth = 2500,
+        PerModel = { minecart = 800 },
+        -- what a train of 20 t breaks for every km/h (a heavier one more): at 60 km/h blocks up to 2400 health
+        BlockDamagePerKmh = 40,
+        -- how much stronger than its health a block is, by a part of the name of its material
+        Hard = { boulder = 8, stone = 4, concrete = 2, ore = 6, steel = 1.5 },
+        -- what a train loses itself for every km/h over SafeKmh when it runs into a train, into the end of the track or into a
+        -- block it cannot break (a car or bike on the track: half of it): at 60 km/h a fifth of a locomotive
+        TrainDamagePerKmh = 20,
+        -- everything a train suffers times this; up to SafeKmh a bump does nothing
+        TrainDamageScale = 1.0,
+        SafeKmh = 10,
+        -- land claims, protected areas and traders stay whole: the train stops in front of what stands on the track there, and
+        -- takes no damage from it either (else one block in somebody's own land claim wrecks every train that comes by)
+        RespectClaims = true,
+        -- true: a parked train that is run into is damaged too (parked: it stands still and nobody drives it)
+        WhenParked = false,
+        -- a train that leaves its rails: how much of its health (%) every car loses for each km/h over SafeKmh it went, and
+        -- a car on its own for each km/h over it of a hard blow on its way (it falls over, off a bridge, against a wall).
+        -- At 81 km/h a locomotive keeps about half; one that falls from a high bridge burns. 0: none.
+        Derailment = { Percent = 0.6, BlowPercent = 0.8 },
+        -- with a full tank; an empty one only burns out. FuelScale: how much the fuel counts.
+        Explosion = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 },
+        -- true: the cars beside it can catch fire from the explosion as well
+        Chain = false,
+        -- then a wreck is put beside the track (a wagon is taken away, once nothing is in it any more); 0: never
+        WreckMinutes = 60,
+        -- with a repair tool in hand: Count of Item (0: for nothing) for Percent of health, up to ToolMaxPercent; the rest takes an engine
+        -- repair kit (wagons: a running-gear kit), a wreck both. A car that is at least PickupPercent whole can be picked up, and
+        -- comes out of the bag as new (100: only a whole one).
+        Repair = { Tool = true, ToolMaxPercent = 60, Item = 'resourceForgedIron', Count = 1, Percent = 5, Kit = true,
+            AtStation = 2, -- so many times as much at a station
+            PickupPercent = 90 },
+        -- a plough on the front (item d8railPlough): breaks blocks so much harder, and lets through this share of the damage from
+        -- what stands on the track: blocks, zombies, animals and vehicles, not another train
+        Plough = { Force = 1.5, Damage = 0.3 },
+    },
+    -- Another resource may change or stop a blow: DamageCheck = { resource = 'my-server', export = 'TrainBlow' }, called with
+    -- (trainId, car, amount, cause, driver); it returns false (no damage) or another amount.
+    DamageCheck = false,
 
     -- =========================================================================
     -- Collisions: a moving train or cart hits what stands on the track in front of it

@@ -132,7 +132,7 @@ local function sweep(trainId, t)
                 if far < 0.02 then dx, dz, far = math.sin(c.heading), math.cos(c.heading), 1 end
                 dx, dz = dx / far, dz / far
                 local side = (x - c.x) * dz - (z - c.z) * dx >= 0 and 1 or -1
-                if RailsCollisionHit(trainId, { e = e, ahead = 0, side = side, dx = dx, dz = dz }, c.kmh) then break end
+                if RailsCollisionHit(trainId, { e = e, ahead = 0, side = side, dx = dx, dz = dz, car = i }, c.kmh) then break end
             end
         end
     end
@@ -155,6 +155,7 @@ local function look(trainId, t, now)
         if blow.kmh > hard then
             for source, car in pairs(inside(trainId)) do if car == blow.car then hurt(source, trainId, blow.kmh, t) end end
         end
+        if RailsDerailBlow then RailsDerailBlow(trainId, blow.car, blow.kmh, t.driver) end -- the car itself (server/damage.lua)
     end
     sweep(trainId, t)
     return seconds < t.total
@@ -169,8 +170,11 @@ function RailsDerailStep(now)
             sliding[trainId] = nil
             local _, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
             if derailed then
-                if t.driver and GetPlayer(t.driver) then
-                    Notify(t.driver, 'The train lies still. Get out and press the use key at it (or /rerail) to put it back on the track.')
+                local left, gone = nil, false -- of its locomotive (server/damage.lua)
+                if RailsWearInfo then left, gone = RailsWearInfo(trainId) end
+                if t.driver and GetPlayer(t.driver) and not gone then
+                    Notify(t.driver, 'The train lies still. Get out and press the use key at it (or /rerail) to put it back on the track.'
+                        .. (left and (' The locomotive is at %d%%.'):format(left) or ''))
                 end
                 TriggerEvent('d8-rails:derailedAtRest', trainId)
             end

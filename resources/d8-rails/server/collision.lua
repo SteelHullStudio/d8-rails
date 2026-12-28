@@ -47,6 +47,7 @@ local function holdTrain(trainId, brake, ms)
     local st = RailsState.trains[trainId]
     if st and st.driver then RailsTellHold(st.driver, trainId) end
 end
+RailsHoldTrain = holdTrain
 
 -- 7DTD PlayerKillingMode: 0 no killing, 1 allies only, 2 strangers only, 3 everyone. Read every 30 s.
 local function pvpAllowed()
@@ -210,7 +211,8 @@ local function runOver(t, kmh, damage, driver)
     })
 end
 
--- One hit. Returns how the train should react: 'stop' (vehicle), 'slow', or nil (not hit after all).
+-- One hit. t.car: the car that did it, when it slides beside its rails; on them it is the one that goes first (nil).
+-- Returns how the train should react: 'stop' (vehicle), 'slow', or nil (not hit after all).
 function RailsCollisionHit(trainId, t, kmh)
     local cfg = C()
     local e = t.e
@@ -236,7 +238,7 @@ function RailsCollisionHit(trainId, t, kmh)
         push(e.id, t, kmh, 0.8)
         if st and st.driver then Notify(st.driver, ('You hit %s at %d km/h.'):format(e.name or 'someone', math.floor(kmh)), { type = 'error' }) end
         Notify(src, ('Hit by a train at %d km/h.'):format(math.floor(kmh)), { type = 'error' })
-        TriggerEvent('d8-rails:trainHit', trainId, 'player', src, kmh, hurt and amount or 0)
+        TriggerEvent('d8-rails:trainHit', trainId, 'player', src, kmh, hurt and amount or 0, false, t.car)
         return 'slow'
     end
 
@@ -249,7 +251,7 @@ function RailsCollisionHit(trainId, t, kmh)
         end
         push(e.id, t, kmh, 0.6)
         if st and st.driver then Notify(st.driver, ('Collision with a vehicle at %d km/h.'):format(math.floor(kmh)), { type = 'error' }) end
-        TriggerEvent('d8-rails:trainHit', trainId, 'vehicle', e.id, kmh, amount)
+        TriggerEvent('d8-rails:trainHit', trainId, 'vehicle', e.id, kmh, amount, false, t.car)
         return cfg.StopOnVehicle == false and 'slow' or 'stop'
     end
 
@@ -258,12 +260,12 @@ function RailsCollisionHit(trainId, t, kmh)
         local dealt, died = runOver(t, kmh, damage, st and st.driver)
         if not dealt then return nil end -- it was dead already: the train rolls on
         hitAt[e.id] = now
-        TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, dealt, died == true)
+        TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, dealt, died == true, t.car)
         return 'slow'
     end
     hitAt[e.id] = now
     push(e.id, t, kmh, 1.0)
-    TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, 0, false)
+    TriggerEvent('d8-rails:trainHit', trainId, e.kind, e.id, kmh, 0, false, t.car)
     return 'slow'
 end
 
@@ -306,6 +308,6 @@ CreateThread(function()
     local wait = LOOK_MS
     while true do
         Wait(wait)
-        wait = RailsCollisionTick(ms / 1000)
+        wait = D8Rails.Try('what a train hits', RailsCollisionTick, ms / 1000) or LOOK_MS
     end
 end)

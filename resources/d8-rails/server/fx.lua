@@ -81,7 +81,7 @@ local function lookAt(trainId, st)
     end
     if kmh < 0 then kmh = -kmh end
     local driven = st.driver ~= nil
-    local run = #engines > 0 and not derailed and (st.fuel or 0) > 0 and (driven or throttle > 0.01 or cruise > 0)
+    local run = #engines > 0 and not derailed and (st.fuel or 0) > 0 and RailsEngineShare(trainId) > 0 and (driven or throttle > 0.01 or cruise > 0)
     local rolls = not derailed and kmh > (s and s.v > 0 and 0.3 or 0.7)
     local door = driven and (st.driverCarId or st.driverCar and -(trainId * 100 + st.driverCar)) or false -- shut in the cab somebody sits in
     local news = not s or s.run ~= run or s.d ~= door or (tipped ~= s.k and not same(tipped, s.k)) or s.l ~= (st.lights == true) or (s.v > 0) ~= rolls or (ids ~= s.cars and not same(ids, s.cars))
