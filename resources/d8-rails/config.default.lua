@@ -508,7 +508,8 @@ Config = {
         -- everything a train suffers times this; up to SafeKmh a bump does nothing
         TrainDamageScale = 1.0,
         SafeKmh = 10,
-        -- land claims, protected areas and traders stay whole: the train stops in front of what stands on the track there
+        -- land claims, protected areas and traders stay whole: the train stops in front of what stands on the track there, and
+        -- takes no damage from it either (else one block in somebody's own land claim wrecks every train that comes by)
         RespectClaims = true,
         -- true: a parked train that is run into is damaged too (parked: it stands still and nobody drives it)
         WhenParked = false,

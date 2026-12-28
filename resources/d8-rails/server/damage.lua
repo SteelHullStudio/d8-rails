@@ -287,8 +287,11 @@ AddEventHandler('trainCollided', function(trainId, other, kmh, own, theirs)
     kmh = tonumber(kmh) or 0
     if not C('Enabled') or kmh <= C('SafeKmh') then return end
     -- a block takes the blow too, also when trains never wear
-    local way = other == -1 and RailsObstacleHit and RailsObstacleHit(trainId, kmh) or nil
-    if not on() then return end
+    local way, keep = nil, nil
+    if other == -1 and RailsObstacleHit then way, keep = RailsObstacleHit(trainId, kmh) end
+    -- one that nobody may break takes none, and then neither does the train: else a single block in somebody's own land claim,
+    -- across the line, is a way to wreck every train that comes by
+    if not on() or keep then return end
     own = tonumber(own) or way or D8Rails.Motion(trainId) or 0
     local st = RailsState.trains[trainId]
     local by = st and st.driver

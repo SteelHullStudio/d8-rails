@@ -68,7 +68,7 @@ local function hit(x, y, z, amount)
 end
 
 --- The train ran into the gate in front of a block: the block takes the blow too. Which way the train went then (1: its
---- front first, -1: its rear), or false when there was no block.
+--- front first, -1: its rear), or false when there was no block; and whether that is one it may not break.
 function RailsObstacleHit(trainId, kmh)
     local g = gates[trainId]
     local at = g and tip(trainId, g.way)
@@ -76,7 +76,7 @@ function RailsObstacleHit(trainId, kmh)
     local s = seen[trainId] or {}
     if not g.keep then hit(g.x, g.y, g.z, force(trainId, s, kmh * g.way) * (1 - spent(s, GetGameTimer())) * g.soft) end
     TriggerEvent('d8-rails:trainHitBlock', trainId, { x = g.x, y = g.y, z = g.z, name = g.name }, kmh, false)
-    return g.way
+    return g.way, g.keep
 end
 
 local bang = {}
