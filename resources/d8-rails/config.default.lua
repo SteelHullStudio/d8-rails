@@ -523,8 +523,11 @@ Config = {
         Explosion = { Radius = 6, BlockDamage = 500, EntityDamage = 200, FuelScale = 1.0 },
         -- true: the cars beside it can catch fire from the explosion as well
         Chain = false,
-        -- then a wreck is put beside the track (a wagon is taken away, once nothing is in it any more); 0: never
+        -- then a wreck is put beside the track, or on open ground within 300 m where there is no room along it (a wagon is taken
+        -- away, once nothing is in it any more); 0: never
         WreckMinutes = 60,
+        -- what the owner of a burnt-out locomotive gets when staff take it away for good (/railtow away)
+        Scrap = { resourceScrapIron = 500, resourceMechanicalParts = 10 },
         -- with a repair tool in hand: Count of Item (0: for nothing) for Percent of health, up to ToolMaxPercent; the rest takes an engine
         -- repair kit (wagons: a running-gear kit), a wreck both. A car that is at least PickupPercent whole can be picked up, and
         -- comes out of the bag as new (100: only a whole one).

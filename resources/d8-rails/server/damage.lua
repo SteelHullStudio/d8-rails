@@ -492,6 +492,8 @@ end
 -- kits, a wagon is gone once nothing is in it any more. Those beside the track are kept over a restart, each by itself.
 local BURNT = 'd8rails:burnt:'          -- .. id of the wreck -> { pos, yaw, owner, car, plough }
 local BESIDE, STEP, STEPS = 4.6, 20, 30 -- metres from the middle of the rails; a look every STEP metres, so often both ways along them
+local FAR, RING = 300, 20               -- no room there: open ground no further away than this; metres from one ring of looks to the next
+local DRIVEN = { 'asphalt', 'gravel', 'concrete' } -- in the name of the ground: that is a road
 local aside = {}                        -- id -> what is saved of it
 local said = {}                         -- car id -> what the console was told of it
 
@@ -527,26 +529,38 @@ end
 
 -- Can a locomotive stand here, along a track whose underside is at y? How high the ground is there; nil: it is rock, a bank,
 -- the air beside a bridge, a platform, another track, a road over the track, a house or the place of another wreck.
-local function roomAt(x, y, z, way)
+-- open: away from the track. It may be as high as it is then, such as on top of a tunnel, but no lower: there may be water.
+-- And it is nobody's: no road, no land claim and no trader.
+local function roomAt(x, y, z, way, open)
     local low, high, at = 1e9, -1e9, {}
-    for along = -3, 3, 3 do
-        local px, pz = D8Rails.RotateXZ(x, z, 0, along, way)
-        local ground = RailsStandHeight(px, pz)
-        if not ground then return nil end
-        low, high = min(low, ground), max(high, ground)
-        at[#at + 1] = { px, ground, pz }
+    for side = open and -2 or 0, open and 2 or 0, 2 do
+        for along = -3, 3, 3 do
+            local px, pz = D8Rails.RotateXZ(x, z, side, along, way)
+            local ground = RailsStandHeight(px, pz)
+            if not ground then return nil end
+            low, high = min(low, ground), max(high, ground)
+            if low < y - 2 or high - low > 1 or high > y + 0.8 and not open then return nil end
+            at[#at + 1] = { px, ground, pz }
+        end
     end
     local here = { x = x, y = (low + high) / 2, z = z }
-    if high > y + 0.8 or low < y - 2 or high - low > 1 or onRoad(x, z) or RailsNearStation(here) or FindTrack(vector3(x, y + D8Rails.RailTop, z), 2.6) then return nil end
+    if onRoad(x, z) or RailsNearStation(here) or FindTrack(vector3(x, (open and here.y or y) + D8Rails.RailTop, z), open and 8 or 2.6) then return nil end
     for _, w in pairs(RailsState.wrecks) do if w.handle and RailsDist3(w.pos, here) < 9 then return nil end end
     for _, p in ipairs(at) do
         -- the ground ends between two blocks: standing at 61.6 the block at 61 is ground as well
         local first = floor(p[2] + 0.5)
         for up = 0, 2 do
-            -- nil: that part of the world is not loaded, nobody is near. Then the map has to do.
+            -- nil: that part of the world is not loaded, nobody is near. Then the map has to do, but it knows no houses:
+            -- away from the track that is not enough.
             local b = GetBlock(floor(p[1]), first + up, floor(p[3]))
-            if b and not D8Rails.IsNonSolidBlockName(b.name) then return nil end
+            if b and not D8Rails.IsNonSolidBlockName(b.name) or open and not b then return nil end
         end
+        local under = open and GetBlock(floor(p[1]), first - 1, floor(p[3]))
+        for _, word in ipairs(under and DRIVEN or {}) do if tostring(under.name):lower():find(word, 1, true) then return nil end end
+    end
+    if open then
+        local bx, by, bz, who = floor(x), floor(here.y + 0.5), floor(z), (GetPlayers() or {})[1]
+        if GetBlockOwner(bx, by, bz) or who and CanPlayerBuildAt(who, bx, by, bz) == false then return nil end
     end
     return here.y
 end
@@ -580,9 +594,13 @@ local function placeBeside(pos, yaw)
     return place, way
 end
 
+--- Is this car burning? Then nobody takes it anywhere.
+function RailsOnFire(carId) return burning[carId] ~= nil end
+
 --- Takes a wreck off the track: a locomotive comes to stand beside it, a wagon is gone. emptied: who asks looks after what is
---- in it. True, or false and why not now.
-function RailsWreckAside(carId, emptied)
+--- in it. ground: a place for when there is no room beside the track (RailsWreckAway). True, and how many metres away it
+--- stands when that was so; or false, why not now, and true when it is for want of room.
+function RailsWreckAside(carId, emptied, ground)
     local trainId, index, live = RailsFindCar(carId)
     if not trainId then return false, 'it is gone' end
     if burning[carId] then return false, 'it is on fire' end
@@ -590,7 +608,7 @@ function RailsWreckAside(carId, emptied)
     -- taking a car out uncouples what is behind it: not while the train is in use
     if abs(tonumber(live.speed) or 0) > 0.1 or live.driver or st and st.driver then return false, 'the train is in use' end
     if not emptied and rec.storage and (RailsStoreHolds(rec.storage) or RailsStoreBusy(rec.storage)) then return false, 'there are goods in it' end
-    local def
+    local def, away
     -- one of a depot goes: that depot (another resource) sees that and has it again, so here it would be there twice
     if car.loco and not rec.managed then
         local pos, yaw = GetTrainCarPosition(trainId, index)
@@ -604,12 +622,13 @@ function RailsWreckAside(carId, emptied)
             local ground = RailsStandHeight(pos.x, pos.z)
             place, way = { x = pos.x, y = ground and abs(ground - pos.y) < 3 and ground or pos.y - D8Rails.RailTop, z = pos.z }, yaw
         else
-            place, way = placeBeside(rails and rails.position or pos, rails and rails.heading or yaw or 0)
+            local from, heading = rails and rails.position or pos, rails and rails.heading or yaw or 0
+            place, way = placeBeside(from, heading)
+            if not place and ground and roomAt(ground.x, from.y - D8Rails.RailTop, ground.z, ground.way, true) then
+                place, way, away = { x = ground.x, y = ground.y, z = ground.z }, ground.way, ground.far
+            end
         end
-        if not place then
-            sayOnce(carId, ('A burnt-out locomotive stays on the track at %d, %d: nowhere near is room for it beside the track.'):format(floor(pos.x), floor(pos.z)))
-            return false, 'there is no room beside the track'
-        end
+        if not place then return false, 'there is no room beside the track', true end
         def = { id = 'burnt_' .. tostring(carId) .. '_' .. tostring(rec.deadAt or 0), model = 'Wreck_Loco_Rusted', pos = place, yaw = way or 0, owner = rec.owner, car = car.type, burnt = true, plough = rec.plough }
         if not RailsSpawnWreck(def) then return false, 'it could not be put there' end
         rec.plough = nil -- it stays on the wreck: nobody gets it back
@@ -625,8 +644,37 @@ function RailsWreckAside(carId, emptied)
         keepAside(def.id)
     end
     RailsSaveAll(false) -- it leaves the saved trains in the same moment
-    return true
+    if away then
+        local where = ('at %d, %d now, %d m from its track: there was no room beside it.'):format(floor(def.pos.x), floor(def.pos.z), away)
+        RailsLog('A burnt-out locomotive stands ' .. where)
+        local owner = RailsIsPlayerId(def.owner) and RailsOnline(def.owner)
+        if owner then Notify(owner, 'Your burnt-out locomotive stands ' .. where, { seconds = 10 }) end
+    end
+    return true, away
 end
+
+--- The same where there is no room along the track, as on a line that is all under ground or all at a station: on the nearest
+--- open ground around it. A look every 25 m on rings around it, which takes up to 20 ms: `pause` is called after each ring.
+function RailsWreckAway(carId, emptied, pause)
+    local trainId, index = RailsFindCar(carId)
+    if not trainId then return false, 'it is gone' end
+    local pos, yaw = GetTrainCarPosition(trainId, index)
+    if not pos then return false, 'it is gone' end
+    local rails = FindTrack(pos, 2.6)
+    local way = rails and rails.heading or yaw or 0
+    for far = 15, FAR, RING do
+        local n = max(8, floor(far / 4))
+        for k = 1, n do
+            local x, z = D8Rails.RotateXZ(pos.x, pos.z, 0, far, k * 360 / n)
+            local y = roomAt(x, pos.y - D8Rails.RailTop, z, way, true)
+            if y then return RailsWreckAside(carId, emptied, { x = x, y = y, z = z, way = way, far = far }) end
+        end
+        if pause then pause() end
+    end
+    sayOnce(carId, ('A burnt-out locomotive stays on the track at %d, %d: there is no room for it beside the track, nor on open ground within %d m. Staff take it away with /railtow away.'):format(floor(pos.x), floor(pos.z), FAR))
+    return false, ('there is no room for it within %d m'):format(FAR), true
+end
+
 --- A wreck beside the track was repaired or taken away.
 function RailsBurntDone(id)
     if aside[id] then aside[id] = nil keepAside(id) end
@@ -649,7 +697,8 @@ CreateThread(function()
                 if rec.wreck and os.time() - (rec.deadAt or 0) >= minutes * 60 then late[#late + 1] = id end
             end
             for _, id in ipairs(late) do
-                local ok, err = pcall(RailsWreckAside, id)
+                local ok, err, _, full = pcall(RailsWreckAside, id)
+                if ok and full then ok, err = pcall(RailsWreckAway, id, false, function() Wait(0) end) end
                 if not ok then sayOnce(id, 'A wreck could not be put beside the track: ' .. tostring(err)) end
                 Wait(0)
             end
