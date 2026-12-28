@@ -446,64 +446,131 @@ function ignite(trainId, index, car, rec, by)
     end)
 end
 
+-- ---- a wreck that stands in the way ----
+
 -- After a while a wreck is put beside the track, so no line stays closed for ever: the locomotive waits there for both repair
--- kits, a wagon is gone once nothing is in it any more. Those beside the track are kept over a restart.
-local aside = {}
-local function keepAside() if Config.EnablePersistence then SetResourceKvp('d8rails:burnt', aside) end end
-function RailsWreckAside(carId)
-    local trainId, index, live = RailsFindCar(carId)
-    if not trainId then return false end
-    local car, rec = live.cars[index], RailsState.cars[carId] or {}
-    local pos, yaw = GetTrainCarPosition(trainId, index)
-    if car.loco and pos then
-        -- one that left its rails stands where it lies
-        local _, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
-        local lies = derailed and type(GetTrainWreck) == 'function' and GetTrainWreck(trainId) ~= nil
-        -- others beside the track where there is room for it: here, or further on (in a tunnel or a cutting there is none)
-        local function free(x, y, z)
-            for up = 1, 3 do
-                local b = GetBlock(floor(x), floor(y) + up, floor(z))
-                if b and not D8Rails.IsNonSolidBlockName(b.name) then return false end
-            end
-            return true
-        end
-        local x, z, y, found = nil, nil, pos.y, false
-        if lies then
-            local ground = tonumber((GetTerrainHeight(pos.x, pos.z)))
-            x, z, found = pos.x, pos.z, true
-            if ground and abs(ground - pos.y) < 3 then y = ground + D8Rails.RailTop end
-        end
-        for metres = 0, found and -1 or type(GetTrainLead) == 'function' and 100 or 0, 20 do
-            local at, way = pos, yaw or 0
-            if metres > 0 then at, way = GetTrainLead(trainId, metres) end
-            if not at then break end
-            for _, side in ipairs({ 4.6, -4.6 }) do
-                local px, pz = D8Rails.RotateXZ(at.x, at.z, side, 0, way or 0)
-                if not x or not found and free(px, at.y, pz) then
-                    x, z, y, yaw = px, pz, at.y, way or 0
-                    found = free(px, at.y, pz)
-                end
-            end
-            if found then break end
-        end
-        local def = { id = 'burnt_' .. tostring(carId) .. '_' .. tostring(rec.deadAt or 0), model = 'Wreck_Loco_Rusted', pos = { x = x, y = y - D8Rails.RailTop, z = z }, yaw = yaw or 0, owner = rec.owner, car = car.type, burnt = true }
-        if RailsSpawnWreck(def) then
-            aside[#aside + 1] = { id = def.id, pos = def.pos, yaw = def.yaw, owner = def.owner, car = def.car }
-            keepAside()
+-- kits, a wagon is gone once nothing is in it any more. Those beside the track are kept over a restart, each by itself.
+local BURNT = 'd8rails:burnt:'          -- .. id of the wreck -> { pos, yaw, owner, car }
+local BESIDE, STEP, STEPS = 4.6, 20, 30 -- metres from the middle of the rails; a look every STEP metres, so often both ways along them
+local aside = {}                        -- id -> what is saved of it
+local said = {}                         -- car id -> what the console was told of it
+
+local function keepAside(id)
+    if not Config.EnablePersistence then return end
+    if aside[id] then SetResourceKvp(BURNT .. id, aside[id]) else DeleteResourceKvp(BURNT .. id) end
+end
+
+local function sayOnce(carId, text)
+    if said[carId] ~= text then said[carId] = text RailsLog(text) end
+end
+
+-- Can a locomotive stand here, along a track whose underside is at y? How high the ground is there; nil: it is rock, a bank,
+-- the air beside a bridge, a platform, another track, a house or the place of another wreck.
+local function roomAt(x, y, z, way)
+    local low, high, at = 1e9, -1e9, {}
+    for along = -3, 3, 3 do
+        local px, pz = D8Rails.RotateXZ(x, z, 0, along, way)
+        local ground = tonumber((GetTerrainHeight(px, pz)))
+        if not ground then return nil end
+        low, high = min(low, ground), max(high, ground)
+        at[#at + 1] = { px, ground, pz }
+    end
+    local here = { x = x, y = (low + high) / 2, z = z }
+    if high > y + 0.8 or low < y - 2 or high - low > 1 or RailsNearStation(here) or FindTrack(vector3(x, y + D8Rails.RailTop, z), 2.6) then return nil end
+    for _, w in pairs(RailsState.wrecks) do if w.handle and RailsDist3(w.pos, here) < 9 then return nil end end
+    for _, p in ipairs(at) do
+        for up = 1, 3 do
+            -- nil: that part of the world is not loaded, nobody is near. Then the map has to do.
+            local b = GetBlock(floor(p[1]), floor(p[2]) + up, floor(p[3]))
+            if b and not D8Rails.IsNonSolidBlockName(b.name) then return nil end
         end
     end
-    return RailsRemoveCars({ carId })
+    return here.y
+end
+
+-- The nearest place beside the track, both ways along it: the place and which way the track goes there; nil: there is none.
+local function placeBeside(pos, yaw)
+    local function sides(p, way)
+        for _, side in ipairs({ BESIDE, -BESIDE }) do
+            local x, z = D8Rails.RotateXZ(p.x, p.z, side, 0, way)
+            local y = roomAt(x, p.y - D8Rails.RailTop, z, way)
+            if y then return { x = x, y = y, z = z }, way end
+        end
+    end
+    local place, way = sides(pos, yaw)
+    local walks = { { p = pos, way = yaw }, { p = pos, way = yaw + 180 } }
+    for _ = 1, STEPS do
+        for _, w in ipairs(walks) do
+            if place then return place, way end
+            if w.p then
+                local x, z = D8Rails.RotateXZ(w.p.x, w.p.z, 0, STEP, w.way)
+                local at = FindTrack(vector3(x, w.p.y, z), 8)
+                w.p = at and at.position
+                if at then
+                    local turn = (at.heading - w.way + 180) % 360 - 180
+                    w.way = abs(turn) > 90 and at.heading + 180 or at.heading
+                    place, way = sides(w.p, w.way)
+                end
+            end
+        end
+    end
+    return place, way
+end
+
+--- Takes a wreck off the track: a locomotive comes to stand beside it, a wagon is gone. True, or false and why not now.
+function RailsWreckAside(carId)
+    local trainId, index, live = RailsFindCar(carId)
+    if not trainId then return false, 'it is gone' end
+    local car, rec, st = live.cars[index], RailsState.cars[carId] or {}, RailsState.trains[trainId]
+    -- taking a car out uncouples what is behind it: not while the train is in use
+    if abs(tonumber(live.speed) or 0) > 0.1 or live.driver or st and st.driver then return false, 'the train is in use' end
+    if rec.storage and (RailsStoreHolds(rec.storage) or RailsStoreBusy(rec.storage)) then return false, 'there are goods in it' end
+    local def
+    -- one of a depot goes: that depot (another resource) sees that and has it again, so here it would be there twice
+    if car.loco and not rec.managed then
+        local pos, yaw = GetTrainCarPosition(trainId, index)
+        if not pos then return false, 'it is gone' end
+        local _, _, _, _, _, _, derailed = D8Rails.Motion(trainId)
+        local rails = FindTrack(pos, 2.6)
+        local place, way
+        if derailed and not rails then
+            -- one that left its rails stands where it lies
+            local ground = tonumber((GetTerrainHeight(pos.x, pos.z)))
+            place, way = { x = pos.x, y = ground and abs(ground - pos.y) < 3 and ground or pos.y - D8Rails.RailTop, z = pos.z }, yaw
+        else
+            place, way = placeBeside(rails and rails.position or pos, rails and rails.heading or yaw or 0)
+        end
+        if not place then
+            sayOnce(carId, ('A burnt-out locomotive stays on the track at %d, %d: nowhere near is room for it beside the track.'):format(floor(pos.x), floor(pos.z)))
+            return false, 'there is no room beside the track'
+        end
+        def = { id = 'burnt_' .. tostring(carId) .. '_' .. tostring(rec.deadAt or 0), model = 'Wreck_Loco_Rusted', pos = place, yaw = way or 0, owner = rec.owner, car = car.type, burnt = true }
+        if not RailsSpawnWreck(def) then return false, 'it could not be put there' end
+    end
+    local ok, why = RailsRemoveCars({ carId })
+    if not ok then -- it is still in its train: then it is not beside the track as well
+        if def then RailsRemoveWreck(def.id) RailsState.wrecks[def.id] = nil end
+        return false, why
+    end
+    said[carId] = nil
+    if def then
+        aside[def.id] = { pos = def.pos, yaw = def.yaw, owner = def.owner, car = def.car }
+        keepAside(def.id)
+    end
+    RailsSaveAll(false) -- it leaves the saved trains in the same moment
+    return true
 end
 --- A wreck beside the track was repaired or taken away.
 function RailsBurntDone(id)
-    for i, w in ipairs(aside) do if w.id == id then table.remove(aside, i) keepAside() return end end
+    if aside[id] then aside[id] = nil keepAside(id) end
 end
 
 CreateThread(function()
     while not RailsState.ready do Wait(500) end
-    local saved = Config.EnablePersistence and GetResourceKvp('d8rails:burnt') or nil
-    for _, w in ipairs(type(saved) == 'table' and saved or {}) do
-        if RailsSpawnWreck({ id = w.id, model = 'Wreck_Loco_Rusted', pos = w.pos, yaw = w.yaw, owner = w.owner, car = w.car, burnt = true }) then aside[#aside + 1] = w end
+    for i, key in ipairs(Config.EnablePersistence and GetResourceKvpKeys(BURNT) or {}) do
+        local id, w = key:sub(#BURNT + 1), GetResourceKvp(key)
+        if type(w) == 'table' and RailsSpawnWreck({ id = id, model = 'Wreck_Loco_Rusted', pos = w.pos, yaw = w.yaw, owner = w.owner, car = w.car, burnt = true }) then aside[id] = w end
+        if i % 50 == 0 then Wait(0) end
     end
     for trainId in pairs(RailsState.trains) do again(trainId) end
     while true do
@@ -512,9 +579,13 @@ CreateThread(function()
         if on() and minutes > 0 then
             local late = {}
             for id, rec in pairs(RailsState.cars) do
-                if rec.wreck and os.time() - (rec.deadAt or 0) >= minutes * 60 and not (RailsStoreHolds and RailsStoreHolds(rec.storage)) then late[#late + 1] = id end
+                if rec.wreck and os.time() - (rec.deadAt or 0) >= minutes * 60 then late[#late + 1] = id end
             end
-            for _, id in ipairs(late) do RailsWreckAside(id) Wait(0) end
+            for _, id in ipairs(late) do
+                local ok, err = pcall(RailsWreckAside, id)
+                if not ok then sayOnce(id, 'A wreck could not be put beside the track: ' .. tostring(err)) end
+                Wait(0)
+            end
         end
     end
 end)

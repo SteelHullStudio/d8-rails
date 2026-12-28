@@ -152,7 +152,8 @@ local function repairWreck(source, wreckId)
                     RailsRemoveWreck(wreckId)
                     -- the kits pay for a new locomotive, even when an older one stands on the same spot
                     local trainId, spawnErr = RailsSpawnTrainInternal({ w.car and D8Rails.CarDef(w.car) and w.car or 'shunter' }, tp, {
-                        owner = GetPlayerSteamId(source),
+                        -- one that burnt out stays of who lost it, also when a friend or staff repairs it
+                        owner = w.burnt and w.owner or GetPlayerSteamId(source),
                         persist = true,
                         reuse = false,
                     })
@@ -169,10 +170,8 @@ local function repairWreck(source, wreckId)
                     w.repairedAt = os.time()
                     RailsMarkDirty('wrecks')
                     if w.burnt then RailsBurntDone(wreckId) end
-                    if w.first then
-                        RailsFirstWreckDone(w.owner)
-                        RailsSaveAll(false) -- the locomotive is in the save when the wreck leaves it
-                    end
+                    if w.first then RailsFirstWreckDone(w.owner) end
+                    if w.first or w.burnt then RailsSaveAll(false) end -- the locomotive is in the save when the wreck leaves it
                     REPAIRING[wreckId] = nil
                     TriggerEvent('d8-rails:wreckRepaired', source, wreckId, trainId)
                     Notify(source, ('Locomotive restored (train #%d)! Press F near the cab to drive.'):format(trainId))
