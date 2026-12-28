@@ -66,11 +66,12 @@ function RailsSavedParts(trainId, st)
     if not live or not live.front or not live.cars then return {} end
     local locos = 0
     for _, c in ipairs(live.cars) do if c.loco then locos = locos + 1 end end
-    -- the end of car i towards the front (1) or the rear (-1) of the train
+    -- The end of car i towards the front (1) or the rear (-1) of the train, on its track: where a train that lies beside
+    -- it belongs, and where the start of the server looks for track.
     local function edge(i, way)
         if way > 0 and i == 1 then return RailsVecTable(live.front) end
         if way < 0 and i == #live.cars then return live.rear and RailsVecTable(live.rear) or nil end
-        local a, b = GetTrainCarPosition(trainId, i), GetTrainCarPosition(trainId, i - way)
+        local a, b = GetTrainCarPosition(trainId, i, true), GetTrainCarPosition(trainId, i - way, true)
         if not a or not b then return nil end
         local la = (RailsState.registeredCars[live.cars[i].type] or {}).length or 1
         local lb = (RailsState.registeredCars[live.cars[i - way].type] or {}).length or 1
