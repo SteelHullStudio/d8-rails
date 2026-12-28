@@ -7,6 +7,8 @@ local sin, cos, rad, floor, max, min, abs = math.sin, math.cos, math.rad, math.f
 
 W.Ground = {
     Bed = 6, Slope = 1.5, Blend = 6,    -- the level strip under the track, and metres sideways for one metre up or down
+    Rough = 0.35,                       -- the banks go up and down like land, 0 = straight slopes, at most 0.6
+    Cover = { stones = 0.4, steep = 1.75, high = 4, bare = 0.12, wet = 'dirt', wide = 2.5 },    -- stones, bare earth and mud on them; false: none
     Steep = 0.6,                        -- the same where a bridge begins in a slope
     Strip = 14,                         -- metres kept free of buildings and streets along the line
     StationStrip = 44, StationBed = 22, -- the same at a station, with room for a platform, a passing loop and a hopper
@@ -145,7 +147,13 @@ end
 local function shape(w, set)
     local cut, fill = 0, 0
     local function add(line, bed, steep)
-        local d = w:shape({ line = line, bed = bed, side = steep == true and set.Steep or steep or set.Slope, blend = steep and 2 or set.Blend })
+        local o = { line = line, bed = bed, side = steep == true and set.Steep or steep or set.Slope, blend = steep and 2 or set.Blend }
+        local d
+        if not steep and bed == set.Bed and (set.Rough or 0) > 0 and not told.rough then
+            local ok, got = pcall(w.shape, w, { line = o.line, bed = o.bed, side = o.side, blend = o.blend, rough = set.Rough, banks = set.Cover or nil })
+            if ok then d = got else told.rough = true print('railway: straight banks: ' .. tostring(got)) end     -- an older Day8Core
+        end
+        d = d or w:shape(o)
         cut, fill = cut + d.cut, fill + d.fill
     end
     for _, line in ipairs(net.lines) do
