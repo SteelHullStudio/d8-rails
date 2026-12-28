@@ -291,7 +291,7 @@ end
 
 local function blow(kmh) return max(0, kmh - C('SafeKmh')) * C('TrainDamagePerKmh') end
 
--- own, theirs: how fast the two went just before. By now both may stand still (a Day8Core before 0.7.257 does not tell).
+-- own, theirs: how fast the two went just before. By now both may stand still (a Day8Core before 0.7.258 does not tell).
 AddEventHandler('trainCollided', function(trainId, other, kmh, own, theirs)
     kmh = tonumber(kmh) or 0
     if not C('Enabled') or kmh <= C('SafeKmh') then return end
