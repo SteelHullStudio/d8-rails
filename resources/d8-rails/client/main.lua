@@ -12,6 +12,13 @@ local thirdPerson = true
 
 function RailsCabObject() return seatedMode == 'driver' and seatHandle or nil end
 
+-- The train and the car this player sits in: at the controls, as a passenger or at a gun; nil: in none.
+function RailsSeat()
+    if seatedTrain then return seatedTrain, seatedCarIdx end
+    if RailsTurretCar then return RailsTurretCar() end
+    return nil
+end
+
 -- How much of a long line this game shows (Config.World.Track.Detail).
 do
     local world = type(Config.World) == 'table' and Config.World or {}
@@ -602,26 +609,34 @@ local function enterCab(trainId, carIdx)
     end
 end
 
+-- Where the player gets out of a car: on the platform or beside the door, and where they can stand when it lies on its side.
+local function wayOut(trainId, obj)
+    return RailsWreckExit(trainId, obj) or RailsStationExit(GetObjectChildPosition(obj, 'Exit_L'), GetObjectChildPosition(obj, 'Exit_R'))
+end
+
 RegisterCommand('d8rail_cab', function()
     if RailsHudIsStorageOpen() then return end
     local now = GetGameTimer()
     if now - cabKeyAt < 300 and type(AfterServer) == 'function' then return end
     cabKeyAt = now
     if RailsIsInTurret and RailsIsInTurret() then
-        local _, _, tobj = RailsTurretCar()
-        local p = tobj and RailsStationExit(GetObjectChildPosition(tobj, 'Exit_L'), GetObjectChildPosition(tobj, 'Exit_R'))
+        local gunTrain, _, tobj = RailsTurretCar()
+        local p = tobj and wayOut(gunTrain, tobj)
         local exitPos = p and { x = p.x, y = p.y, z = p.z } or nil
-        TriggerServerEvent('d8-rails:leaveTurret', exitPos)
-        if exitPos and willHear() and RailsLeaveTurretLocal then RailsLeaveTurretLocal(exitPos) end
+        -- who gets out here at once needs no moving by the server (which knows the ground, not the deck of a bridge)
+        local out = exitPos and willHear() and RailsLeaveTurretLocal
+        TriggerServerEvent('d8-rails:leaveTurret', not out and exitPos or nil)
+        if out then RailsLeaveTurretLocal(exitPos) end
         return
     end
     if seatedTrain or entering then
         local obj = seatedTrain and GetTrainCarObject(seatedTrain, seatedCarIdx) or entering
-        local p = obj and RailsStationExit(GetObjectChildPosition(obj, 'Exit_L'), GetObjectChildPosition(obj, 'Exit_R'))
+        local p = obj and wayOut(seatedTrain or enteringTrain, obj)
         local exitPos = p and { x = p.x, y = p.y, z = p.z } or nil
         if seatedMode == 'passenger' then
-            TriggerServerEvent('d8-rails:leavePassenger', exitPos)
-            if exitPos and willHear() then leaveSeat(exitPos) end
+            local out = exitPos and willHear()
+            TriggerServerEvent('d8-rails:leavePassenger', not out and exitPos or nil)
+            if out then leaveSeat(exitPos) end
             return
         end
         if exitPos and willHear() then
@@ -1096,13 +1111,13 @@ function seatSays(trainId, carIdx, initial)
         end
     else
         if entering then DetachPlayer({ back = true }) end
-        leaveSeat()
+        leaveSeat(seatedTrain and RailsWreckExit(seatedTrain, GetTrainCarObject(seatedTrain, seatedCarIdx)))
     end
 end
 
 RegisterNetEvent('d8-rails:passengerSeat', function(trainId, carIdx, seatIndex, seatChild, carType)
     if not trainId then
-        if seatedMode == 'passenger' then leaveSeat() end
+        if seatedMode == 'passenger' then leaveSeat(RailsWreckExit(seatedTrain, GetTrainCarObject(seatedTrain, seatedCarIdx))) end
         return
     end
     seatedCarIdx = tonumber(carIdx) or 1

@@ -121,7 +121,7 @@ end
 
 RegisterNetEvent('d8-rails:turretSeat', function(trainId, carIdx, cfg)
     if not trainId then
-        RailsLeaveTurretLocal()
+        RailsLeaveTurretLocal(turretTrain and RailsWreckExit(turretTrain, turretObj))
         return
     end
     turretTrain = trainId

@@ -64,6 +64,34 @@ Config = {
         BarrierSeconds = 3.0,
     },
 
+    -- What happens to a train that comes off its rails (Physics.Derail): its cars slide on beside the track, zigzag, lean
+    -- over, now and then fall on their side or off a bridge, and come to rest. Every player sees them go and lie in the same
+    -- places, also who comes later. Put back on the track (use key or /rerail) it drives again.
+    -- (Day8Core 0.7.257 or newer. Before that, and with Enabled = false, the train stands still at once where it derailed.)
+    Derailment = {
+        Enabled = true,
+        -- How far (metres, at most 150) a car slides that comes off its rails at 80 km/h. At 40 km/h it is a quarter of that.
+        SlideMetres = 50,
+        -- What the railing of a bridge holds (kJ): a car that comes at it harder goes through it and falls. 0: it holds nothing.
+        RailingKj = 45,
+        -- Who sits in the train is thrown about: so much damage for every km/h over HurtFromKmh (0.8: 48 at 80 km/h), and the
+        -- same once more for every blow their own car gets that is harder than that (a fall off a bridge). At most MaxHurt
+        -- together, so somebody in good health lives. HurtPerKmh = 0: nobody gets hurt. Safe and held players never are.
+        HurtPerKmh = 0.8,
+        HurtFromKmh = 20,
+        MaxHurt = 90,
+        -- The sliding cars hit zombies, animals, players and vehicles in their way as a moving train does (Collision).
+        Hits = true,
+        -- What one hears and sees of it: grinding and blows (with Effects.Sounds), sparks at the wheels, dust, and splinters at
+        -- a hard blow. Another effect of the game can be named here, such as Dust = 'p_treefall'; false: none.
+        Sounds = true,
+        Sparks = true,
+        Dust = true,
+        Splinters = true,
+        -- How much the view shakes of who sits in it or stands near (1: as it is, 0: not at all).
+        Shake = 1,
+    },
+
     -- =========================================================================
     -- Locomotive & mine cart tuning
     -- =========================================================================

@@ -47,6 +47,7 @@ server_scripts {
     'server/firstwreck.lua',
     'server/tow.lua',
     'server/collision.lua',
+    'server/derail.lua',
     'server/look.lua',
     'server/passengers.lua',
     'server/turrets.lua',
@@ -90,6 +91,7 @@ world_generator {
 client_scripts {
     'client/hud.lua',
     'client/effects.lua',
+    'client/derail.lua',
     'client/crossings.lua',
     'client/railside.lua',
     'client/stations.lua',

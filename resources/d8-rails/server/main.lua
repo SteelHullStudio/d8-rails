@@ -129,6 +129,13 @@ local function registerAllTrackPieces(pieces)
     RailsLog(('Registered %d track pieces from data/pieces.json.'):format(#D8Rails.TrackPieces))
 end
 
+-- How wide a car is, and how high it reaches above the rails (metres).
+local function sizeOf(p)
+    local b = p and p.bounds
+    local box = b and b.center and b.size
+    return p and p.width or box and b.size[1] or nil, p and p.height_above_rail or box and b.center[2] + b.size[2] / 2 or nil
+end
+
 local function registerAllRailCars(pieces)
     local locoCfg = Config.Locomotive or {}
     local locosCfg = type(Config.Locomotives) == 'table' and Config.Locomotives or {}
@@ -142,11 +149,15 @@ local function registerAllRailCars(pieces)
             local p = pieces and pieces[meta.prefab]
             local ov = meta.loco and (key == 'shunter' and locoCfg or locosCfg[key] or {})
                 or (key == 'minecart' and cartCfg or wagonsCfg[key] or {})
+            local wide, high = sizeOf(p)
             local def = {
                 model = (meta.bundle or D8Rails.Bundles.Rolling) .. '?' .. meta.prefab,
                 length = (p and p.length) or meta.length,
                 bogie = (p and p.bogie) or meta.bogie,
                 wheelRadius = (p and p.wheelRadius) or meta.wheelRadius,
+                -- a car that leaves the rails leans and falls over by its size (Day8Core 0.7.257)
+                width = wide or meta.width,
+                height = high or meta.height,
                 mass = ov.Mass or meta.mass or (meta.loco and 32000 or 5000),
                 traction = meta.loco and (ov.Traction or meta.traction or 90000) or 0,
                 power = meta.loco and (ov.Power or meta.power or 250000) or 0,
@@ -166,11 +177,13 @@ local function registerAllRailCars(pieces)
 end
 
 local function applyPhysicsSettings()
-    local ph = Config.Physics or {}
+    local ph, off = Config.Physics or {}, Config.Derailment or {}
     SetRailSettings({
         derail = ph.Derail ~= false,
         derailAccel = ph.DerailAccel or 25.0,
         derailKmh = ph.Derail ~= false and (ph.DerailKmh or 81) or 0,
+        derailSlide = off.Enabled ~= false and (off.SlideMetres or 50) or 0,
+        railing = off.RailingKj or 45,
         coupleGap = ph.CoupleGap or 1.5,
         crashSpeedKmh = ph.CrashSpeedKmh or 10.8,
         rollingResistance = ph.RollingResistance or 0.002,
