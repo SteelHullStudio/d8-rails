@@ -6,10 +6,10 @@
 local LOOK_MS = 100
 local SOUND_FAR, DUST_FAR, SPARKS_FAR, SHAKE_FAR = 160, 140, 90, 45 -- metres
 local MOST_DUST, DUST_MS = 8, 4300 -- the game's own dust goes on for five seconds
-local SPARKS_MS, SPARKS_SECONDS = 500, 1.6 -- as long as the wheels are among the stones and the rails
+local SPARKS_SECONDS = 1.6 -- as long as the wheels are among the stones and the rails
 local LOUD = 0.9
 
-local slides = {} -- trainId -> { since, began, total, hits, at, dust = { [car] = until }, kmh, heardAt }
+local slides = {} -- trainId -> { since, began, total, hits, at, dust = { [car] = until }, sparks, kmh, heardAt }
 local things = {} -- the effects of the game that are in the world for it: { h, till, dust }
 local running = false
 local loop = nil -- { obj, volume }: the grinding that sounds
@@ -103,14 +103,14 @@ local function look(s, now, me)
         s.at = s.at + 1
     end
     local best, bestFar, bestKmh, dustCar, dustFar = nil, 1e9, 0, nil, DUST_FAR
-    local fast = nil -- a car near enough for sparks
+    local fast, fastFar = nil, SPARKS_FAR -- the car near enough for sparks
     for i = 1, count do
         local pos, _, _, _, kmh = GetTrainCarPosition(s.id, i)
         local far = pos and #(pos - me)
         if far then
             if far < bestFar then best, bestFar, bestKmh = i, far, kmh or 0 end
             if (kmh or 0) > 10 and far < dustFar and now >= (s.dust[i] or 0) then dustCar, dustFar = i, far end
-            if (kmh or 0) > 25 and far < SPARKS_FAR and (not fast or math.random(count) == 1) then fast = i end
+            if (kmh or 0) > 25 and far < fastFar then fast, fastFar = i, far end
         end
     end
     s.kmh = bestKmh
@@ -121,12 +121,16 @@ local function look(s, now, me)
         local cloud = pos and put(dust, DUST_MS + 700, now, pos, obj, vector3(0, 0, 0))
         if cloud then cloud.dust, s.dust[dustCar] = true, now + DUST_MS end
     end
-    local sparks = fast and seconds < SPARKS_SECONDS and effect('Sparks', 'p_electric_fence_sparks')
-    if sparks then
-        local obj = GetTrainCarObject(s.id, fast)
+    -- two at its wheels, that go with it: nothing is made again and again in the moment that has enough to do already
+    if fast and not s.sparks and seconds < SPARKS_SECONDS then
+        local sparks = effect('Sparks', 'p_electric_fence_sparks')
+        local obj = sparks and GetTrainCarObject(s.id, fast)
         local pos = obj and GetTrainCarPosition(s.id, fast)
-        for _, side in ipairs(pos and { -0.75, 0.75 } or {}) do
-            put(sparks, SPARKS_MS, now, pos, obj, vector3(side, 0.05, (math.random() - 0.5) * 5))
+        s.sparks = pos ~= nil or not sparks
+        if pos then
+            local ms = (SPARKS_SECONDS - seconds) * 1000
+            put(sparks, ms, now, pos, obj, vector3(-0.75, 0.05, -1.8))
+            put(sparks, ms, now, pos, obj, vector3(0.75, 0.05, 1.8))
         end
     end
     return best and GetTrainCarObject(s.id, best) or false, bestKmh, bestFar
@@ -159,8 +163,8 @@ local function run()
             if not ok then
                 print('[d8-rails] derailment: ' .. tostring(more))
                 slides = {}
-                grind(nil, 0)
-                tidy(nil)
+                pcall(grind, nil, 0)
+                pcall(tidy, nil)
             end
             if not ok or not more then break end
             Wait(LOOK_MS)
