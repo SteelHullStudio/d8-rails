@@ -4,6 +4,8 @@ Railways for 7 Days to Die servers that run [Day8](https://day8.steelhullstudio.
 
 **More about it:** https://day8.steelhullstudio.nl/resources/r/6-d8-rails-railways
 
+**Watch the trailer:** https://youtu.be/ZR8yayeo56k
+
 **Download:** [Nexus Mods, on the Day8 Addons page](https://www.nexusmods.com/7daystodie/mods/3126) · [CurseForge](https://www.curseforge.com/sdtd/mods/day8-railways) · [GitHub releases](https://github.com/SteelHullStudio/d8-rails/releases)
 
 **Needs:** 7 Days to Die 3.5 and **Day8Core 0.7.258 or newer**. Damage to trains needs Day8Core 0.7.258: on an older one a train that waits where two tracks cross is damaged again and again.
