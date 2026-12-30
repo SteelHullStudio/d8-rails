@@ -396,7 +396,7 @@ end)
 
 ## What you hear and see
 
-Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen, and a car that slides beside its rails grinds over the ground. The exhaust smokes, thicker under load. `L` switches the head lamps and the cab lamp of every locomotive in the train. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
+Everyone near a train gets the same, also who comes later: the engine starts, idles, works harder with the throttle and stops when the driver leaves or the tank is empty; the wheels roll, the brakes squeal, the horn, couplings, crashes and derailments sound where they happen, and a car that slides beside its rails grinds over the ground. The exhaust smokes, thicker under load. `L` switches the lamps of the whole train: all of them glow, the head lamps at both ends light up the track, and of the cars nearest to a player (`Config.Effects.LitCars`, 3) every lamp lights up what is around it, inside too. The sounds are made for this resource and follow the player's ambient volume; `Config.Effects` turns sounds or smoke off or down.
 
 ## Controls
 

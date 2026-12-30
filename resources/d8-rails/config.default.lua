@@ -481,7 +481,10 @@ Config = {
     Signals = { Enabled = true, Tick = 1 },
 
     -- What everyone near a train hears and sees. Volume 0..1, on top of the player's own ambient volume.
-    Effects = { Sounds = true, Volume = 1, Smoke = true },
+    -- LitCars: with the lights of a train on, every lamp of it glows, and the head lamps at both ends light up what is in
+    -- front of them. Of so many cars nearest to a player all lamps light up what is around them, those inside too. Every
+    -- lamp that does costs that player frames, so keep this low; 0: only the head lamps at both ends.
+    Effects = { Sounds = true, Volume = 1, Smoke = true, LitCars = 3 },
 
     -- =========================================================================
     -- Damage: trains break what stands on the track, wear, break down, burn and can be repaired

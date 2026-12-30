@@ -29,7 +29,7 @@ local tips, tipShown = {}, {} -- the trains with a tipped cart; car id -> the ob
 local busy = {} -- trainId -> { again, power, b, v, obj, d, cab, engines, roll, brake }: the trains that do something, and how they did it at the last look
 local quiet = {} -- trainId -> the object of its first engine, false: not here. Silent, standing and all set
 local version = nil -- of the cars in this game, at the last look
-local engines = {} -- car id -> { obj, train, of, run, power, level, lights, t, b, smoke, seen, again, d, startAt, sounds, heard, idle, load }
+local engines = {} -- car id -> { obj, train, of, run, power, level, t, b, smoke, seen, again, d, startAt, sounds, heard, idle, load }
 local lost = false -- an engine was not where it was: it is given up after a while
 local loops, playing = {}, {} -- stream id -> { id, vol, want, obj, child }; the same in a row
 local near, rolling, heard = {}, {}, {} -- the engines that run, the trains that roll, the engines that sound now
@@ -127,12 +127,6 @@ local function runLoops(dt)
     return moves
 end
 
-local ALL_LIGHTS = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam', 'Light_Cab2_Beam', 'Light_Cupola_Beam', 'Light_Tail_Beam' }
-local function setLamps(obj, on)
-    for _, child in ipairs(ALL_LIGHTS) do SetObjectChildVisible(obj, child, on) end
-    SetObjectEmission(obj, D8Rails.Cars.shunter.lampMaterial, on and 1.0 or 0.0)
-end
-
 -- The game's own smoke at the exhaust: thin while the engine runs, a thick plume under load.
 local function puff(e, kind, on)
     e.smoke = e.smoke or {}
@@ -199,17 +193,16 @@ local function meet(id, e, obj, now, at)
     if e.obj ~= obj then
         puff(e, 'thin', false)
         puff(e, 'thick', false)
-        e.obj, e.lights, e.t, e.b, e.anim, e.shut = obj, nil, nil, nil, nil, nil
+        e.obj, e.t, e.b, e.anim, e.shut = obj, nil, nil, nil, nil
     end
     e.d, e.again = dist(at, pos), now + 1000
     return e
 end
 
--- One engine of a train: its lamps, levers, start and stop, smoke.
+-- One engine of a train: its levers, start and stop, smoke.
 local function engine(e, s, power, brake, now)
     local obj, run = e.obj, s.run
     e.power = power
-    if e.lights ~= s.l then e.lights = s.l setLamps(obj, s.l) end
     local shut = s.d == e.id -- the driver's door; a new object has it open
     if (e.shut == true) ~= shut then
         e.shut = shut
@@ -241,28 +234,139 @@ local function engine(e, s, power, brake, now)
     e.sounds = run and (not e.startAt or now - e.startAt > START_MS)
 end
 
--- The car of a rolling train nearest to the player, for the sound of its wheels.
+-- The car of a train nearest to the player: its object, how far, and its number.
 local function nearestCar(trainId, s, at)
     if GetNearestTrainCar then
-        local _, d, obj = GetNearestTrainCar(trainId, at)
-        return obj, d
+        local i, d, obj = GetNearestTrainCar(trainId, at)
+        return obj, d, i
     end
-    local best, bestD = nil, nil
+    local best, bestD, number = nil, nil, nil
     for i = 1, #s.cars do
         local obj = GetTrainCarObject(trainId, i)
         local pos = obj and GetObjectChildPosition(obj)
         local d = pos and dist(at, pos)
-        if d and (not bestD or d < bestD) then best, bestD = obj, d end
+        if d and (not bestD or d < bestD) then best, bestD, number = obj, d, i end
     end
-    return best, bestD
+    return best, bestD, number
+end
+
+-- The cars of a train as this game has them. GetTrain makes a table for every one of them, so it is asked again only when
+-- a car came, went or got another number (never kept for a train beside its rails: that has none to give).
+local trainCars = {} -- trainId -> { version, cars }
+local function carsOf(trainId)
+    local v, known = D8Rails.CarsVersion(), trainCars[trainId]
+    if known and known.version == v then return known.cars end
+    local t = GetTrain and GetTrain(trainId)
+    trainCars[trainId] = t and t.cars and { version = v, cars = t.cars } or nil
+    return t and t.cars
 end
 
 -- The object of a car, only when this game has that car at that number (rail.sync and d8-rails:fx do not come together).
 local function carObject(trainId, i, id)
-    local t = GetTrain and GetTrain(trainId)
-    local c = t and t.cars and t.cars[i]
+    local cars = carsOf(trainId)
+    local c = cars and cars[i]
     if c and c.id and id and id > 0 and c.id ~= id then return nil end
     return GetTrainCarObject(trainId, i)
+end
+
+-- ---- lamps
+-- With the lights of a train on, every lamp glows: that is only its material, and costs nothing. A lamp that also shines
+-- on what is around it is a real light, and those are among the dearest things in a game: all that stands around one is
+-- drawn again for it. So only the few that matter do: those of the cars nearest to the player (Config.Effects.LitCars), and
+-- the head lamps at the two ends of the train, looking out. A car is touched only when something about its lamps changes
+-- (Day8Core keeps them for a model that is not here yet), and a train with its lights off is not looked at at all.
+local LAMPS = { 'Light_Head_F_Beam', 'Light_Head_R_Beam', 'Light_Cab_Beam', 'Light_Cab2_Beam', 'Light_Cupola_Beam', 'Light_Tail_Beam' } -- of a car whose kind is not known (yet)
+local SHINE_RANGE = 200 -- metres: farther away the lamps of a train only glow
+local LAMPS_EVERY = 500
+local lamps = {} -- car id -> { obj, names, back, glow, [lamp] = shines }: which lamps it has and how they were set; back: its rear is in front
+local lights = {} -- trainId -> { near, version }: the trains whose lamps burn or still have to be set; near: the car they are set around
+local lampsAt = 0
+
+local function setLamps(l, glow, front, rear, others)
+    local obj, names = l.obj, l.names
+    if l.glow ~= glow then
+        l.glow = glow
+        SetObjectEmission(obj, D8Rails.Cars.shunter.lampMaterial, glow and 1.0 or 0.0)
+    end
+    for i = 1, #names do
+        local name, on = names[i], others
+        if name == 'Light_Head_F_Beam' then on = front elseif name == 'Light_Head_R_Beam' then on = rear end
+        if l[name] ~= on then
+            l[name] = on
+            SetObjectChildVisible(obj, name, on)
+        end
+    end
+end
+
+-- The numbers of the cars with lamps, from the front of the train to its end.
+local function lampCars(s)
+    local list = s.lamps
+    if list then return list end
+    list = {}
+    for i = 1, #s.e do list[i] = s.e[i] end
+    for i = 1, type(s.lc) == 'table' and #s.lc or 0 do list[#list + 1] = s.lc[i] end
+    table.sort(list)
+    s.lamps = list
+    return list
+end
+
+-- Sets the lamps of a train. near: the number of the car nearest to the player, false: it is far away. True: all are set.
+local function setTrainLamps(trainId, s, near)
+    local list, on, count, all = lampCars(s), s.l == true, #s.cars, true
+    -- close by: of the cars with lamps so many around the nearest one, list[from] to list[to]
+    local from, to = 1, 0
+    if on and near then
+        while list[from] and list[from] < near do from = from + 1 end
+        to = from - 1
+        for _ = 1, math.min(#list, tonumber(cfg().LitCars) or 3) do
+            local before, after = list[from - 1], list[to + 1]
+            if before and (not after or near - before <= after - near) then from = from - 1 else to = to + 1 end
+        end
+    end
+    local cars = carsOf(trainId)
+    for k = 1, #list do
+        local i = list[k]
+        local id = s.cars[i]
+        local obj, l = carObject(trainId, i, id), lamps[id]
+        if obj then
+            if not l or l.obj ~= obj then
+                l = { obj = obj, names = LAMPS, back = false }
+                lamps[id] = l
+            end
+            local c = cars and cars[i] -- (a train beside its rails cannot tell: as it was)
+            if c then
+                local def = D8Rails.CarDef(c.type)
+                l.names, l.back = def and def.lights or LAMPS, c.flipped == true
+            end
+            local close, first, last = k >= from and k <= to, on and near and i == 1, on and near and i == count
+            setLamps(l, on, close or (first and not l.back or last and l.back) == true, close or (first and l.back or last and not l.back) == true, close)
+        else
+            lamps[id], all = nil, false
+        end
+    end
+    return all
+end
+
+-- The trains whose lamps burn or have to be set, twice a second (and at once when something about them changed).
+local function lookAtLamps(now, at)
+    lampsAt = now + LAMPS_EVERY
+    for trainId, l in pairs(lights) do
+        local s = state[trainId]
+        local near = l.near
+        if s.l then
+            local _, d, i = nearestCar(trainId, s, at)
+            -- (beside its rails nobody can tell: the ones that burn go on doing so)
+            if i then near = d <= SHINE_RANGE and i else near = near == nil and 1 or near end
+        end
+        -- (a Day8Core that cannot tell that a car came or went: is the first one with lamps still the same object?)
+        local cars = version
+        if not GetRailCarsVersion then cars = lampCars(s)[1] and GetTrainCarObject(trainId, lampCars(s)[1]) or 0 end
+        if l.version ~= cars or near ~= l.near then
+            l.near, l.version = near, cars
+            -- (a car that is not here yet: the cars get another version when it comes)
+            if setTrainLamps(trainId, s, near) and not s.l then lights[trainId] = nil end
+        end
+    end
 end
 
 -- One train that does something: true when there is something new to it (once a second at least: where it is). Afterwards
@@ -307,13 +411,6 @@ local function lookAt(trainId, r, now, at)
             if obj then ready, r.again = false, now end -- its model is on its way
         end
     end
-    if type(s.lc) == 'table' then
-        for i = 1, #s.lc do
-            local idx = s.lc[i]
-            local obj = carObject(trainId, idx, s.cars[idx])
-            if obj then setLamps(obj, s.l == true) end
-        end
-    end
     if ready and not (first and s.run) and not ((first or #s.e == 0) and (kmh > 0 or s.v > 0)) then
         busy[trainId] = nil
         if #s.e > 0 then quiet[trainId] = first end
@@ -331,6 +428,8 @@ local function wake(trainId)
     end
     quiet[trainId], lost = nil, true
     busy[trainId] = s and { again = 0, v = 0, engines = {}, roll = 'roll' .. s.cars[1], brake = 'brake' .. s.cars[1] } or nil
+    lights[trainId], lampsAt = s and { near = lights[trainId] and lights[trainId].near } or nil, 0
+    if not s then trainCars[trainId] = nil end
 end
 
 -- The engines that are not found any more.
@@ -403,7 +502,7 @@ function RailsTipped(trainId, carIdx)
     return s['tip' .. id] == true
 end
 
--- One pass over the trains that do something: lamps, levers, engines, wheels and smoke.
+-- One pass over the trains that do something: levers, engines, wheels and smoke; and over those whose lamps burn.
 local function look(now)
     local v = D8Rails.CarsVersion()
     if v ~= version then
@@ -413,10 +512,16 @@ local function look(now)
         end
         for _, r in pairs(busy) do r.again = 0 end
         for trainId in pairs(tips) do tipCarts(trainId) end
+        lampsAt = 0
+    end
+    local at = nil
+    if now >= lampsAt and next(lights) ~= nil then
+        at = me()
+        if at then lookAtLamps(now, at) end
     end
     if next(busy) == nil and not lost then return end
 
-    local at = me()
+    at = at or me()
     if not at then return end
     local news = lost
     for trainId, r in pairs(busy) do
@@ -478,6 +583,7 @@ local function news(trainId, s)
         tipCarts(trainId, before ~= nil)
     else
         tips[trainId] = nil
+        for _, id in ipairs(before and before.cars or {}) do lamps[id] = nil end
     end
     wake(trainId)
 end
