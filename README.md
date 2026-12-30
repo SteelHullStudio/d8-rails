@@ -316,7 +316,7 @@ On by default. A moving train or cart (from `MinSpeedKmh`, 3 km/h) hits what sta
 - **Players** take `PlayerDamageScale` of it (30 km/h = 60) as bashing damage, are knocked over from `RagdollKmh` (8 km/h) and pushed aside. Players kept safe or held by a resource (`SetPlayerSafe`, `SetPlayerHeld`) are never hit; with `RespectPvP` and the game's Player Killing set to No Killing they are pushed but not hurt. The driver and the hit player are told.
 - **Vehicles** take `VehicleDamageScale` of it (health never below 1), are pushed, and stop the train for `VehicleStopMs` (`StopOnVehicle`).
 
-After a hit the train brakes (`SlowOnHit` for `HitBrakeMs`; full brake after a vehicle) whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died, car)` (`died` for zombies and animals; `car`: which car did it, when it slides beside its rails). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
+One zombie, animal or player on the track does not slow a train down, a crowd does: from `SlowFrom` of them within `SlowWithinMs` on it brakes, harder the more there are (`SlowOnHit` at most, for `HitBrakeMs`; `SlowFrom = 0`: never). A vehicle stops it (`StopOnVehicle`), whatever the driver does. Other resources hear `d8-rails:trainHit(trainId, kind, id, kmh, damage, died, car)` (`died` for zombies and animals; `car`: which car did it, when it slides beside its rails). `Collision.Enabled = false` (or `Zombies`/`Animals`/`Players`/`Vehicles = false`) turns it off.
 
 ### When a train leaves the rails (`Config.Derailment`)
 

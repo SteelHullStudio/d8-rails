@@ -595,7 +595,11 @@ Config = {
         VehicleStopMs = 2500,
         -- how hard everything is thrown or pushed off the track (0: not at all)
         Knockback = 1.0,
-        -- after hitting a zombie, animal or player the train brakes this hard for HitBrakeMs
+        -- One zombie, animal or player does not slow a train down, a crowd does: from SlowFrom of them within SlowWithinMs
+        -- on it brakes for HitBrakeMs at every next one, softly at first and this hard (SlowOnHit) at twice as many.
+        -- SlowFrom 1: at every single one. 0: never.
+        SlowFrom = 12,
+        SlowWithinMs = 4000,
         SlowOnHit = 0.6,
         HitBrakeMs = 400,
         -- half the width of the swept track (metres from the centre line) and how often trains look ahead

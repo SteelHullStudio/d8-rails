@@ -269,6 +269,22 @@ function RailsCollisionHit(trainId, t, kmh)
     return 'slow'
 end
 
+-- How many a train ran over lately: every one counts for one, and SlowFrom of them wear off in SlowWithinMs. A few on the
+-- track are nothing to a train; those of a horde add up faster than they wear off.
+local crowd = {} -- trainId -> { n, at }
+
+-- How hard the train brakes for the ones it hit just now (0: not at all).
+local function crowdBrake(tid, hits)
+    local cfg = C()
+    local from, now = num(cfg.SlowFrom, 12), GetGameTimer()
+    if from <= 0 then return 0 end
+    local c = crowd[tid]
+    if not c then c = { n = 0, at = now } crowd[tid] = c end
+    c.n = math.max(0, c.n - (now - c.at) * from / math.max(100, num(cfg.SlowWithinMs, 4000))) + hits
+    c.at = now
+    return num(cfg.SlowOnHit, 0.6) * math.max(0, math.min(1, (c.n - from + 1) / from))
+end
+
 -- One pass over every moving train. Returns how long the next one can wait (ms): nothing rolls, and it takes a train
 -- longer than that to reach a speed at which it hits anything; or the track in front of every one of them is clear.
 local swept = 0
@@ -281,15 +297,18 @@ function RailsCollisionTick(dtSeconds)
         if not trackIsClear(tid, dtSeconds) then
             wait = dtSeconds * 1000
             local targets, kmh = RailsCollisionTargets(tid, dtSeconds)
-            local reaction = nil
+            local stop, brake, hits = false, 0, 0
             for _, t in ipairs(targets) do
                 local r = RailsCollisionHit(tid, t, kmh)
-                if r == 'stop' then reaction = 'stop' elseif r == 'slow' and reaction == nil then reaction = 'slow' end
+                if r == 'stop' then stop = true
+                elseif r == 'slow' and t.e.kind == 'vehicle' then brake = num(cfg.SlowOnHit, 0.6)
+                elseif r == 'slow' then hits = hits + 1 end
             end
-            if reaction == 'stop' then
+            if hits > 0 then brake = math.max(brake, crowdBrake(tid, hits)) end
+            if stop then
                 holdTrain(tid, 1.0, num(cfg.VehicleStopMs, 2500))
-            elseif reaction == 'slow' then
-                holdTrain(tid, num(cfg.SlowOnHit, 0.6), num(cfg.HitBrakeMs, 400))
+            elseif brake > 0 then
+                holdTrain(tid, brake, num(cfg.HitBrakeMs, 400))
             end
         end
     end
@@ -297,6 +316,7 @@ function RailsCollisionTick(dtSeconds)
     if now - swept > 10000 then -- forget old hits, and trains that are gone
         swept = now
         for id, t in pairs(hitAt) do if now - t > 10000 then hitAt[id] = nil end end
+        for tid, c in pairs(crowd) do if now - c.at > 10000 then crowd[tid] = nil end end
         for tid, t in pairs(looked) do if now > t then looked[tid], clear[tid] = nil, nil end end
     end
     return wait
